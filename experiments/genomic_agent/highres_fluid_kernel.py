@@ -15,10 +15,12 @@ from __future__ import annotations
 
 from collections import OrderedDict
 import ctypes
+import ctypes.util
 import glob
 import hashlib
 import os
 from pathlib import Path
+import sys
 import tempfile
 from typing import Any, Callable
 
@@ -718,15 +720,110 @@ def _init_nvrtc() -> tuple[ctypes.CDLL, ctypes.CDLL, str]:
         return _NVRTC_DLL, _CUDA_DLL, _NVRTC_NAME
 
     torch.zeros(1, device="cuda").item()
-    lib_dir = Path(torch.__file__).parent / "lib"
-    if hasattr(os, "add_dll_directory") and lib_dir.is_dir():
-        os.add_dll_directory(str(lib_dir))
-    nvrtc_cands = sorted(p for p in glob.glob(str(lib_dir / "nvrtc64_*.dll")) if ".alt." not in p)
-    if not nvrtc_cands:
-        raise RuntimeError(f"nvrtc64_*.dll not found in {lib_dir}")
-    nvrtc_path = Path(nvrtc_cands[-1])
-    nvrtc = ctypes.CDLL(str(nvrtc_path))
-    nvcuda = ctypes.CDLL("nvcuda.dll")
+    if sys.platform == "win32":
+        lib_dir = Path(torch.__file__).parent / "lib"
+        if hasattr(os, "add_dll_directory") and lib_dir.is_dir():
+            os.add_dll_directory(str(lib_dir))
+        nvrtc_cands = sorted(p for p in glob.glob(str(lib_dir / "nvrtc64_*.dll")) if ".alt." not in p)
+        if not nvrtc_cands:
+            raise RuntimeError(f"nvrtc64_*.dll not found in {lib_dir}")
+        nvrtc_path = Path(nvrtc_cands[-1])
+        nvrtc = ctypes.CDLL(str(nvrtc_path))
+        nvcuda = ctypes.CDLL("nvcuda.dll")
+        nvrtc_name = nvrtc_path.name
+    else:
+        torch_pkg_dir = Path(torch.__file__).resolve().parent
+        site_dir = torch_pkg_dir.parent
+        search_dirs: list[Path] = [
+            site_dir / "nvidia" / "cuda_nvrtc" / "lib",
+            torch_pkg_dir / "lib",
+        ]
+        for env_key in ("CUDA_HOME", "CUDA_PATH"):
+            env_val = os.environ.get(env_key, "").strip()
+            if env_val:
+                search_dirs.append(Path(env_val) / "lib64")
+        search_dirs.append(Path("/usr/local/cuda/lib64"))
+        search_dirs.extend(sorted(Path("/usr/local").glob("cuda-*/lib64"), reverse=True))
+        search_dirs.extend([Path("/usr/lib/x86_64-linux-gnu"), Path("/usr/lib64")])
+
+        cuda_major = str(torch.version.cuda or "").split(".")[0]
+        all_nvrtc: list[Path] = []
+        seen_dirs: set[Path] = set()
+        for d in search_dirs:
+            if not d.is_dir():
+                continue
+            rd = d.resolve()
+            if rd in seen_dirs:
+                continue
+            seen_dirs.add(rd)
+            cands = sorted(
+                (
+                    p
+                    for p in d.glob("libnvrtc.so*")
+                    if p.is_file() and "builtins" not in p.name and ".alt." not in p.name
+                ),
+                key=lambda p: (len(p.name), p.name),
+                reverse=True,
+            )
+            all_nvrtc.extend(cands)
+
+        matched = [p for p in all_nvrtc if f"libnvrtc.so.{cuda_major}" in p.name] if cuda_major else []
+        ordered_paths = matched + [p for p in all_nvrtc if p not in matched]
+
+        nvrtc = None
+        nvrtc_name = ""
+        load_errors: list[str] = []
+        rtld_global = getattr(ctypes, "RTLD_GLOBAL", ctypes.DEFAULT_MODE)
+        for nvrtc_path in ordered_paths:
+            try:
+                for bp in sorted(
+                    (b for b in nvrtc_path.parent.glob("libnvrtc-builtins.so*") if b.is_file()),
+                    key=lambda b: len(b.name),
+                ):
+                    try:
+                        ctypes.CDLL(str(bp), mode=rtld_global)
+                    except OSError:
+                        pass
+                nvrtc = ctypes.CDLL(str(nvrtc_path), mode=rtld_global)
+                nvrtc_name = nvrtc_path.resolve().name
+                break
+            except OSError as exc:
+                load_errors.append(f"{nvrtc_path}: {exc}")
+
+        if nvrtc is None:
+            fallback_names: list[str] = []
+            util_nvrtc = ctypes.util.find_library("nvrtc")
+            if util_nvrtc:
+                fallback_names.append(util_nvrtc)
+            for name in ("libnvrtc.so.13", "libnvrtc.so.12", "libnvrtc.so"):
+                if name not in fallback_names:
+                    fallback_names.append(name)
+            for name in fallback_names:
+                try:
+                    nvrtc = ctypes.CDLL(name, mode=rtld_global)
+                    nvrtc_name = Path(name).name
+                    break
+                except OSError as exc:
+                    load_errors.append(f"{name}: {exc}")
+
+        if nvrtc is None:
+            raise RuntimeError(f"libnvrtc.so* not found or failed to load ({'; '.join(load_errors)})")
+
+        nvcuda = None
+        cuda_errs: list[str] = []
+        for cuda_cand in (
+            "libcuda.so.1",
+            "libcuda.so",
+            "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+            "/usr/lib64/libcuda.so.1",
+        ):
+            try:
+                nvcuda = ctypes.CDLL(cuda_cand)
+                break
+            except OSError as exc:
+                cuda_errs.append(f"{cuda_cand}: {exc}")
+        if nvcuda is None:
+            raise RuntimeError(f"CUDA driver library libcuda.so* not found ({'; '.join(cuda_errs)})")
 
     nvrtc.nvrtcCreateProgram.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
     nvrtc.nvrtcCompileProgram.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
@@ -751,7 +848,7 @@ def _init_nvrtc() -> tuple[ctypes.CDLL, ctypes.CDLL, str]:
 
     _NVRTC_DLL = nvrtc
     _CUDA_DLL = nvcuda
-    _NVRTC_NAME = nvrtc_path.name
+    _NVRTC_NAME = nvrtc_name
     return nvrtc, nvcuda, _NVRTC_NAME
 
 
