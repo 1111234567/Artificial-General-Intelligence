@@ -4,6 +4,14 @@
 
 > 倒序，只追加。历史变更记录在这里；设计推演过程不进本文件。
 
+## 2026-12-07 — V5/V6 虚空源汇封闭盒（8³ / 16³）、18 模型统一 3D 看板与 V6 收敛深度诊断
+
+- **V5 高密度探索与 V6 S/M 虚空源汇封闭盒（[mac_ns_v5_box768.py](experiments/genomic_agent/mac_ns_v5_box768.py) · [mac_ns_v6_ioflow.py](experiments/genomic_agent/mac_ns_v6_ioflow.py) · [mac_ns_v6_grid16.py](experiments/genomic_agent/mac_ns_v6_grid16.py)）**：
+  - `V5 box768` (`768/K=8` 无 IO 源汇) 三颗探索种子冷启动均退化至 `final_val_dev_score ≈ -0.49`（`D=1/16/1`）；
+  - `V6` 引入 4 个边界局部连续性体积源/汇基因 `c_io_s_{pos,neg}, c_io_m_{pos,neg}`（29D），同时实装纯 FP32 `16×16×16` 谱投影动态 SMEM NVRTC 内核 `mac_ns_v6_grid16.py`（`512` 线程/块、`0B spill`）；
+  - `V6 box192_k32` 3 种子 × 160 代于 `RTX PRO 6000` 完成全量盲测（`mirror_s_long`：`Eval 1200 late3=0.56328`, `Eval 2400 late3=0.59848`, 净回报 `+0.03847`），`no_plasticity / shuffled_reward` 精确回落 `0.2465–0.2499`，但 `zero_io` 暴跌 `-22.6%..-24.7%` 而 `zero_mid` 仅 `-0.06%..-0.93%`，三种子分别演化为瞬时 Stokes 势流指南针（`s2`）、关流控塑性（`s1`）与温和涡旋（`s0`）；
+  - 扩展 [mac_ns_interface.py](experiments/genomic_agent/mac_ns_interface.py) 与 [mac_ns_dashboard.py](experiments/genomic_agent/mac_ns_dashboard.py) 生成涵盖 **18 个模型（V6+V4+V3+V2 A/B/C）** 的 [flow_3d_unified.html](docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html)（含 Top-K 长边突触连线与 IO 源汇光晕）及专项 [v6_convergence_depth.html](docs/evidence/mac-ns-fluid-v1/v6_convergence_depth.html)，并量化定位浅层 `l_syn` 长边捷径（`3.62` 跳）与试次尾部 `32%–56%` 空转瓶颈。
+
 ## 2026-12-07 — 8×8×8 交错网格 Navier-Stokes 演进（`mac-ns-fluid-v1`）、V4 封闭盒全量盲测、统一流场接口与 15 模型 3D 看板
 
 - **V0/V1/V2 开环对照与 V3 闭环神经体力实证（[mac_ns_v2_abc.py](experiments/genomic_agent/mac_ns_v2_abc.py) · [mac_ns_v3_neuforce.py](experiments/genomic_agent/mac_ns_v3_neuforce.py) · [mac-ns-fluid-v1](docs/evidence/mac-ns-fluid-v1/README.md)）**：

@@ -31,6 +31,11 @@ DEFAULT_K_FRAMES: tuple[int, ...] = (
 )
 
 GROUP_CATALOG: dict[str, dict[str, str]] = {
+    "V6": {
+        "id": "V6",
+        "label": "V6 虚空源汇封闭盒",
+        "desc": "29D 六壁封闭盒 + S(x=0)/M(x=1) 虚空流源汇 (4 基因) + 中层体力（56.33% / 59.85%）",
+    },
     "V4": {
         "id": "V4",
         "label": "V4 六壁封闭盒",
@@ -136,6 +141,8 @@ def default_mac_ns_specs(repo_root: Path | str, preset: str = "all") -> tuple[li
         diag_note: str,
     ) -> ModelTrajectorySpec:
         adapter = get_mac_ns_variant(variant_id)
+        rel = adapter.spec.default_results_relpath
+        res_path = (ev_dir / rel) if (ev_dir / rel).is_file() else (data_dir / rel)
         return ModelTrajectorySpec(
             model_id=model_id,
             variant_id=variant_id,
@@ -144,11 +151,26 @@ def default_mac_ns_specs(repo_root: Path | str, preset: str = "all") -> tuple[li
             label=label,
             short_label=short_label,
             ckpt_path=data_dir / adapter.spec.default_ckpt_dir_relpath / adapter.spec.default_ckpt_pattern.format(seed=seed),
-            results_json_path=ev_dir / adapter.spec.default_results_relpath,
+            results_json_path=res_path,
             diag_note=diag_note,
         )
 
     catalog: dict[str, ModelTrajectorySpec] = {
+        "V6_2": _mk(
+            "V6_2", "v6_ioflow_192", 2, "V6",
+            "V6_s2 (瞬时Stokes势流★)", "V6_s2 势流★",
+            "准静态 Stokes 势流指南针（EVAL-1200=0.5611, 2400=0.6033, D=31）：nu=0.99, gamma_p=0.99, mu_visc=607.6，零涡量零记忆，每拍直接用 S 入流/M 出流在盒内拉出线性压差，前向有效边权 93.1%（去 IO 流暴跌 -24.50%，去中层体力仅 -0.06%）。",
+        ),
+        "V6_1": _mk(
+            "V6_1", "v6_ioflow_192", 1, "V6",
+            "V6_s1 (无粘壁面强流)", "V6_s1 压积聚",
+            "无粘壁面强流体制（EVAL-1200=0.5724, 2400=0.5982, D=80）：nu≈0, gamma_p=0, beta_flow_pl=0，关闭流场可塑性门控，仅凭单位方向矢量 c_alpha*(v_hat·u_ij) 路由；感/动壁速度高而盒心接近零（去 IO 流 -24.68%）。",
+        ),
+        "V6_0": _mk(
+            "V6_0", "v6_ioflow_192", 0, "V6",
+            "V6_s0 (有粘平流环流)", "V6_s0 平流",
+            "有粘平流环流体制（EVAL-1200=0.5563, 2400=0.5940, D=46）：唯一保留温和粘度/平流（mu_visc=0.265, mu_adv=5.67, curl=0.161）和微弱流场门控（beta=0.075）的 V6 种子；去 IO 流掉 -22.62%，去中层体力仅 -0.75%。",
+        ),
         "V4_2": _mk(
             "V4_2", "v4_box", 2, "V4",
             "V4_s2 (封闭盒真涡旋)", "V4_s2 涡旋",
@@ -227,26 +249,33 @@ def default_mac_ns_specs(repo_root: Path | str, preset: str = "all") -> tuple[li
     }
 
     if preset == "all":
-        order = ["V4_2", "V4_1", "V4_0", "V3_1", "V3_2", "V3_0", "C_2", "C_0", "C_1", "B_0", "B_1", "B_2", "A_0", "A_1", "A_2"]
-        default_id = "V4_2"
+        order = ["V6_2", "V6_1", "V6_0", "V4_2", "V4_1", "V4_0", "V3_1", "V3_2", "V3_0", "C_2", "C_0", "C_1", "B_0", "B_1", "B_2", "A_0", "A_1", "A_2"]
+        default_id = "V6_2"
+    elif preset == "v6_vs_v4":
+        order = ["V6_2", "V6_1", "V6_0", "V4_2", "V4_1", "V3_1"]
+        default_id = "V6_2"
     elif preset == "v4_vs_v3":
         order = ["V4_2", "V4_1", "V4_0", "V3_1"]
         default_id = "V4_2"
     elif preset == "champions":
-        order = ["V4_2", "V4_1", "V3_1", "V3_2", "C_2", "A_0"]
-        default_id = "V4_2"
+        order = ["V6_2", "V6_1", "V4_2", "V4_1", "V3_1", "V3_2", "C_2", "A_0"]
+        default_id = "V6_2"
     else:
-        raise ValueError(f"Unknown preset={preset!r}; expected 'all', 'v4_vs_v3', or 'champions'")
+        raise ValueError(f"Unknown preset={preset!r}; expected 'all', 'v6_vs_v4', 'v4_vs_v3', or 'champions'")
 
     return [catalog[k] for k in order], default_id
 
 
-def _extract_ablations(m12: dict[str, Any]) -> tuple[float, float | None, list[dict[str, Any]]]:
-    frz = round(float(m12["frozen_fluid_1200"]["delta_vs_full"]["diff_mean"]), 4)
+def _extract_ablations(m12: dict[str, Any]) -> tuple[float | None, float | None, list[dict[str, Any]]]:
+    frz_node = m12.get("frozen_fluid_1200")
+    frz = round(float(frz_node["delta_vs_full"]["diff_mean"]), 4) if isinstance(frz_node, dict) and "delta_vs_full" in frz_node else None
     zf_node = m12.get("zero_force_1200")
-    zf = round(float(zf_node["delta_vs_full"]["diff_mean"]), 4) if isinstance(zf_node, dict) else None
+    zf = round(float(zf_node["delta_vs_full"]["diff_mean"]), 4) if isinstance(zf_node, dict) and "delta_vs_full" in zf_node else None
     extras: list[dict[str, Any]] = []
     extra_keys = (
+        ("zero_io_only_1200", "去 IO 流 zero_io"),
+        ("zero_mid_force_only_1200", "去中层体力 zero_mid"),
+        ("zero_all_forcing_1200", "全去流 zero_all"),
         ("zero_cfneg_1200", "去抑制体力 zero_cfneg"),
         ("zero_csgn_1200", "去符号驱动 zero_csgn"),
         ("zero_dye_all_1200", "去全染色 zero_dye"),
@@ -305,6 +334,68 @@ def _curl_max_on_grid(ux: np.ndarray, uy: np.ndarray, uz: np.ndarray, boundary_m
     return _finite(float(np.sqrt(cx * cx + cy * cy + cz * cz).max()), "curl_max")
 
 
+def _extract_top_syn_edges(
+    sb: dict[str, Any],
+    pb: dict[str, Any],
+    *,
+    p_dim: int,
+    boundary_mode: str,
+    top_k: int = 160,
+) -> list[list[Any]]:
+    """Extract top-K strongest directed effective synapses `[src, dst, g_norm, dx, dist, sign_w]`."""
+    v2.sync_W_T_from_L(sb, pb)
+    g_idx0 = int(pb["geom_id_b"][0].item())
+    pos0 = pb["pos_src_u"][g_idx0].detach().cpu().numpy().astype(np.float64)
+    nb0 = pb["syn_nb_uT"][g_idx0].transpose(0, 1).detach().cpu().numpy()
+    k_hat0 = pb["k_syn_hat_T"][0].transpose(0, 1).detach().cpu().numpy().astype(np.float64)
+    W0 = sb["W_T"][0].transpose(0, 1).detach().cpu().numpy().astype(np.float64)
+    vel0 = np.stack(
+        [
+            sb["vel_x"][0].detach().cpu().numpy(),
+            sb["vel_y"][0].detach().cpu().numpy(),
+            sb["vel_z"][0].detach().cpu().numpy(),
+        ],
+        axis=-1,
+    ).astype(np.float64)
+    ca0 = float(pb["c_alpha_b"][0].item())
+    vs0 = float(pb["v_sat_b"][0].item())
+
+    d_vec0 = pos0[p_dim:, None, :] - pos0[nb0]
+    if boundary_mode == "periodic_yz":
+        d_vec0[..., 1:] = d_vec0[..., 1:] - np.round(d_vec0[..., 1:])
+    d20 = (d_vec0 * d_vec0).sum(axis=-1)
+    dist0 = np.sqrt(d20)
+    inv_d0 = np.where(d20 > 1e-12, 1.0 / np.sqrt(np.maximum(d20, 1e-12)), 0.0)
+    u_ji0 = np.rint(np.clip(d_vec0 * inv_d0[..., None], -1.0, 1.0) * 32767.0) * (1.0 / 32767.0)
+    vh0 = vel0 / np.sqrt((vel0 * vel0).sum(axis=-1, keepdims=True) + vs0 * vs0)
+    dot_a0 = ca0 * (vh0[:, None, :] * u_ji0).sum(axis=-1)
+    a_raw0 = np.exp(dot_a0 - dot_a0.max(axis=-1, keepdims=True))
+    a2_sum0 = np.maximum((k_hat0 * a_raw0) ** 2, 0.0).sum(axis=-1, keepdims=True)
+    alpha0 = a_raw0 / np.sqrt(np.maximum(a2_sum0, 1e-12))
+    geff0 = np.abs(W0) * k_hat0 * alpha0
+
+    flat_g = geff0.ravel()
+    k_edge = min(int(top_k), int(flat_g.size))
+    top_idx = np.argsort(flat_g)[-k_edge:][::-1]
+    g_top_max = max(1e-12, float(flat_g[top_idx[0]]))
+    n_syn = int(nb0.shape[1])
+    edges: list[list[Any]] = []
+    for idx_f in top_idx:
+        ti = int(idx_f // n_syn)
+        kk = int(idx_f % n_syn)
+        edges.append(
+            [
+                int(nb0[ti, kk]),
+                int(p_dim + ti),
+                round(float(flat_g[idx_f]) / g_top_max, 3),
+                round(float(d_vec0[ti, kk, 0]), 3),
+                round(float(dist0[ti, kk]), 3),
+                1 if float(W0[ti, kk]) >= 0.0 else -1,
+            ]
+        )
+    return edges
+
+
 @torch.no_grad()
 def extract_unified_payload(
     specs: Sequence[ModelTrajectorySpec],
@@ -312,8 +403,8 @@ def extract_unified_payload(
     world_seed: int | None = None,
     k_frames: Sequence[int] = DEFAULT_K_FRAMES,
     device: torch.device | None = None,
-    title: str = "MAC Navier-Stokes V2 / V3 / V4 统一 3D 流场对比浏览器",
-    subtitle: str = "统一覆盖 V2 (Arm A/B/C) · V3 (闭环 Y/Z 周期) · V4 (六壁刚性封闭盒 [0,1]^3)，同一盲测世界实时对比边界拓扑、3D 涡旋、双染色与因果机制",
+    title: str = "MAC Navier-Stokes V2 / V3 / V4 / V6 统一 3D 流场对比浏览器",
+    subtitle: str = "统一覆盖 V6 (S/M 虚空源汇) · V4 (封闭盒) · V3 (闭环 Y/Z 周期) · V2 (Arm A/B/C)，同一盲测世界实时对比边界拓扑、3D 涡旋、IO 源汇与有效长边突触",
     default_model_id: str | None = None,
 ) -> dict[str, Any]:
     """Run all specified checkpoints on one canonical ``mirror_s_long`` world and package compact payload JSON."""
@@ -444,6 +535,9 @@ def extract_unified_payload(
                 if hit_val == 1:
                     act_val = int(tgt_cpu[ti])
 
+            p3d = p_np.reshape(8, 8, 8)
+            p_io_drop = _round_finite(float(p3d[0].mean() - p3d[7].mean()), 5, "p_io_drop")
+
             f_entry: dict[str, Any] = {
                 "k": int(k_cur),
                 "era": int(era_cur),
@@ -460,12 +554,26 @@ def extract_unified_payload(
                 "curl_rms": round(m_vals["curl_rms"], 5),
                 "p_mean": round(m_vals["p_mean"], 5),
                 "p_abs_mean": round(m_vals["p_abs_mean"], 5),
+                "p_io_drop": p_io_drop,
                 "div_rms": round(m_vals["div_rms"], 5),
                 "W_rms": round(m_vals["W_rms"], 5),
                 "acc": acc_val,
                 "act": int(act_val),
                 "hit": int(hit_val),
             }
+            if adapter.spec.forcing_mode == "closed_loop_io_source_sink":
+                if k_cur == 0:
+                    f_entry["q_s"] = [0.0] * p_dim
+                    f_entry["q_m"] = [0.0] * a_dim
+                else:
+                    ti = k_cur - 1
+                    cio_sp = float(dec_1d["c_io_s_pos"].item())
+                    cio_sn = float(dec_1d["c_io_s_neg"].item())
+                    cio_mp = float(dec_1d["c_io_m_pos"].item())
+                    cio_mn = float(dec_1d["c_io_m_neg"].item())
+                    f_entry["q_s"] = [_round_finite(cio_sp * max(float(v), 0.0) + cio_sn * max(-float(v), 0.0), 3, "q_s") for v in obs_cpu[ti]]
+                    u_m = np.tanh(snap["u_eff"][n_mid:])
+                    f_entry["q_m"] = [_round_finite(cio_mp * max(float(v), 0.0) + cio_mn * max(-float(v), 0.0), 3, "q_m") for v in u_m]
 
             if adapter.spec.has_dye and snap["dp_grid"] is not None and snap["dm_grid"] is not None:
                 b_dp, dp_max = quantize_nonneg_u8(snap["dp_grid"])
@@ -521,18 +629,21 @@ def extract_unified_payload(
         raw_bytes = b"".join(raw_chunks)
         assert len(raw_bytes) == len(k_list) * stride
 
-        m_diag = res_seed["mac_flow_diag_E1_val4"]
+        m_diag = res_seed.get("mac_flow_diag_E1_val4") or res_seed.get("live_flow_diag") or {}
         frz_delta, zf_delta, extra_abls = _extract_ablations(res_seed["mechanism_ablations_1200_reps4"])
         late_frames = [fm for fm in frame_meta if fm["k"] >= 100] or [fm for fm in frame_meta if fm["k"] > 0]
 
-        def _diag_or_traj(diag_key: str, frame_key: str) -> float:
-            if diag_key in m_diag:
-                return round(float(m_diag[diag_key]), 4)
+        def _diag_or_traj(diag_keys: tuple[str, ...], frame_key: str) -> float:
+            for dk in diag_keys:
+                if dk in m_diag:
+                    return round(float(m_diag[dk]), 4)
             return round(float(np.mean([fm[frame_key] for fm in late_frames])), 4)
 
-        vx_ef_m = _diag_or_traj("vx_energy_frac", "vx_efrac")
-        sp_div_m = _diag_or_traj("spatial_dir_diversity", "spatial_div")
-        curl_m = _diag_or_traj("curl_rms", "curl_rms")
+        vx_ef_m = _diag_or_traj(("vx_energy_frac", "ex"), "vx_efrac")
+        sp_div_m = _diag_or_traj(("spatial_dir_diversity", "sp_dir_div"), "spatial_div")
+        curl_m = _diag_or_traj(("curl_rms",), "curl_rms")
+        dir_disp_m = round(float(m_diag.get("mid_v_dir_trial_dispersion", 0.0)), 4)
+        syn_edges = _extract_top_syn_edges(sb, pb, p_dim=p_dim, boundary_mode=adapter.spec.boundary_mode, top_k=160)
 
         m_obj: dict[str, Any] = {
             "id": spec.model_id,
@@ -551,7 +662,7 @@ def extract_unified_payload(
             "frz_delta": frz_delta,
             "zf_delta": zf_delta,
             "extra_ablations": extra_abls,
-            "dir_disp": round(float(m_diag["mid_v_dir_trial_dispersion"]), 4),
+            "dir_disp": dir_disp_m,
             "vx_efrac": vx_ef_m,
             "spatial_div": sp_div_m,
             "curl_rms": curl_m,
@@ -562,6 +673,7 @@ def extract_unified_payload(
             "global_curl_max": float(f"{g_curl_max:.6g}"),
             "global_p_min": float(f"{g_pmin:.6g}"),
             "global_p_max": float(f"{g_pmax:.6g}"),
+            "syn_edges": syn_edges,
             "frames": frame_meta,
             "bin_b64": base64.b64encode(raw_bytes).decode("ascii"),
         }
@@ -576,9 +688,10 @@ def extract_unified_payload(
                 spec.group,
                 {"id": spec.group, "label": spec.group, "desc": f"{spec.group} 流场演化对比组"},
             )
+        frz_txt = f"{frz_delta:+.4f}" if frz_delta is not None else (f"{extra_abls[0]['delta']:+.4f}" if extra_abls else "n/a")
         print(
             f"  [{spec.model_id}] e12={m_obj['eval_1200_late3']:.4f} e24={m_obj['eval_2400_late3']:.4f} "
-            f"frz={frz_delta:+.4f} curl={curl_m:.4f} spDiv={sp_div_m:.4f} vxE={vx_ef_m:.3f}",
+            f"abl0={frz_txt} curl={curl_m:.4f} spDiv={sp_div_m:.4f} vxE={vx_ef_m:.3f}",
             flush=True,
         )
 
@@ -609,7 +722,7 @@ _HTML_TEMPLATE = r'''<!DOCTYPE html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <!-- BUILD_STATUS: UNIFIED_V2_V3_V4 -->
+  <!-- BUILD_STATUS: UNIFIED_V2_V3_V4_V6 -->
   <title>__HTML_TITLE__</title>
   <script>
 (function () {
@@ -1416,6 +1529,13 @@ table.ui-table tbody tr:hover {
               <label class="chk-pill"><input id="chk-particles" type="checkbox" checked /><span>3D 流线 (静:丝带 / 播:粒子)</span></label>
               <label class="chk-pill"><input id="chk-arrows" type="checkbox" checked /><span>3D 矢量箭头</span></label>
               <label class="chk-pill"><input id="chk-neurons" type="checkbox" checked /><span>神经元与端口</span></label>
+              <label class="chk-pill"><input id="chk-iohalo" type="checkbox" checked /><span>IO 源/汇光晕</span></label>
+              <label class="chk-pill"><input id="chk-edges" type="checkbox" checked /><span>Top 长边突触</span></label>
+              <div id="edge-topk-wrap" class="ctrl-group" style="gap:4px;">
+                <button data-topk="40" class="topk-btn btn-sm">40</button>
+                <button data-topk="80" class="topk-btn btn-sm">80</button>
+                <button data-topk="160" class="topk-btn btn-sm">160</button>
+              </div>
             </div>
 
             <div class="ctrl-group">
@@ -1605,8 +1725,9 @@ table.ui-table tbody tr:hover {
         <section class="card stack" style="gap:6px;">
           <h2 class="h2">统一对比观测指引</h2>
           <div class="muted" style="font-size:12px;line-height:1.55;">
-            <p style="margin:0 0 4px;">• <strong>V4 六壁封闭盒 vs V3 周期环面</strong>：点击「双屏对比」，左选 <code>V3_1</code>、右选 <code>V4_2</code>，切到「涡量 <code>|∇×v|</code>」和「双向轴向 <code>vx</code>」并点 <code>k=100→103</code>，可直观看封闭盒如何消除 <code>y/z</code> 周期直流风并分化出真 3D 涡旋。</p>
-            <p style="margin:0 0 4px;">• <strong>边界线框编码</strong>：<code>closed_box</code>（V4）全盒 12 条棱为实线并执行六壁粒子碰撞；<code>periodic_yz</code>（V2/V3）沿周期方向显示虚线并执行环面回卷。</p>
+            <p style="margin:0 0 4px;">• <strong>V6 虚空源汇封闭盒 (59.85%)</strong>：<code>V6_s2</code> 退化为瞬时 Stokes 势流指南针（<code>curl=0</code>），<code>V6_s1</code> 为无粘壁面强流而 <code>V6_s0</code> 保留温和涡旋；开「Top 长边突触」+「IO 源/汇光晕」可见壁面压差将 93% 有效突触扭向前向（去 IO 掉 24.5%，去中层体力仅 -0.1%～-0.9%）。</p>
+            <p style="margin:0 0 4px;">• <strong>V4 六壁封闭盒 vs V3 周期环面</strong>：点击「双屏对比」，可切换 <code>V3_1</code> vs <code>V4_2</code>，切到「涡量 <code>|∇×v|</code>」和「双向轴向 <code>vx</code>」并点 <code>k=100→103</code>，直观看封闭盒如何消除 <code>y/z</code> 周期直流风并分化出真 3D 涡旋。</p>
+            <p style="margin:0 0 4px;">• <strong>边界线框与边色编码</strong>：<code>closed_box</code>（V4/V6）全盒 12 条棱为实线并执行六壁粒子碰撞；<code>periodic_yz</code>（V2/V3）沿周期方向显示虚线并执行环面回卷；突触长边蓝=前向/红=反向，IO 绿/红光晕=S/M 源汇。</p>
             <p style="margin:0;">• <strong>V2 Arm C 染色诊断</strong>：单屏或双屏对比 <code>C_0</code>（异质衰减）vs <code>C_2</code>（全盒静态积分），切换标量「正染色 <code>dp</code>」即可一目了然。</p>
           </div>
         </section>
@@ -1628,9 +1749,10 @@ table.ui-table tbody tr:hover {
       const GROUPS = META.groups || [];
       const K_FRAMES = META.k_frames || [0];
       const MODEL_ORDER = META.model_order || Object.keys(MODELS);
+      const ALL_POS = WORLD.pos_s.concat(WORLD.pos_mid, WORLD.pos_mot);
 
       const defaultSingle = (META.default_model_id && MODELS[META.default_model_id]) ? META.default_model_id : MODEL_ORDER[0];
-      const defaultLeft = MODELS.V3_1 ? "V3_1" : MODEL_ORDER[0];
+      const defaultLeft = MODELS.V6_2 ? "V6_2" : (MODELS.V3_1 ? "V3_1" : MODEL_ORDER[0]);
       const defaultRight = MODELS.V4_2 ? "V4_2" : (MODEL_ORDER[1] || MODEL_ORDER[0]);
       const k100Idx = K_FRAMES.indexOf(100);
       const defaultFrameIdx = k100Idx >= 0 ? k100Idx : Math.min(6, K_FRAMES.length - 1);
@@ -1661,6 +1783,9 @@ table.ui-table tbody tr:hover {
         showParticles: true,
         showArrows: true,
         showNeurons: true,
+        showIoHalo: true,
+        showSynEdges: true,
+        edgeTopK: 80,
         autoRotate: false,
         particleCount: 300,
         voxelThresh: 0.22,
@@ -1924,12 +2049,23 @@ table.ui-table tbody tr:hover {
           spatial_div: mixOpt(m0.spatial_div, m1.spatial_div),
           p_mean: m0.p_mean + (m1.p_mean - m0.p_mean) * s,
           p_abs_mean: mixOpt(m0.p_abs_mean, m1.p_abs_mean),
+          p_io_drop: mixOpt(m0.p_io_drop, m1.p_io_drop),
           div_rms: m0.div_rms + (m1.div_rms - m0.div_rms) * s,
           W_rms: m0.W_rms + (m1.W_rms - m0.W_rms) * s,
           acc: mixOpt(m0.acc, m1.acc),
           act: nearest.act,
           hit: nearest.hit,
         };
+        if (Array.isArray(m0.q_s) && Array.isArray(m1.q_s)) {
+          out.q_s = m0.q_s.map((v, idx) => v + ((m1.q_s[idx] || 0) - v) * s);
+        } else if (Array.isArray(nearest.q_s)) {
+          out.q_s = nearest.q_s;
+        }
+        if (Array.isArray(m0.q_m) && Array.isArray(m1.q_m)) {
+          out.q_m = m0.q_m.map((v, idx) => v + ((m1.q_m[idx] || 0) - v) * s);
+        } else if (Array.isArray(nearest.q_m)) {
+          out.q_m = nearest.q_m;
+        }
         if (m0.dp_max !== undefined || m1.dp_max !== undefined) {
           out.dp_max = mixOpt(m0.dp_max || 0, m1.dp_max || 0);
           out.dm_max = mixOpt(m0.dm_max || 0, m1.dm_max || 0);
@@ -2490,6 +2626,25 @@ table.ui-table tbody tr:hover {
           }
         }
 
+        if (state.showSynEdges && Array.isArray(model.syn_edges)) {
+          const lim = Math.min(state.edgeTopK, model.syn_edges.length);
+          for (let ei = 0; ei < lim; ei++) {
+            const e = model.syn_edges[ei];
+            const pSrc = ALL_POS[e[0]], pDst = ALL_POS[e[1]];
+            if (!pSrc || !pDst) continue;
+            if (isPer && (Math.abs(pSrc[1] - pDst[1]) > 0.5 || Math.abs(pSrc[2] - pDst[2]) > 0.5)) continue;
+            const q0 = cam.proj(pSrc[0], pSrc[1], pSrc[2]), q1 = cam.proj(pDst[0], pDst[1], pDst[2]);
+            const col = e[3] > 0 ? PAL.c1Rgb : PAL.negRgb;
+            items.push({
+              kind: "synedge",
+              depth: (q0.depth + q1.depth) * 0.5 + 0.01,
+              x0: q0.sx, y0: q0.sy, x1: q1.sx, y1: q1.sy,
+              stroke: rgbStr(col, 0.14 + 0.44 * e[2]),
+              lw: 0.7 + 1.4 * e[2],
+            });
+          }
+        }
+
         const vCheck = field.isDelta ? field.dv_rms : field.meta.v_norm;
         if (state.showArrows && (vCheck > 1e-12 || field.meta.transv > 1e-12)) {
           const transvOnly = state.velMode === "transv_only";
@@ -2509,7 +2664,7 @@ table.ui-table tbody tr:hover {
             refMax = Math.max(refMax, model.global_v_max);
           }
           const arrowScale = 0.155 / refMax;
-          const isClosedLoop = model.forcing_mode === "closed_loop_neuron_body_force";
+          const isClosedLoop = model.forcing_mode === "closed_loop_neuron_body_force" || model.forcing_mode === "closed_loop_io_source_sink";
           for (const ix of axX) for (const iy of axY) for (const iz of axZ) {
             const id = (ix << 6) | (iy << 3) | iz;
             const vx = transvOnly ? 0 : field.vx[id], vy = field.vy[id] * tMult, vz = field.vz[id] * tMult;
@@ -2523,40 +2678,61 @@ table.ui-table tbody tr:hover {
           }
         }
 
-        if (state.showNeurons) {
+        if (state.showNeurons || state.showIoHalo) {
           const wf = snap.wf;
+          const fm = field.meta;
           const obsArr = snap.obs;
+          const nMid = WORLD.pos_mid.length;
+          let maxQ = 1e-6;
+          if (Array.isArray(fm.q_s)) for (const v of fm.q_s) maxQ = Math.max(maxQ, Math.abs(v));
+          if (Array.isArray(fm.q_m)) for (const v of fm.q_m) maxQ = Math.max(maxQ, Math.abs(v));
           for (let q = 0; q < WORLD.pos_s.length; q++) {
             const pt = WORLD.pos_s[q], pr = cam.proj(pt[0], pt[1], pt[2]);
             const sv = obsArr[q] || 0, mag = Math.min(1, Math.abs(sv));
-            const col = sv > 0.01 ? PAL.posRgb : (sv < -0.01 ? PAL.negRgb : PAL.mutedRgb);
-            const isHover = vp.hoverTarget && vp.hoverTarget.kind === "S" && vp.hoverTarget.idx === q;
-            items.push({ kind: "port", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.013 + 0.015 * mag) * pr.k, fill: rgbStr(col, 0.42 + 0.55 * mag), isHover });
-            newHits.push({ kind: "S", idx: q, pt, sx: pr.sx, sy: pr.sy, val: sv });
+            if (state.showNeurons) {
+              const col = sv > 0.01 ? PAL.posRgb : (sv < -0.01 ? PAL.negRgb : PAL.mutedRgb);
+              const isHover = vp.hoverTarget && vp.hoverTarget.kind === "S" && vp.hoverTarget.idx === q;
+              items.push({ kind: "port", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.013 + 0.015 * mag) * pr.k, fill: rgbStr(col, 0.42 + 0.55 * mag), isHover });
+              newHits.push({ kind: "S", idx: q, pt, sx: pr.sx, sy: pr.sy, val: sv });
+            }
+            if (state.showIoHalo && Array.isArray(fm.q_s) && Math.abs(fm.q_s[q]) > 1e-4) {
+              const qn = Math.min(1, Math.abs(fm.q_s[q]) / maxQ);
+              const hCol = fm.q_s[q] >= 0 ? PAL.posRgb : PAL.negRgb;
+              items.push({ kind: "halo", depth: pr.depth - 0.02, sx: pr.sx, sy: pr.sy, r: (0.022 + 0.036 * qn) * pr.k, stroke: rgbStr(hCol, 0.40 + 0.52 * qn), fill: rgbStr(hCol, 0.14 + 0.22 * qn) });
+            }
           }
-          for (let i = 0; i < WORLD.pos_mid.length; i++) {
-            const pt = WORLD.pos_mid[i], pr = cam.proj(pt[0], pt[1], pt[2]);
-            const hv = field.h[i] || 0;
-            const mag = Math.min(1, Math.abs(hv) * (field.isDelta ? 3.0 : 1.5));
-            const col = field.isDelta ? (hv >= 0 ? PAL.posRgb : PAL.negRgb) : mixRgb(PAL.mutedRgb, PAL.warnRgb, mag);
-            const isHover = vp.hoverTarget && vp.hoverTarget.kind === "N" && vp.hoverTarget.idx === i;
-            items.push({ kind: "dot", depth: pr.depth, sx: pr.sx, sy: pr.sy, r: (0.005 + 0.012 * Math.min(1, Math.abs(hv))) * pr.k, fill: rgbStr(col, 0.28 + 0.68 * Math.min(1, Math.abs(hv))), isHover });
-            newHits.push({ kind: "N", idx: i, pt, sx: pr.sx, sy: pr.sy, val: hv });
+          if (state.showNeurons) {
+            for (let i = 0; i < nMid; i++) {
+              const pt = WORLD.pos_mid[i], pr = cam.proj(pt[0], pt[1], pt[2]);
+              const hv = field.h[i] || 0;
+              const mag = Math.min(1, Math.abs(hv) * (field.isDelta ? 3.0 : 1.5));
+              const col = field.isDelta ? (hv >= 0 ? PAL.posRgb : PAL.negRgb) : mixRgb(PAL.mutedRgb, PAL.warnRgb, mag);
+              const isHover = vp.hoverTarget && vp.hoverTarget.kind === "N" && vp.hoverTarget.idx === i;
+              items.push({ kind: "dot", depth: pr.depth, sx: pr.sx, sy: pr.sy, r: (0.005 + 0.012 * Math.min(1, Math.abs(hv))) * pr.k, fill: rgbStr(col, 0.28 + 0.68 * Math.min(1, Math.abs(hv))), isHover });
+              newHits.push({ kind: "N", idx: i, pt, sx: pr.sx, sy: pr.sy, val: hv });
+            }
           }
           for (let a = 0; a < WORLD.pos_mot.length; a++) {
             const pt = WORLD.pos_mot[a], pr = cam.proj(pt[0], pt[1], pt[2]);
-            const hv = field.h[192 + a] || 0;
-            const isAct = field.meta.act === a, isTgt = wf.rdy && wf.tgt === a;
-            const ringCol = isAct ? (field.meta.hit === 1 ? PAL.posRgb : PAL.negRgb) : (isTgt ? PAL.c1Rgb : null);
-            const isHover = vp.hoverTarget && vp.hoverTarget.kind === "M" && vp.hoverTarget.idx === a;
-            items.push({ kind: "motor", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.015 + 0.013 * Math.abs(hv)) * pr.k, fill: rgbStr(mixRgb(PAL.c3Rgb, PAL.warnRgb, Math.min(1, Math.abs(hv))), 0.76 + 0.22 * Math.min(1, Math.abs(hv))), ring: ringCol ? rgbStr(ringCol, 0.95) : null, isHover });
-            newHits.push({ kind: "M", idx: a, pt, sx: pr.sx, sy: pr.sy, val: hv, isAct, isTgt });
+            const hv = field.h[nMid + a] || 0;
+            if (state.showIoHalo && Array.isArray(fm.q_m) && Math.abs(fm.q_m[a]) > 1e-4) {
+              const qn = Math.min(1, Math.abs(fm.q_m[a]) / maxQ);
+              const hCol = fm.q_m[a] >= 0 ? PAL.posRgb : PAL.negRgb;
+              items.push({ kind: "halo", depth: pr.depth - 0.02, sx: pr.sx, sy: pr.sy, r: (0.028 + 0.048 * qn) * pr.k, stroke: rgbStr(hCol, 0.45 + 0.50 * qn), fill: rgbStr(hCol, 0.16 + 0.24 * qn) });
+            }
+            if (state.showNeurons) {
+              const isAct = fm.act === a, isTgt = wf.rdy && wf.tgt === a;
+              const ringCol = isAct ? (fm.hit === 1 ? PAL.posRgb : PAL.negRgb) : (isTgt ? PAL.c1Rgb : null);
+              const isHover = vp.hoverTarget && vp.hoverTarget.kind === "M" && vp.hoverTarget.idx === a;
+              items.push({ kind: "motor", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.015 + 0.013 * Math.abs(hv)) * pr.k, fill: rgbStr(mixRgb(PAL.c3Rgb, PAL.warnRgb, Math.min(1, Math.abs(hv))), 0.76 + 0.22 * Math.min(1, Math.abs(hv))), ring: ringCol ? rgbStr(ringCol, 0.95) : null, isHover });
+              newHits.push({ kind: "M", idx: a, pt, sx: pr.sx, sy: pr.sy, val: hv, isAct, isTgt });
+            }
           }
         }
         vp.hitTargets = newHits;
 
         if (state.showParticles) {
-          const isClosedLoop = model.forcing_mode === "closed_loop_neuron_body_force";
+          const isClosedLoop = model.forcing_mode === "closed_loop_neuron_body_force" || model.forcing_mode === "closed_loop_io_source_sink";
           if (state.playing) {
             for (const p of vp.particles) {
               const head = p.trail[p.trail.length - 1];
@@ -2602,6 +2778,12 @@ table.ui-table tbody tr:hover {
             ctx.fillStyle = it.fill;
             ctx.beginPath(); ctx.arc(it.sx, it.sy, rad, 0, Math.PI * 2); ctx.fill();
             if (it.isHover) { ctx.strokeStyle = PAL.fg; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(it.sx, it.sy, rad + 3.5, 0, Math.PI * 2); ctx.stroke(); }
+          } else if (it.kind === "synedge") {
+            ctx.strokeStyle = it.stroke; ctx.lineWidth = it.lw;
+            ctx.beginPath(); ctx.moveTo(it.x0, it.y0); ctx.lineTo(it.x1, it.y1); ctx.stroke();
+          } else if (it.kind === "halo") {
+            ctx.fillStyle = it.fill; ctx.strokeStyle = it.stroke; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(it.sx, it.sy, Math.max(5, it.r), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           } else if (it.kind === "port") {
             ctx.fillStyle = it.fill;
             const s = Math.max(3.2, it.r * 1.7);
@@ -2888,6 +3070,17 @@ table.ui-table tbody tr:hover {
         ctx.beginPath(); ctx.moveTo(cx, 1); ctx.lineTo(cx, h - 1); ctx.stroke();
       }
 
+      function primaryAblation(m) {
+        if (m.frz_delta !== null && m.frz_delta !== undefined) {
+          return { name: "冻结流场 frz", shortName: "frz", delta: m.frz_delta };
+        }
+        if (Array.isArray(m.extra_ablations) && m.extra_ablations.length > 0) {
+          const ex = m.extra_ablations[0];
+          return { name: ex.name, shortName: ex.name, delta: ex.delta };
+        }
+        return null;
+      }
+
       function renderTelemetryAndMeta(skipHudUpdate) {
         const snapA = viewports.a.lastFrame || getInterpolatedFrame(viewports.a, state.compareMode ? state.leftId : state.modelId, state.playhead);
         const snapB = state.compareMode ? (viewports.b.lastFrame || getInterpolatedFrame(viewports.b, state.rightId, state.playhead)) : null;
@@ -2902,10 +3095,11 @@ table.ui-table tbody tr:hover {
           const field = snapA.field;
           const f = field.meta;
           const topoStr = m.boundary_mode === "closed_box" ? "6壁封闭盒 [0,1]³" : "Y/Z 周期环面";
-          const forceStr = m.forcing_mode === "closed_loop_neuron_body_force" ? "闭环神经体力" : "开环感觉壁泵";
+          const forceStr = m.forcing_mode === "closed_loop_io_source_sink" ? "S/M 虚空源汇 (29D)" : (m.forcing_mode === "closed_loop_neuron_body_force" ? "闭环神经体力" : "开环感觉壁泵");
           document.getElementById("hdr-badge-topo").textContent = `${topoStr} · ${forceStr}`;
           document.getElementById("hdr-badge-score").textContent = `EVAL-1200: ${m.eval_1200_late3.toFixed(4)} · EVAL-2400: ${m.eval_2400_late3.toFixed(4)}`;
-          document.getElementById("hdr-badge-frz").textContent = `冻结 frz: ${m.frz_delta >= 0 ? "+" : ""}${m.frz_delta.toFixed(4)}`;
+          const pAbl = primaryAblation(m);
+          document.getElementById("hdr-badge-frz").textContent = pAbl ? `${pAbl.shortName}: ${pAbl.delta >= 0 ? "+" : ""}${pAbl.delta.toFixed(4)}` : "—";
 
           let decText = "出生静止态";
           if (f.k > 0) decText = wf.rdy ? `动作 M${f.act} / 目标 M${wf.tgt} · ${f.hit === 1 ? "命中✓" : "未中✗"}` : `非计分步 (act=M${f.act})`;
@@ -2922,9 +3116,13 @@ table.ui-table tbody tr:hover {
             ["轴向能量占比 vx_E", f.vx_efrac === undefined ? "—" : `${(f.vx_efrac * 100).toFixed(1)}%`],
             ["空间散度 spatial_div", fmtNum(f.spatial_div)],
             ["横向速度 transv", fmtNum(f.transv)],
-            ["网格平均 |p|", fmtNum(f.p_abs_mean !== undefined ? f.p_abs_mean : f.p_mean)],
+            ["进出口压差 Δp_IO", f.p_io_drop !== undefined ? fmtNum(f.p_io_drop) : fmtNum(f.p_abs_mean !== undefined ? f.p_abs_mean : f.p_mean)],
             ["MAC 散度 / W_rms", `${fmtNum(f.div_rms)} / ${fmtNum(f.W_rms)}`],
           ];
+          if (Array.isArray(f.q_s) && Array.isArray(f.q_m)) {
+            const qs = f.q_s.reduce((a, b) => a + b, 0), qm = f.q_m.reduce((a, b) => a + b, 0);
+            cards.push(["S 壁净入流 ∑q_S", fmtNum(qs)], ["M 壁净出流 ∑q_M", fmtNum(qm)]);
+          }
           document.getElementById("tel-grid").innerHTML = cards
             .map(([k, v]) => `<div class="tel-cell"><div class="tel-k">${k}</div><div class="tel-v mono">${v}</div></div>`)
             .join("");
@@ -2947,19 +3145,26 @@ table.ui-table tbody tr:hover {
           document.getElementById("ind-eval").textContent = `2400: ${m.eval_2400_late3.toFixed(4)}`;
           document.getElementById("ind-note").textContent = m.diag_note || "—";
 
-          const causal = [
-            ["冻结流场 frz", `${m.frz_delta >= 0 ? "+" : ""}${m.frz_delta.toFixed(4)}`],
-            ["去神经体力 zeroF", (m.zf_delta === null || m.zf_delta === undefined) ? "不适用 (开环)" : `${m.zf_delta >= 0 ? "+" : ""}${m.zf_delta.toFixed(4)}`],
-            ["试次流向离散度", fmtNum(m.dir_disp)],
-            ["空间方向散度 (均)", fmtNum(m.spatial_div)],
-            ["三维涡量 curl (均)", fmtNum(m.curl_rms)],
-            ["跨 Era0→1 流场变化", fmtNum(m.era_shift_01)],
-          ];
+          const causal = [];
+          if (m.frz_delta !== null && m.frz_delta !== undefined) {
+            causal.push(["冻结流场 frz", `${m.frz_delta >= 0 ? "+" : ""}${m.frz_delta.toFixed(4)}`]);
+          }
+          if (m.zf_delta !== null && m.zf_delta !== undefined) {
+            causal.push(["去神经体力 zeroF", `${m.zf_delta >= 0 ? "+" : ""}${m.zf_delta.toFixed(4)}`]);
+          } else if (m.forcing_mode === "open_loop_sensory_pump") {
+            causal.push(["去神经体力 zeroF", "不适用 (开环)"]);
+          }
           if (Array.isArray(m.extra_ablations)) {
             for (const ex of m.extra_ablations) {
               causal.push([ex.name, `${ex.delta >= 0 ? "+" : ""}${ex.delta.toFixed(4)}`]);
             }
           }
+          causal.push(
+            ["试次流向离散度", fmtNum(m.dir_disp)],
+            ["空间方向散度 (均)", fmtNum(m.spatial_div)],
+            ["三维涡量 curl (均)", fmtNum(m.curl_rms)],
+            ["轴向能占比 vx_E", `${(m.vx_efrac * 100).toFixed(1)}%`]
+          );
           document.getElementById("causal-badges").innerHTML = causal
             .map(([k, v]) => `<div class="tel-cell"><div class="tel-k">${k}</div><div class="tel-v mono">${v}</div></div>`)
             .join("");
@@ -2977,10 +3182,11 @@ table.ui-table tbody tr:hover {
           const lblB = B.m.short_label || state.rightId;
           const bA = A.m.boundary_mode === "closed_box" ? "封闭盒" : "Y/Z周期";
           const bB = B.m.boundary_mode === "closed_box" ? "封闭盒" : "Y/Z周期";
+          const pA = primaryAblation(A.m), pB = primaryAblation(B.m);
 
           document.getElementById("hdr-badge-topo").textContent = `${bA} vs ${bB}`;
           document.getElementById("hdr-badge-score").textContent = `${lblA}: ${A.m.eval_2400_late3.toFixed(4)} vs ${lblB}: ${B.m.eval_2400_late3.toFixed(4)}`;
-          document.getElementById("hdr-badge-frz").textContent = `frz: ${A.m.frz_delta.toFixed(3)} vs ${B.m.frz_delta.toFixed(3)}`;
+          document.getElementById("hdr-badge-frz").textContent = `主消融: ${pA ? pA.delta.toFixed(3) : "—"} vs ${pB ? pB.delta.toFixed(3) : "—"}`;
           document.getElementById("split-k-badge").textContent = `k = ${kVal} · Era ${eraVal}`;
 
           const ratio = Math.max(A.m.global_v_max, 1e-12) / Math.max(B.m.global_v_max, 1e-12);
@@ -2994,7 +3200,7 @@ table.ui-table tbody tr:hover {
             ["vx_E 占比", A.f.vx_efrac === undefined ? null : A.f.vx_efrac * 100, B.f.vx_efrac === undefined ? null : B.f.vx_efrac * 100, true, "%"],
             ["spatial_div", A.f.spatial_div, B.f.spatial_div, true],
             ["vx_align", A.f.vx_align, B.f.vx_align, true],
-            ["冻结 frz", A.m.frz_delta, B.m.frz_delta, true],
+            ["主因果消融", pA ? pA.delta : null, pB ? pB.delta : null, true],
             ["dir_disp", A.m.dir_disp, B.m.dir_disp, true],
           ];
           let th = `<thead><tr><th>指标</th><th style="color:var(--c1)">${lblA}</th><th style="color:var(--c3)">${lblB}</th><th>差值/倍比</th></tr></thead><tbody>`;
@@ -3184,6 +3390,9 @@ table.ui-table tbody tr:hover {
         document.querySelectorAll(".scale-btn").forEach((b) => b.classList.toggle("btn-sec-active", b.dataset.scale === state.scaleMode));
         document.getElementById("btn-delta").classList.toggle("btn-active", state.deltaMode);
         document.querySelectorAll(".saxis-btn").forEach((b) => b.classList.toggle("btn-active", b.dataset.saxis === state.sliceAxis));
+        document.querySelectorAll(".topk-btn").forEach((b) => b.classList.toggle("btn-sec-active", Number(b.dataset.topk) === state.edgeTopK));
+        const tw = document.getElementById("edge-topk-wrap");
+        if (tw) tw.classList.toggle("hidden", !state.showSynEdges);
 
         const isSlice = state.fieldStyle === "slice";
         document.getElementById("slice-controls").classList.toggle("hidden", !isSlice);
@@ -3379,10 +3588,13 @@ table.ui-table tbody tr:hover {
         syncButtons();
       };
       document.querySelectorAll(".saxis-btn").forEach((b) => { b.onclick = () => { state.sliceAxis = b.dataset.saxis; syncButtons(); }; });
+      document.querySelectorAll(".topk-btn").forEach((b) => { b.onclick = () => { state.edgeTopK = Number(b.dataset.topk); syncButtons(); }; });
       document.getElementById("rng-slice").oninput = (e) => { state.sliceIdx = Number(e.target.value); syncButtons(); };
       document.getElementById("chk-particles").onchange = (e) => { state.showParticles = e.target.checked; };
       document.getElementById("chk-arrows").onchange = (e) => { state.showArrows = e.target.checked; };
       document.getElementById("chk-neurons").onchange = (e) => { state.showNeurons = e.target.checked; };
+      document.getElementById("chk-iohalo").onchange = (e) => { state.showIoHalo = e.target.checked; };
+      document.getElementById("chk-edges").onchange = (e) => { state.showSynEdges = e.target.checked; syncButtons(); };
       document.getElementById("chk-autorot").onchange = (e) => { state.autoRotate = e.target.checked; };
       document.getElementById("sel-pcount").onchange = (e) => { state.particleCount = Number(e.target.value); syncParticlePoolSize(); };
       document.getElementById("rng-vthresh").oninput = (e) => {
@@ -3574,7 +3786,7 @@ def _parse_custom_spec(spec_str: str) -> ModelTrajectorySpec:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Extract MAC NS trajectories and render unified 3D interactive HTML dashboard.")
-    parser.add_argument("--preset", choices=("all", "v4_vs_v3", "champions"), default="all", help="Built-in model set preset")
+    parser.add_argument("--preset", choices=("all", "v6_vs_v4", "v4_vs_v3", "champions"), default="all", help="Built-in model set preset")
     parser.add_argument("--spec", action="append", default=[], help="Custom model spec 'variant_id:ckpt:results_json:seed[:model_id[:group[:label[:diag_note]]]]'")
     parser.add_argument("--out", default="", help="Output HTML path (defaults to docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html)")
     parser.add_argument("--payload-out", default="", help="Optional intermediate JSON payload path")

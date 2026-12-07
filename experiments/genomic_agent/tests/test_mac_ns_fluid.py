@@ -1,4 +1,4 @@
-"""Fast CPU-only offline unit tests for MAC Navier-Stokes V2/V3/V4 kernels and `mac-ns-fluid-v1` evidence."""
+"""Fast CPU-only offline unit tests for MAC Navier-Stokes V2/V3/V4/V6 kernels and `mac-ns-fluid-v1` evidence."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _assert_all_finite(obj: object, path: str = "root") -> None:
 
 
 def test_mac_ns_evidence_jsons_and_html_dashboards_integrity() -> None:
-    """Verify the 7 promoted evidence JSONs and 2 HTML dashboards exist, parse cleanly, and leak zero paths/secrets."""
+    """Verify the 8 promoted evidence JSONs and 3 HTML dashboards exist, parse cleanly, and leak zero paths/secrets."""
     json_files = (
         "neg_weight_shade_ablation_results.json",
         "bipolar_tanh_shade_results.json",
@@ -42,6 +42,7 @@ def test_mac_ns_evidence_jsons_and_html_dashboards_integrity() -> None:
         "ns_mac_v2_abc_results.json",
         "ns_mac_v3_neuforce_results.json",
         "ns_mac_v4_box_results.json",
+        "ns_mac_v6_box192_k32_results.json",
     )
     for fn in json_files:
         p = EV_DIR / fn
@@ -70,8 +71,14 @@ def test_mac_ns_evidence_jsons_and_html_dashboards_integrity() -> None:
     assert "paired_vs_v3" in v4_data
     assert "paired_vs_arm_a" in v4_data
 
+    v6_data = json.loads((EV_DIR / "ns_mac_v6_box192_k32_results.json").read_text(encoding="utf-8"))
+    assert v6_data["config"]["arm_name"] == "mac_v6_ioflow"
+    assert int(v6_data["config"]["dim"]) == 29
+    assert v6_data["config"]["topo"] == "box192_k32"
+    assert v6_data["config"]["seeds"] == [0, 1, 2]
+
     path_leak_pat = re.compile(r"(C:\\Users|Users[/\\]Jerry|f:\\agi|f:/agi|wxid_|192\.168\.0\.120)", re.IGNORECASE)
-    for html_fn in ("convergence_curves.html", "flow_3d_unified.html"):
+    for html_fn in ("convergence_curves.html", "flow_3d_unified.html", "v6_convergence_depth.html"):
         hp = EV_DIR / html_fn
         assert hp.is_file(), f"Missing promoted HTML dashboard: {hp}"
         txt = hp.read_text(encoding="utf-8")
@@ -84,7 +91,8 @@ def test_mac_ns_evidence_jsons_and_html_dashboards_integrity() -> None:
     e_idx = unified_txt.index("</script>", s_idx)
     u_payload = json.loads(unified_txt[s_idx + len(tag) : e_idx].replace("<\\/", "</"))
     assert u_payload["meta"]["schema_version"] == "mac_ns_flow_v2"
-    assert len(u_payload["meta"]["model_order"]) == 15
+    assert len(u_payload["meta"]["model_order"]) == 18
+    assert "V6_2" in u_payload["models"]
     assert int(u_payload["meta"]["n_frames"]) == 32
     for mid in u_payload["meta"]["model_order"]:
         m_obj = u_payload["models"][mid]
@@ -325,7 +333,7 @@ def test_v3_v4_causal_switches_no_plasticity_and_frozen_fluid() -> None:
 def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
     """Verify the unified adapter registry, uniform snapshots, dual-perm helper, and offline HTML renderer."""
     variants = iface.list_mac_ns_variants()
-    assert [a.spec.variant_id for a in variants] == ["v2_arm_a", "v2_arm_b", "v2_arm_c", "v3_neuforce", "v4_box"]
+    assert [a.spec.variant_id for a in variants] == ["v2_arm_a", "v2_arm_b", "v2_arm_c", "v3_neuforce", "v4_box", "v6_ioflow_192"]
 
     cpu = torch.device("cpu")
     gen = torch.Generator(device="cpu").manual_seed(202612)
@@ -340,6 +348,13 @@ def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
         raw[0, 0] = math.log(2.0)
         if vid.startswith("v2_"):
             raw[0, 18] = 1.5
+        elif vid == "v6_ioflow_192":
+            raw[0, 18] = 1.8
+            raw[0, 19] = -0.9
+            raw[0, 25] = 2.0
+            raw[0, 26] = -0.8
+            raw[0, 27] = -1.5
+            raw[0, 28] = 0.7
         else:
             raw[0, 18] = 2.0
             raw[0, 19] = -1.2

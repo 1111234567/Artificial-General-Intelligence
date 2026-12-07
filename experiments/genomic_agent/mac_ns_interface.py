@@ -21,9 +21,10 @@ import torch
 from experiments.genomic_agent import mac_ns_v2_abc as v2
 from experiments.genomic_agent import mac_ns_v3_neuforce as v3
 from experiments.genomic_agent import mac_ns_v4_box as v4
+from experiments.genomic_agent import mac_ns_v6_ioflow as v6
 
 BOUNDARY_MODES: tuple[str, ...] = ("periodic_yz", "closed_box")
-FORCING_MODES: tuple[str, ...] = ("open_loop_sensory_wall", "closed_loop_neuron_body_force")
+FORCING_MODES: tuple[str, ...] = ("open_loop_sensory_wall", "closed_loop_neuron_body_force", "closed_loop_io_source_sink")
 
 
 def _finite_float(val: float, name: str = "") -> float:
@@ -372,6 +373,27 @@ class MacNSAdapter:
         }
 
 
+def _init_v6_192_batch(
+    *,
+    raw_genomes: torch.Tensor,
+    birth_seeds: list[int],
+    port_dim: int,
+    n_mid: int,
+    action_dim: int,
+    device: torch.device,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if int(n_mid) != 192:
+        raise ValueError(f"v6_ioflow_192 requires n_mid=192, got {n_mid}")
+    return v6.init_mac_v6_box_batch(
+        topo="box192_k32",
+        raw_genomes=raw_genomes,
+        birth_seeds=birth_seeds,
+        port_dim=port_dim,
+        action_dim=action_dim,
+        device=device,
+    )
+
+
 _REGISTRY: dict[str, MacNSAdapter] = {}
 
 
@@ -435,6 +457,13 @@ def assert_variant_dual_perm_equivariance(
     elif variant_id in ("v3_neuforce", "v4_box"):
         raw[:, 18] = 1.8
         raw[:, 19] = -0.9
+    elif variant_id == "v6_ioflow_192":
+        raw[:, 18] = 1.8
+        raw[:, 19] = -0.9
+        raw[:, 25] = 2.0
+        raw[:, 26] = -0.8
+        raw[:, 27] = -1.5
+        raw[:, 28] = 0.7
 
     sb_a, pb_a = adapter.init_batch(
         raw_genomes=raw, birth_seeds=[5201, 5202], port_dim=p_dim, n_mid=n_mid, action_dim=a_dim, device=device
@@ -551,6 +580,31 @@ def _register_builtin_variants() -> None:
             _permute_state_and_params=v4.permute_mac_v4_state_and_params,
             _rollout_cuda=v4.run_mac_v4_rollout_cuda,
             _rollout_torch=v4.run_mac_v4_rollout_torch,
+        )
+    )
+    v6_keys = nf_keys + ("v_sat", "c_io_s_pos", "c_io_s_neg", "c_io_m_pos", "c_io_m_neg")
+    register_mac_ns_variant(
+        MacNSAdapter(
+            spec=MacNSVariantSpec(
+                variant_id="v6_ioflow_192",
+                version_group="V6",
+                display_name="V6 虚空源汇封闭盒 (192/K32)",
+                dim=v6.V6_DIM,
+                boundary_mode="closed_box",
+                forcing_mode="closed_loop_io_source_sink",
+                has_dye=False,
+                default_results_relpath="ioflow_v6_runs/ns_mac_v6_box192_k32_results.json",
+                default_ckpt_dir_relpath="ioflow_v6_runs",
+                default_ckpt_pattern="ioflow_box192_k32_s{seed}.pt",
+                genome_keys_show=v6_keys,
+            ),
+            _make_init_center=partial(v6.make_v6_init_center, "box192_k32"),
+            _decode_genome=v6.decode_v6_genome,
+            _genome_to_phenotype=v6.v6_genome_to_phenotype_vec,
+            _init_batch=_init_v6_192_batch,
+            _permute_state_and_params=v6.permute_mac_v6_state_and_params,
+            _rollout_cuda=partial(v6.run_mac_v6_rollout_cuda, layout="v6_192_fast"),
+            _rollout_torch=v6.run_mac_v6_rollout_torch,
         )
     )
 
