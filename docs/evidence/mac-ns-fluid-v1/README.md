@@ -1,10 +1,10 @@
 # 8×8×8 交错网格 Navier-Stokes 与闭环/封闭盒子流体神经网络演化证据（`mac-ns-fluid-v1`）
 
-> 本证据包归档 `2026-12-06`–`2026-12-07` 在 `mirror_s_long` 基准（`N_mid=192, K_SYN=32, s_to_m_shortcuts=0`、动态 `dev` Speciated SHADE）上从**稳态中心化前导消融（V0）**、**图 FVM 与首次 8×8×8 MAC NS（V1）**、**开环三臂受控对照 `A/B/C`（V2）**、**移除感官壁压力源并恢复神经元体力的闭环流体神经网络（V3）**，直至**3D 稀疏性与 `y/z` 周期直流风根因诊断及六壁封闭盒子 `[0, 1]^3` 预检验证（V4）**的全部实证结果与交互式可视化面板。
+> 本证据包归档 `2026-12-06`–`2026-12-07` 在 `mirror_s_long` 基准（`N_mid=192, K_SYN=32, s_to_m_shortcuts=0`、动态 `dev` Speciated SHADE）上从**稳态中心化前导消融（V0）**、**图 FVM 与首次 8×8×8 MAC NS（V1）**、**开环三臂受控对照 `A/B/C`（V2）**、**移除感官壁压力源并恢复神经元体力的闭环流体神经网络（V3）**，直至**六壁刚性封闭盒子 `[0, 1]^3` 完整受控实测与机制分裂诊断（V4）**的全部实证结果与统一交互式可视化面板。
 >
-> - **源码模块**：[mac_ns_v2_abc.py](../../../experiments/genomic_agent/mac_ns_v2_abc.py)、[mac_ns_v3_neuforce.py](../../../experiments/genomic_agent/mac_ns_v3_neuforce.py)、[mac_ns_v4_box.py](../../../experiments/genomic_agent/mac_ns_v4_box.py)、[test_mac_ns_fluid.py](../../../experiments/genomic_agent/tests/test_mac_ns_fluid.py)；
+> - **源码模块**：[mac_ns_interface.py](../../../experiments/genomic_agent/mac_ns_interface.py)（统一变体接口/注册表）、[mac_ns_dashboard.py](../../../experiments/genomic_agent/mac_ns_dashboard.py)（统一 3D 看板生成器）、[mac_ns_v2_abc.py](../../../experiments/genomic_agent/mac_ns_v2_abc.py)、[mac_ns_v3_neuforce.py](../../../experiments/genomic_agent/mac_ns_v3_neuforce.py)、[mac_ns_v4_box.py](../../../experiments/genomic_agent/mac_ns_v4_box.py)、[test_mac_ns_fluid.py](../../../experiments/genomic_agent/tests/test_mac_ns_fluid.py)；
 > - **前序对比**：减法 18D 层流基准 [laminar-fluid-18d-v1](../laminar-fluid-18d-v1/README.md)、对称密度流场 [highres-fluid-v1](../highres-fluid-v1/README.md)、稠密直连基线 [true-step-act-wb-v1](../true-step-act-wb-v1/README.md)；
-> - **交互式可视化面板**：[收敛曲线看板 `convergence_curves.html`](convergence_curves.html)、[V2 开环 3D 流场查看器 `flow_3d_viewer.html`](flow_3d_viewer.html)、[V3 闭环 3D 流场查看器 `flow_3d_neuforce.html`](flow_3d_neuforce.html)。
+> - **交互式可视化面板**：[收敛曲线看板 `convergence_curves.html`](convergence_curves.html)、[统一 15 模型 3D 流场对比浏览器 `flow_3d_unified.html`](flow_3d_unified.html)（合并覆盖 V2 A/B/C + V3 + V4）。
 
 ---
 
@@ -65,7 +65,7 @@
   - `C vs A`：`Eval 1200 late3` `+0.01216`（`d_z=+0.5851, p=0.017328`）；`Eval 2400 late3` **`+0.02428`** `[+0.01685, +0.03191]`（`d_z=+1.3669, p=1.7e-05`），`commit_acc` `+0.01280`（`p=1.1e-05`）；
   - `B vs A`：`Eval 2400 late3` `+0.01229`（`d_z=+0.6616, p=0.009342`），但总体 `commit_acc` 略低 `-0.00664`（`p=0.032328`）。
 - **关键机制穿孔（为什么 V2 的流场是“开环退化”？）**：
-  - 冻结流场 `frozen_fluid_1200` 下，**Arm A/B/C 的 `late3` 基本不跌甚至微升**（例如 `A: 0.55092 -> 0.55669`, `C_s2: 0.59132 -> 0.59253`），而在 `C_s2` 置零染料 `zero_dye_all_1200` 时骤跌 `0.59253 -> 0.46669`（`zero_dye_u_only`: `0.50204`）。这证明在 V2 中**仅有感官壁开环泵压并没有进入神经网络实时计算的因果回路**，Arm C 的涨分主要来自输入染色的额外门控信号而非物理流体耦合；同时从 [convergence_curves.html](convergence_curves.html) 与 [flow_3d_viewer.html](flow_3d_viewer.html) 可见进化 `80` 代与 `1200/2400` 生命后期均仍在爬坡，尚未收死。
+  - 冻结流场 `frozen_fluid_1200` 下，**Arm A/B/C 的 `late3` 基本不跌甚至微升**（例如 `A: 0.55092 -> 0.55669`, `C_s2: 0.59132 -> 0.59253`），而在 `C_s2` 置零染料 `zero_dye_all_1200` 时骤跌 `0.59253 -> 0.46669`（`zero_dye_u_only`: `0.50204`）。这证明在 V2 中**仅有感官壁开环泵压并没有进入神经网络实时计算的因果回路**，Arm C 的涨分主要来自输入染色的额外门控信号而非物理流体耦合；同时从 [convergence_curves.html](convergence_curves.html) 与 [统一 3D 流场看板 `flow_3d_unified.html`](flow_3d_unified.html)（`V2 Arm C / B / A` 分组）可见进化 `80` 代与 `1200/2400` 生命后期均仍在爬坡，尚未收死。
 
 ---
 
@@ -82,35 +82,49 @@
 | **消融：`zero_force_1200`** | `late3`: **`0.25210 / 0.23935 / 0.30168`** | `commit_acc`: **`0.25361 / 0.24057 / 0.27998`** | 撤除神经元体力与冻结流体几乎等价垮塌 |
 | **消融：`zero_cfneg_1200`** | `late3`: `0.48917 / 0.55939 / 0.52247` | `commit_acc`: `0.41679 / 0.47743 / 0.43569` | `s0/s1/s2` 几乎完全依赖正向 `c_f_pos`（`+2.76 / +3.62 / +9.40`），抑制态体力项影响微弱 |
 
-- **借助 3D 可视化面板（[flow_3d_neuforce.html](flow_3d_neuforce.html)）定位的 V3 两大物理病根**：
+- **借助 3D 可视化面板（[flow_3d_unified.html](flow_3d_unified.html) `V3` 分组）定位的 V3 两大物理病根**：
   1. **3D 体素稀疏与 `h_target` 极低**：`196` 个组织单元（`seed=5201`）分布在 8×8×8 共 `512` 个网格单元中，导致 **`343/512`（`67.0%`）网格单元空置**（`169/512` 有占用），加之演化将稳态目标激活压到极低的 `h_target = 0.02533 / 0.01595 / 0.01755`，空间邻近单元很难形成精细局部涡旋交互。
-  2. **周期性 `y/z` 边界允许无阻尼 `(0,0,0)` 全域均匀横向风模态**：在 `[0, 1]_x × T^2` 半周期域内，横向速度场 `(vy, vz)` 穿过 `y=0/1` 和 `z=0/1` 首尾瞬时传送，使得零波数直流模态 `k=(0,0,0)` 的不可压散度零、拉普拉斯粘滞耗散也为零。结果在 **`flow_3d_neuforce.html` 末帧（`k=3600`）** 中三个 V3 种子全域平均风向对齐余弦分别高达 **`mean_cos = 0.98931 / 0.98730 / 0.96590`**（且 `mid_depth_vx_contrast` 在 `s0` 仅 `1e-05`），退化为一个**“绕环面吹的全局均匀风门控开关”**，导致总分反落后于开环 V2 且局部涡流表达力无法释放。
+  2. **周期性 `y/z` 边界允许无阻尼 `(0,0,0)` 全域均匀横向风模态**：在 `[0, 1]_x × T^2` 半周期域内，横向速度场 `(vy, vz)` 穿过 `y=0/1` 和 `z=0/1` 首尾瞬时传送，使得零波数直流模态 `k=(0,0,0)` 的不可压散度零、拉普拉斯粘滞耗散也为零。结果在 **`V3_s0 / V3_s1 / V3_s2` 末帧（`k=3600`）** 中三个 V3 种子全域平均风向对齐余弦分别高达 **`mean_cos = 0.98931 / 0.98730 / 0.96590`**（且 `mid_depth_vx_contrast` 在 `s0` 仅 `1e-05`），退化为一个**“绕环面吹的全局均匀风门控开关”**，导致总分反落后于开环 V2 且局部涡流表达力无法释放。
 
 ---
 
-### 1.5 V4 六壁刚性封闭盒子 `[0, 1]^3`（`mac_ns_v4_box.py`, 25D — 预检全部通过，训练进行中）
+### 1.5 V4 六壁刚性封闭盒子 `[0, 1]^3` 完整实测与三类演化分裂（`mac_ns_v4_box.py`, 25D）
 
-针对 V3 的物理根因，实施**单因子纯拓扑与边界条件改造**（同为 `25D` 基因组）：
-1. 将 `[0, 1]_x × T^2` 替换为六面刚性不可穿透滑移封闭盒 `[0, 1]^3`：`vx` 在 `x=0,1` 强制为零（`DST-I_x × DCT-II_y × DCT-II_z`），`vy` 在 `y=0,1` 强制为零（`DCT-II_x × DST-I_y × DCT-II_z`），`vz` 在 `z=0,1` 强制为零（`DCT-II_x × DCT-II_y × DST-I_z`），压强 `p` 全轴 Neumann `DCT-II`，速度场零 `(0,0,0)` 常风模态被物理根除；
+针对 V3 的物理根因，实施**单因子纯拓扑与边界条件改造**（保持 `25D` 基因组与 `S_p=0` 神经元体力不变，[ns_mac_v4_box_results.json](ns_mac_v4_box_results.json)）：
+1. 将 `[0, 1]_x × T^2` 替换为六面刚性不可穿透滑移封闭盒 `[0, 1]^3`：`vx(x=0,1)=0`（`DST-I_x × DCT-II_y × DCT-II_z`），`vy(y=0,1)=0`（`DCT-II_x × DST-I_y × DCT-II_z`），`vz(z=0,1)=0`（`DCT-II_x × DCT-II_y × DST-I_z`），压强 `p` 全轴 Neumann `DCT-II`，物理移除速度场 `(0,0,0)` 常风模态；
 2. `K_SYN=32` 突触邻域构建与 `P2G / 半拉格朗日回溯 / G2P` 全部改为欧氏有界钳位，严禁跨越盒壁传送（实测 `s_to_m_shortcuts = 0`）。
 
-- **RTX 4060 Ti 完整预检结果（全部通过）**：
-  - **5 组融合 NVRTC 内核**：全部 **`spill = 0 B`**（主核 `v4_pl1_dg0_fr0`: `regs=80, shm=30616 B, blks/SM=2`）；
-  - **CUDA vs PyTorch 逐拍严格等价**（`pos_pos / neg_neg / mixed` 三工况）：`hit_diff = 0`, `w_diff <= 4.29e-06`, `vel_diff <= 4.62e-07`, `gp_diff <= 7.26e-08`, `gv_diff <= 5.89e-07`, 盒壁零法向速度 `wall0 = 0.0e+00`；
-  - **纯 FP32 双端 `(S+M)` 置换等变与零激励不变性**：`dual_perm (S+M)`: `hit_diff = 0, w = 7.15e-07, vel = 7.45e-08, grid = 9.69e-08`；`zero_forcing_null`: `max(|grid, vel|) = 0.0e+00`；
-  - **未训练 3D 封闭盒即时破除均匀风退化**：三轴能量均衡分散于 `E(x/y/z) = (0.356 / 0.313 / 0.331)`、`sp_dir_div = 1.0183`、`curl_rms = 0.1903`、`div_rms = 0.0093`；40 拍静默自检 `max_h=9.0218e-02, max_v=1.5408e-03, max_p=1.0756e-03`；
-  - **吞吐基准**：`D=72 (384 rollouts)` `24.376 s`（**`4.083 M ticks/s`**），`init-dist (384)` `7.189 s`。
-- **训练状态**：V4 3 种子 `80` 代 SHADE 演化正在后台持续运行，待训练与留出集评测完成后将在后续提交补充最终实测对比数据。
+- **RTX 4060 Ti 完整预检与基准（全部通过）**：
+  - `5` 组融合 NVRTC 内核全 `spill = 0 B`（`v4_pl1_dg0_fr0`: `regs=80, shm=30616 B, blks/SM=2`）；CUDA vs PyTorch 逐拍等价（`hit_diff = 0, w <= 4.29e-06, wall0 = 0.0`）；`dual_perm (S+M)`: `hit_diff = 0, w <= 7.15e-07, vel <= 7.45e-08, grid <= 9.69e-08`；`zero_forcing_null = 0.0`；
+  - **基准吞吐与评测耗时**：`D=72 (384 rollouts)` **`23.278 s`（`4.276 M ticks/s`）**，`init96 (384)` **`6.886 s`**，3 种子 × 80 代全盲测总耗时 **`239.04 s`**。
+
+| 汇总口径 / 对比项 | `Eval 1200`（`3 seeds` 均值 `[95% Boot CI]`） | `Eval 2400`（`3 seeds` 均值 `[95% Boot CI]`） | 统计配对结论（$n=20$ 世界，2-tailed 精确置换） |
+|---|---|---|---|
+| **完整封闭盒 V4（`25D`）** | `ret=-0.22731` `[-0.23729, -0.21736]` · `acc=0.38635` `[0.38136, 0.39132]` · **`late3=0.44557`** `[0.43693, 0.45416]` (`e0/e1/e2=0.44517/0.45200/0.45292`, `rev4=0.17396`) | `ret=-0.16040` `[-0.17272, -0.14798]` · `acc=0.41980` `[0.41364, 0.42601]` · **`late3=0.47223`** `[0.46403, 0.48036]` (`e0/e1/e2=0.48079/0.48208/0.47504`, `rev4=0.17083`) | 三种子 `1200 late3 = 0.43431 / 0.46278 / 0.43963`；`2400 late3 = 0.46678 / 0.47715 / 0.47275` |
+| **配对对照 `V4 vs V3`** | `ret -0.11539` (`p=2e-6`) · `acc -0.05769` (`p=2e-6`) · **`late3 -0.07881`** (`d_z=-1.8993, p=2e-6`) · `rev4 +0.00313` (`p=0.905`) | `ret -0.12701` (`p=2e-6`) · `acc -0.06350` (`p=2e-6`) · **`late3 -0.06113`** (`d_z=-1.6466, p=6e-6`) · `rev4 +0.03542` (`d_z=+0.4576, p=0.0637`) | 封掉周期 `(0,0,0)` 全局均匀风后整体精度显著低于 V3，暴露了封闭盒反压干扰下的策略分裂 |
+| **配对对照 `V4 vs Arm A`** | `acc -0.08004` (`p=2e-6`) · **`late3 -0.10535`** (`d_z=-4.1750, p=2e-6`) | `acc -0.09617` (`p=2e-6`) · **`late3 -0.10003`** (`d_z=-4.6061, p=2e-6`) | 距开环对照 `Arm A` 仍有约 `10 pp` 差距 |
+
+- **三颗种子逐个体力学/因果解剖（揭示封闭盒下的“三种策略分裂”，可在 [flow_3d_unified.html](flow_3d_unified.html) 一键对照）**：
+
+| 种子 (`D`) | `1200 / 2400 late3` (`dead%`) | `frz / zeroF / zeroNeg` (`1200 late3 Δ`) | 流场物理指标 (`vx_E / sp_div / curl_rms / dir_disp`) | 真实行为与逃逸根因诊断 |
+|---|---|---|---|---|
+| **`V4_s0`** (`56`) | `0.43431 / 0.46678` (`5.36% / 15.71%`) | **`+0.00475` (`p=0.394`)** / `+0.00276` (`p=0.634`) / `+0.00276` | `33.0%` / `1.13229` / `0.00001` / `0.93451` | **流场旁路逃逸**：演化把 `beta_flow_pl` 压低至 `0.0940`、`c_f=(-1.197, +1.182)`，冻结/撤力几乎零影响，纯靠突触可塑性得分 |
+| **`V4_s1`** (`45`) | **`0.46278 / 0.47715`** (`0.0% / 0.0%`) | **`-0.21982` (`p=2e-6`)** / **`-0.21886` (`p=2e-6`)** / `+0.00407` (`p=0.539`) | **`55.2%`** / **`0.06749`** / **`0.00000`** / `0.45183` | **真用流体但坍缩为 1D x-喷流**：唯一真依赖流场干活的种子，但演化出高粘滞 `nu=1.0` 与极端 `v_sat_pl=2.53e9`，把三维流动压扁成沿 x 轴来回吹的准一维风 |
+| **`V4_s2`** (`64`) | `0.43963 / 0.47275` (`2.65% / 6.26%`) | `-0.00742` (`p=0.256`) / `-0.00956` (`p=0.119`) / `-0.01733` (`p=0.012`) | **`21.1%`** / **`0.95908`** / **`0.25677`** / `0.94132` | **真 3D 封闭盒涡旋但被降权旁路**：自发维持高旋转三维涡旋与三维均匀散度，但 `beta_flow_pl=0.2964` 较保守以躲避六面刚壁回波干扰 |
+
+  - **因果底线全部守住**：三颗种子在 `no_plasticity`（`0.24958 / 0.25461 / 0.25356`）与 `shuffled_reward`（`0.25128 / 0.25044 / 0.25325`）下全部精确落回四选一随机基线 `0.25`，并通过 `offset_-0.05 / +0.50` 奖励平移检验。
+  - **物理诊断结论**：V3 之所以能拿 `0.5227 / 0.5613`，是因为周期边界把整盒均匀 `y/z` 环风当作无回弹全域工作记忆总线；当 V4 关进六壁刚性盒后，`192` 个稀疏中层神经元驱动小流体产生的局部回流极易相互打架（壁面反射压强杂波 + 低填充率），促使 SHADE 分裂为“调低 `beta_flow_pl` 绕开流体”（`s0/s2`）或“退化回准 1D 轴向风”（`s1`）。这为下一步在封闭盒中提升神经体密度、对齐局部读写尺度与抑噪耦合提供了最直接的三维实证依据。
 
 ---
 
-## 二、交互式可视化面板说明
+## 二、统一接口与交互式 HTML 面板说明
 
-本证据目录直接随仓保留 `3` 个零外部网络依赖的纯本地单文件交互式 HTML 面板（双击浏览器本地打开即可使用）：
+本证据目录保留 `2` 份零外部重型计算依赖的纯本地单文件交互式 HTML 面板（双击浏览器即可运行），全部 3D 流场模型均通过通用 Python 代码接口生成：
 
-1. **[收敛曲线看板 `convergence_curves.html`](convergence_curves.html)**：交互切换各代进化适应度轨迹、1200 / 2400 试次生命期内滑窗准确率收敛曲线以及前导消融 vs V1/V2 对照。
-2. **[V2 开环 3D 流场查看器 `flow_3d_viewer.html`](flow_3d_viewer.html)**：支持视角旋转缩放、时间轴进度条拖动与模型切换（`control_bneg / hbar_only / V1 / V2 A,B,C`），直观观测感官壁压强泵与被动染料分布。
-3. **[V3 闭环 3D 流场查看器 `flow_3d_neuforce.html`](flow_3d_neuforce.html)**：同屏对比开环对照 `A_0` 与闭环种子 `V3_0 / V3_1 / V3_2` 全生命期 32 个关键帧的速度矢量、压强等值与消融指标（直观揭示周期环面上的全域均匀风现象）。
+1. **[统一 3D 流场对比浏览器 `flow_3d_unified.html`](flow_3d_unified.html)**（由通用抽取与渲染器 [mac_ns_dashboard.py](../../../experiments/genomic_agent/mac_ns_dashboard.py) 调用统一变体注册表 [mac_ns_interface.py](../../../experiments/genomic_agent/mac_ns_interface.py) 自动构建）：
+   - **单页同屏横向对比全套 `15` 个演化个体**：覆盖 **V4 六壁封闭盒（`V4_2 / V4_1 / V4_0`）**、**V3 闭环周期（`V3_1 / V3_2 / V3_0`）**、**V2 Arm C 双染色（`C_2 / C_0 / C_1`）**、**V2 Arm B（`B_0 / B_1 / B_2`）** 与 **V2 Arm A 开环对照（`A_0 / A_1 / A_2`）**，支持按阶段筛选及全寿命 `32` 帧回放；
+   - **按物理边界精确分化渲染**：对 `closed_box`（V4）启用六壁刚性框渲染与边界钳位粒子碰撞，对 `periodic_yz`（V2/V3）显示虚线周期边与绕环面粒子回卷；新增**实时三维涡量 `|∇×v|` 标量渲染层**、Arm C 双染色开关及逐个体因果消融摘要面板。
+2. **[收敛曲线看板 `convergence_curves.html`](convergence_curves.html)**：交互切换各代进化适应度轨迹、1200 / 2400 试次生命期内滑窗准确率收敛曲线以及前导消融 vs V1/V2 对照。
 
 ---
 
@@ -124,19 +138,23 @@
 | [ns_mac_hbar_results.json](ns_mac_hbar_results.json) | V1：8×8×8 MAC NS + `h_bar` 双臂盲测与频谱数学检验 | `63,604` | `01417db6e9144d1dc1ba9f3ef66c4c98d7234ba8b37de9c264a3ffd31a600912` |
 | [ns_mac_v2_abc_results.json](ns_mac_v2_abc_results.json) | V2：3 种子 Arm A/B/C 吞吐基准、留出盲测与 `frozen_fluid/zero_dye` 消融 | `338,473` | `73316113fe17b6d41282e4d57598af5c97f57024a629f4b34f611ade710db722` |
 | [ns_mac_v3_neuforce_results.json](ns_mac_v3_neuforce_results.json) | V3：闭环神经体力 25D 3 种子盲测、对 Arm A 配对置换与因果崩塌证据 | `91,644` | `88a1bf80f8266649474c906d7ef4eacc1a9b3f9cdaeab00bdbd67666d2b07473` |
+| [ns_mac_v4_box_results.json](ns_mac_v4_box_results.json) | V4：六壁封闭盒 `[0, 1]^3` 25D 3 种子完整盲测、配对 V3/Arm A、涡量与消融证据 | `97,465` | `f6fab30a33e0f694ff25d5c211baf24e6227a55903b291461d24196e0bfc282a` |
 | [convergence_curves.html](convergence_curves.html) | 基因进化与个体生命滑窗收敛曲线交互面板 | `113,062` | `f7918f727225ab969e464b382b98d4d164195297157ba8de46b8b13605398d0b` |
-| [flow_3d_viewer.html](flow_3d_viewer.html) | V0–V2 3D 流场时间进度交互可视化页面 | `1,146,425` | `184b3309ac7393ebac475354c30525b0810dda76bc289a81cafe6f4cc565d23d` |
-| [flow_3d_neuforce.html](flow_3d_neuforce.html) | V3 闭环神经体力 3D 流场对比与均匀风诊断面板 | `481,052` | `ad8ca15c32d90ff5bedc5718948721930e5135c7404dbf59a06c03c786da093f` |
+| [flow_3d_unified.html](flow_3d_unified.html) | V2 (`A/B/C`) + V3 + V4 全 `15` 模型统一 3D 流场/涡量/双染色对比浏览器 | `1,818,536` | `54090d982e77f5ee1ee60094613af407245a0812ce4a69c1febb53a35330f52c` |
 
 ---
 
 ## 四、复现命令与离线单测验证
 
-1. **运行离线 CPU 单元测试（校验 6 JSON 完整性、3 HTML 有效性、解码不变式、V4 封闭盒几何/壁面零速度/`zero_forcing`、纯 FP32 `(S+M)` 双置换与因果开关）**：
+1. **运行离线 CPU 单元测试（校验 7 JSON 完整性、2 HTML 与统一 15 模型载荷、`mac_ns_interface` 五变体统一执行/双置换与渲染器、解码不变式、V4 封闭盒几何与壁面零速）**：
    ```powershell
    .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent/tests/test_mac_ns_fluid.py
    ```
-2. **在 CUDA GPU 上复现 V2 / V3 / V4 预检、吞吐基准、训练与评测**（默认读写被 `.gitignore` 忽略的 `data/mac-ns-fluid/`）：
+2. **用统一接口重抽 15 模型并重新渲染交互式 3D HTML 看板**：
+   ```powershell
+   .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_dashboard --preset all --out docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html
+   ```
+3. **在 CUDA GPU 上复现 V2 / V3 / V4 预检、吞吐基准、训练与评测**（默认读写被 `.gitignore` 忽略的 `data/mac-ns-fluid/`）：
    ```powershell
    # V2 (Arm A/B/C) 预检与评测
    .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v2_abc --preflight-only

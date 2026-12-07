@@ -142,7 +142,7 @@
 ## 五、照妖镜测试谱系与统一无读出空间组织前沿设计
 
 > [!NOTE]
-> **当前演进态势声明**：`minimal-graph-v2`、`spatial-readout-free-v1`、`true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1`、`laminar-fluid-18d-v1` 与 **`mac-ns-fluid-v1`（V0 `h_bar` 中心化 + V1/V2 8×8×8 交错网格 NS + V3 闭环神经体力）** 均已完成受控盲测与因果/消融诊断；当前已凭借闭环 V3 打破开环退化、通过 3D 可视化锁定 `y/z` 周期边界无阻尼均匀直流风病根，并已完成六壁封闭盒子 **`[0, 1]^3` `mac_ns_v4_box.py`**（`DST-I / DCT-II` 频谱投影、欧氏有界 `K_SYN=32`）全部 NVRTC 预检（3 种子演化训练进行中），同步继续保留 `rev4` 旧规则保持为重点长期瓶颈，待全项过关后再正式重构 `experiments/genomic_agent/v3_*.py`。
+> **当前演进态势声明**：`minimal-graph-v2`、`spatial-readout-free-v1`、`true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1`、`laminar-fluid-18d-v1` 与 **`mac-ns-fluid-v1`（V0 `h_bar` 中心化 + V1/V2 8×8×8 MAC NS + V3 闭环神经体力 + V4 六壁封闭盒子）** 均已完成受控盲测与因果/消融诊断：V3 打破开环退化但暴露出周期 `y/z` 均匀风，V4 封死六壁后成功消除均匀风并测出三类分化（`V4_s2` 出现真实 `curl=0.2568` 3D 涡旋但低 `beta_flow_pl`、`V4_s1` 真用流场 `-0.2198` 但坍缩回 1D x-喷流、`V4_s0` 旁路逃逸），且 V2/V3/V4 已统一收敛为通用代码接口 [mac_ns_interface.py](../experiments/genomic_agent/mac_ns_interface.py) 与全模型 3D 交互看板 [mac_ns_dashboard.py](../experiments/genomic_agent/mac_ns_dashboard.py)。下一步继续聚焦在封闭盒内提升空间体密度与抑制壁面反射干扰并突破 `rev4` 长期瓶颈。
 
 ### 5.1 照妖镜世界谱系：从 A/B 初版到 4 动作严格平衡试金石（`mirror_s` / `mirror_b4`）
 
@@ -215,12 +215,12 @@
 
 ### 5.6 8×8×8 交错网格 Navier-Stokes 与闭环/封闭盒耦合演进（`mac-ns-fluid-v1`）
 
-为打破 18D 层流沿深度的 `O(h⁴)` 断流衰减，并在三维宏观物理场上实现非局部压力传播与可塑性耦合，研究沿 V0 -> V1 -> V2 -> V3 -> V4 五步严格单因子受控推进（源码见 [mac_ns_v2_abc.py](../experiments/genomic_agent/mac_ns_v2_abc.py)、[mac_ns_v3_neuforce.py](../experiments/genomic_agent/mac_ns_v3_neuforce.py) 与 [mac_ns_v4_box.py](../experiments/genomic_agent/mac_ns_v4_box.py)，全表数值与可视化入口见 [mac-ns-fluid-v1 证据报告](evidence/mac-ns-fluid-v1/README.md)）：
+为打破 18D 层流沿深度的 `O(h⁴)` 断流衰减，并在三维宏观物理场上实现非局部压力传播与可塑性耦合，研究沿 V0 -> V1 -> V2 -> V3 -> V4 五步严格单因子受控推进，并经由统一接口与渲染器 [mac_ns_interface.py](../experiments/genomic_agent/mac_ns_interface.py) / [mac_ns_dashboard.py](../experiments/genomic_agent/mac_ns_dashboard.py) 完成统一封装与对比可视化（全表数值与统一 3D 看板见 [mac-ns-fluid-v1 证据报告](evidence/mac-ns-fluid-v1/README.md)）：
 
 1. **V0 稳态滑窗中心化 `h_bar` 突破**：在前向活性端引入节点自维护慢滑动基线 $\bar{h}_i \leftarrow (1-\lambda_{\bar{h}})\bar{h}_i + \lambda_{\bar{h}}\tilde{u}_i$（与局部门控突触去直流结合），以平衡稳态唤醒深层节点传播并消除单极沉默。
 2. **V1/V2 8×8×8 MAC 交错网格不可压 Navier-Stokes 与开环退化诊断**：在 `8×8×8` Staggered MAC 网格上用精确正交特征模态（`DST-I` 法向边界 + `DCT-II` 周期切向，`div=0` 零截断投影、半拉格朗日回溯与三维扩散阻尼 $\nu, \mu_{\text{visc}}, \gamma_p$）耦合 L2 常驻突触矩阵，并将内部特征维度扩展为 Arm A (`23D`, 纯 `c_in * P2G(|obs|)`)、Arm B (`24D`, 带符号 `c_sgn * P2G(obs)`) 与 Arm C (`36D`, 被动双极染料 `C+ / C-` 输运)；受控冻结实验 `frozen_fluid` 实证 V2 开环感官泵压存在“流场冻结不掉分”的开环退化特征，证明仅凭感官外力不足以令流体参与实时计算。
 3. **V3 闭环神经体力（25D `mac_ns_v3_neuforce.py`）与周期均匀风病根**：完全移除感官壁压力源（`S_p = 0`、取消 `c_in`），仅由内部/运动神经元的正激活 $h_i^+$ 与负抑制态 $h_i^-$ 经三线性 `P2G` 向 8×8×8 流体施加沿局部因果通量 $\vec{j}_i$ 与速度方向的三维体力（受无界 $c_{f,\text{pos}}, c_{f,\text{neg}} \in \mathbb{R}$ 与饱和阈值 $j_{\text{sat}}$ 控制），流体内部完全通过散度压 $-\nabla \cdot \vec{v}$ 自生压力梯度。冻结与去力消融首次证实神经网络对流场的强真实因果依赖；但 3D 流场交互检查揭示两重物理隐患：（a）`196` 个离散单元在 `512` 体素中存在稀疏空置叠加极低 `h_target`；（b）`[0, 1]_x × T^2` 的周期 `y/z` 边界存在零耗散 zero-wavenumber `(0,0,0)` 横向 `(vy, vz)` 常风模态，导致演化收束于绕环面平移的全局均匀风而丧失局部三维空间旋度分化。
-4. **V4 六壁刚性封闭盒子 `[0, 1]^3`（25D `mac_ns_v4_box.py`）**：保持同参数维度 `25D` 做纯净单因子拓扑替换——全部三轴边界替换为不可穿透刚性自由滑移墙（`vx(x=0,1)=0`, `vy(y=0,1)=0`, `vz(z=0,1)=0`，三轴分别采用精确混合正余弦 `DST-I / DCT-II` 谱投影并物理移除 `(0,0,0)` 速度直流模式，且 `K_SYN=32` 与 `P2G / 半拉格朗日 / G2P` 改用欧氏 `[0, 1]^3` 边界钳位，绝不跨墙传送），从数学与物理根源封死全局环面均匀风。
+4. **V4 六壁刚性封闭盒子 `[0, 1]^3`（25D `mac_ns_v4_box.py`）与实测三类分裂诊断**：保持同参数维度 `25D` 做纯净单因子拓扑替换——全部三轴边界替换为不可穿透刚性自由滑移墙（`vx(x=0,1)=0`, `vy(y=0,1)=0`, `vz(z=0,1)=0`，三轴分别采用精确混合正余弦 `DST-I / DCT-II` 谱投影并物理移除 `(0,0,0)` 速度直流模式，且 `K_SYN=32` 与 `P2G / 半拉格朗日 / G2P` 改用欧氏 `[0, 1]^3` 边界钳位，绝不跨墙传送）。完整 3 种子 × 80 代留出评测实证：封死全局环风后，封闭盒 `Eval 2400 late3` 平均为 `0.47223`（低于 V3 `0.53222`），三种子呈现显著分裂——`V4_s2` 自发形成真实三维涡旋（`curl_rms=0.2568, spatial_div=0.9591`）但收敛至保守低耦合 `beta_flow_pl=0.2964` 躲避刚壁回波；`V4_s1` 真正强依赖流场（`frz=-0.2198`）却在高粘滞与饱和平抑下退化为准一维 x-喷流；`V4_s0` 通过 `beta_flow_pl=0.0940` 旁路流体。上述现象直接锁死了下一步闭盒高密耦合、滤波抑噪边界反射的优化方向。
 
 ---
 

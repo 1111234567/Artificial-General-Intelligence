@@ -4,17 +4,19 @@
 
 > 倒序，只追加。历史变更记录在这里；设计推演过程不进本文件。
 
-## 2026-12-07 — 8×8×8 交错网格 Navier-Stokes 演进（`mac-ns-fluid-v1`）、闭环/封闭盒内核、3 套 HTML 可视化与全仓文档同步
+## 2026-12-07 — 8×8×8 交错网格 Navier-Stokes 演进（`mac-ns-fluid-v1`）、V4 封闭盒全量盲测、统一流场接口与 15 模型 3D 看板
 
 - **V0/V1/V2 开环对照与 V3 闭环神经体力实证（[mac_ns_v2_abc.py](experiments/genomic_agent/mac_ns_v2_abc.py) · [mac_ns_v3_neuforce.py](experiments/genomic_agent/mac_ns_v3_neuforce.py) · [mac-ns-fluid-v1](docs/evidence/mac-ns-fluid-v1/README.md)）**：
   - **V0/V1 前导与破 `0.53`**：`hbar_only` 慢滑均值去中心化将 `mirror_s_long Eval 2400` 从 `0.38613` 拉至 `0.45531`；图 FVM NS（`ns_hbar_vhat` `0.53104 / +0.06208`）与第一代 8×8×8 交错网格 MAC NS（`mac_ns_hbar_vhat` `0.52878 / +0.05756`, `Eval 1200 0.49038`, 频谱正交误差 `5.96e-8`）首次跨盲测世界将净回报推正，并严守 `dual_perm = 0.0`、`no_plasticity / shuffled_reward` 归零与 `-0.05` 代谢税平移不变性；
   - **V2 三臂对照拆穿开环退化**：重构 `384` 线程/块、`2 blocks/SM`、`0B spill` 融合核（RTX 4060 Ti `8.28 / 8.29 / 6.475 M ticks/s`，提速 `2.69×–3.45×`），3 种子 × 80 代演化证实 `Arm C (36D 被动染料)` 在 `Eval 2400` 达 `late3=0.59654`（`commit_acc=0.52877`, 显著胜 `Arm A 0.57226 +0.02428, d_z=+1.3669, p=1.7e-5`；`s2` 达 `0.62682`）；但 `frozen_fluid` 消融显示三臂冻结流场基本不跌分而 `C_s2` 置零染料降至 `0.46669`，证伪开环感官泵压进入实时计算回路；
   - **V3 闭环神经体力首次实证真因果流体耦合 & 定位周期均匀风病根**：完全移除感官壁压力源（`S_p=0`），恢复正向/抑制态神经元 `P2G` 体力（`25D`, `3.144 M ticks/s`）。3 种子在 `frozen_fluid / zero_force` 下齐塌缩至随机线（`s1: 0.56133 -> 0.23540 / 0.23935`），首次证实真实强因果流场耦合；借交互式 3D 面板检出 `343/512 (67.0%)` 体素空置、`h_target=0.0159..0.0253` 及周期 `y/z` 环面零耗散 `(0,0,0)` 全局均匀风（末帧 `mean_cos=0.96590..0.98931`）。
-- **V4 六壁刚性封闭盒 `[0, 1]^3` 内核预检通过（[mac_ns_v4_box.py](experiments/genomic_agent/mac_ns_v4_box.py)）**：
-  - 实施纯净单因子边界替换：全部三轴 `DST-I / DCT-II` 频谱投影强制六面法向零速、清零速度 `(0,0,0)` 常风模态、欧氏 `[0, 1]^3` 有界 `K_SYN=32`；在 RTX 4060 Ti 上通过 `5` 核变体 `0B spill`、`pos_pos/neg_neg/mixed` 逐拍等价、`dual_perm <= 7.15e-7`、`wall0 = 0.0`、`zero_forcing_null = 0.0` 全部预检（`4.083 M ticks/s`），即时破除均匀风（`E(x/y/z)=0.356/0.313/0.331, sp_dir_div=1.0183, curl_rms=0.1903`），后台 3 种子演化训练持续推进中。
-- **第 `13` 套正式证据包、3 套交互式 HTML 面板、离线单测与全仓文档同步**：
-  - 在 [docs/evidence/mac-ns-fluid-v1/](docs/evidence/mac-ns-fluid-v1/README.md) 归档经过 SHA-256 校验的 `6` 份总结 JSON 与 `3` 份零外部依赖交互式 HTML 看板（`convergence_curves.html`、`flow_3d_viewer.html`、`flow_3d_neuforce.html`）；20 个 `.pt` 检查点镜像至 gitignored `data/mac-ns-fluid/`；
-  - 新增 `6` 项离线 CPU 单元测试 [test_mac_ns_fluid.py](experiments/genomic_agent/tests/test_mac_ns_fluid.py) 并接入 `scripts/scheduler/suite_builders.py`（全仓扩展至 `9` 组测试套件）与 `scripts/check_docs.py`，同步更新全部 5 层文档、术语总表、实验/代码/数据索引。
+- **V4 六壁刚性封闭盒 `[0, 1]^3` 全套预检与 3 种子盲测完成（[mac_ns_v4_box.py](experiments/genomic_agent/mac_ns_v4_box.py)）**：
+  - 实施纯净单因子边界替换：全部三轴 `DST-I / DCT-II` 频谱投影强制六面法向零速、清零速度 `(0,0,0)` 常风模态、欧氏 `[0, 1]^3` 有界 `K_SYN=32`；在 RTX 4060 Ti 上通过 `5` 核 `0B spill`、`dual_perm <= 7.15e-7`、`wall0 = 0.0`、`zero_forcing_null = 0.0`（`4.276 M ticks/s`）；
+  - 3 种子 × 80 代留出评测实测 `Eval 1200` `acc=0.38635 / late3=0.44557`、`Eval 2400` `acc=0.41980 / late3=0.47223`（`vs V3 -0.07881 / -0.06113`；`no_plasticity / shuffled_reward` 全退回 `0.25`）。逐个体解剖定位了闭盒壁面反射下的三种演化分化：`V4_s2` 自发涌现真实 3D 涡旋（`curl_rms=0.2568, spatial_div=0.9591`）但调低 `beta_flow_pl=0.2964`（`frz=-0.0074`）；`V4_s1` 真正强依赖流体（`frz=-0.2198, p=2e-6`）却坍缩至一维 x-喷流（`sp_div=0.0675`）；`V4_s0` 降至 `beta_flow_pl=0.0940` 旁路流体。
+- **V2/V3/V4 统一流场接口、单页 15 模型统一 3D 看板、第 `13` 套完整证据包与全仓文档同步**：
+  - 新增统一变体注册与执行接口 [mac_ns_interface.py](experiments/genomic_agent/mac_ns_interface.py)（覆盖 `v2_arm_{a,b,c}`, `v3_neuforce`, `v4_box`）与统一轨迹抽取/HTML 生成器 [mac_ns_dashboard.py](experiments/genomic_agent/mac_ns_dashboard.py)；
+  - 在 [docs/evidence/mac-ns-fluid-v1/](docs/evidence/mac-ns-fluid-v1/README.md) 归档经过 SHA-256 校验的 `7` 份总结 JSON（含 `ns_mac_v4_box_results.json`）与 `2` 份零外部重计算依赖 HTML 看板（`convergence_curves.html` + 单页涵盖全 15 个体、区分刚壁/周期边界与三维涡量层的 `flow_3d_unified.html`）；`26` 个 `.pt` 检查点镜像至 gitignored `data/mac-ns-fluid/`；
+  - 扩展 [test_mac_ns_fluid.py](experiments/genomic_agent/tests/test_mac_ns_fluid.py) 至 `7` 项离线 CPU 单元测试（校验 7 JSON + 2 HTML 载荷与统一接口/渲染器，全仓扩至 `9` 组 `59` 项）并同步全仓 5 层文档与术语总表。
 
 ## 2026-12-05 — 极简非对称 3D 层流矢量场（`laminar-fluid-18d-v1`）、高分辨率流场（`highres-fluid-v1`）等 4 套证据晋级与全仓整合
 

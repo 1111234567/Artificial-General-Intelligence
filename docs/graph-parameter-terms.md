@@ -145,7 +145,7 @@
 | `ns_hbar_{vhat,decoupled}` / `mac_ns_hbar_{vhat,decoupled}` | `mac-ns-fluid-v1` (V1 流体对比) | `19 / 20` | 图有限体积压强-速度 NS 流体与第一代 `[0, 1]_x × T^2` 8×8×8 交错网格 MAC NS 频谱求解器，首次将 `mirror_s_long` `Eval 2400` 平均 `commit_acc` 推过 `0.53`、净回报转正。 |
 | `mac_v2_abs` (`Arm A`) / `mac_v2_signed` (`Arm B`) / `mac_v2_dye` (`Arm C`) | `mac-ns-fluid-v1` (`mac_ns_v2_abc.py`) | `23 / 24 / 36` | V2 开环三臂受控对照：纯无符号感官泵压 `c_in*P2G(|obs|)`（Arm A）、增设带符号 `c_sgn*P2G(obs)`（Arm B）与新增 MAC 双极被动染料 `C+ / C-` 输运与调质（Arm C）；后经 `frozen_fluid` 检出开环泵压退化。 |
 | `mac_v3_neuforce` | `mac-ns-fluid-v1` (`mac_ns_v3_neuforce.py`) | `25` | V3 闭环神经体力：彻底移除感官壁压力源（`S_p=0`），恢复激活 $h^+$ 与抑制 $h^-$ 神经元三维体力（`c_f_pos, c_f_neg, j_sat`）注入流体，首次实现 `frozen_fluid / zero_force` 强因果崩塌耦合，并定位出周期 `y/z` 均匀风与稀疏度瓶颈。 |
-| `mac_v4_box` | `mac-ns-fluid-v1` (`mac_ns_v4_box.py`) | `25` | V4 六壁刚性封闭盒 `[0, 1]^3`：在 V3 基础上仅做单因子拓扑边界改造（`DST-I / DCT-II` 混杂谱投影强制六面法向零速、清零 `(0,0,0)` 速度直流模式与欧氏有界 `K_SYN=32`），根除环面均匀常风（预检全通、训练中）。 |
+| `mac_v4_box` | `mac-ns-fluid-v1` (`mac_ns_v4_box.py`) | `25` | V4 六壁刚性封闭盒 `[0, 1]^3`：在 V3 基础上仅做单因子拓扑边界改造（`DST-I / DCT-II` 混杂谱投影强制六面法向零速、清零 `(0,0,0)` 速度直流模式与欧氏有界 `K_SYN=32`），根除环面均匀常风，3 种子已全量完成盲测与因果剖析（与 V2/V3 共享统一 `mac_ns_interface.py` 与 `mac_ns_dashboard.py`）。 |
 
 ---
 

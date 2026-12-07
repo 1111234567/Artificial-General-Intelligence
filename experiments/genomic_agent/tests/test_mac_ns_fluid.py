@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import math
 from pathlib import Path
 import re
 
+import numpy as np
 import torch
 
+from experiments.genomic_agent import mac_ns_dashboard as dash
+from experiments.genomic_agent import mac_ns_interface as iface
 from experiments.genomic_agent import mac_ns_v2_abc as v2
 from experiments.genomic_agent import mac_ns_v3_neuforce as v3
 from experiments.genomic_agent import mac_ns_v4_box as v4
@@ -29,7 +33,7 @@ def _assert_all_finite(obj: object, path: str = "root") -> None:
 
 
 def test_mac_ns_evidence_jsons_and_html_dashboards_integrity() -> None:
-    """Verify the 6 promoted evidence JSONs and 3 HTML dashboards exist, parse cleanly, and leak zero paths/secrets."""
+    """Verify the 7 promoted evidence JSONs and 2 HTML dashboards exist, parse cleanly, and leak zero paths/secrets."""
     json_files = (
         "neg_weight_shade_ablation_results.json",
         "bipolar_tanh_shade_results.json",
@@ -37,6 +41,7 @@ def test_mac_ns_evidence_jsons_and_html_dashboards_integrity() -> None:
         "ns_mac_hbar_results.json",
         "ns_mac_v2_abc_results.json",
         "ns_mac_v3_neuforce_results.json",
+        "ns_mac_v4_box_results.json",
     )
     for fn in json_files:
         p = EV_DIR / fn
@@ -59,13 +64,33 @@ def test_mac_ns_evidence_jsons_and_html_dashboards_integrity() -> None:
     assert int(v3_data["config"]["dim"]) == 25
     assert "paired_vs_arm_a" in v3_data
 
+    v4_data = json.loads((EV_DIR / "ns_mac_v4_box_results.json").read_text(encoding="utf-8"))
+    assert v4_data["config"]["arm_name"] == "mac_v4_box"
+    assert int(v4_data["config"]["dim"]) == 25
+    assert "paired_vs_v3" in v4_data
+    assert "paired_vs_arm_a" in v4_data
+
     path_leak_pat = re.compile(r"(C:\\Users|Users[/\\]Jerry|f:\\agi|f:/agi|wxid_|192\.168\.0\.120)", re.IGNORECASE)
-    for html_fn in ("convergence_curves.html", "flow_3d_viewer.html", "flow_3d_neuforce.html"):
+    for html_fn in ("convergence_curves.html", "flow_3d_unified.html"):
         hp = EV_DIR / html_fn
         assert hp.is_file(), f"Missing promoted HTML dashboard: {hp}"
         txt = hp.read_text(encoding="utf-8")
         assert "<html" in txt.lower() and "<script" in txt.lower(), f"Malformed HTML dashboard: {html_fn}"
         assert not path_leak_pat.search(txt), f"Unexpected personal host path leak in {html_fn}"
+
+    unified_txt = (EV_DIR / "flow_3d_unified.html").read_text(encoding="utf-8")
+    tag = '<script id="flow3d-data" type="application/json">'
+    s_idx = unified_txt.index(tag)
+    e_idx = unified_txt.index("</script>", s_idx)
+    u_payload = json.loads(unified_txt[s_idx + len(tag) : e_idx].replace("<\\/", "</"))
+    assert u_payload["meta"]["schema_version"] == "mac_ns_flow_v2"
+    assert len(u_payload["meta"]["model_order"]) == 15
+    assert int(u_payload["meta"]["n_frames"]) == 32
+    for mid in u_payload["meta"]["model_order"]:
+        m_obj = u_payload["models"][mid]
+        raw_bin = base64.b64decode(m_obj["bin_b64"])
+        assert len(raw_bin) == 32 * int(m_obj["stride"]), mid
+        _assert_all_finite(m_obj["frames"], f"unified.{mid}.frames")
 
 
 def test_v2_v3_v4_genome_decoders_and_unbounded_invariants() -> None:
@@ -295,3 +320,112 @@ def test_v3_v4_causal_switches_no_plasticity_and_frozen_fluid() -> None:
         )
         for gk in ("grid_vx", "grid_vy", "grid_vz", "grid_p", "vel_x", "vel_y", "vel_z"):
             assert float(sb_ff[gk].abs().max().item()) == 0.0, (label, gk)
+
+
+def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
+    """Verify the unified adapter registry, uniform snapshots, dual-perm helper, and offline HTML renderer."""
+    variants = iface.list_mac_ns_variants()
+    assert [a.spec.variant_id for a in variants] == ["v2_arm_a", "v2_arm_b", "v2_arm_c", "v3_neuforce", "v4_box"]
+
+    cpu = torch.device("cpu")
+    gen = torch.Generator(device="cpu").manual_seed(202612)
+    p_dim, n_mid, a_dim, t_steps = 16, 192, 4, 4
+    obs = (torch.randint(0, 2, (t_steps, 1, p_dim), generator=gen) * 2 - 1).to(torch.float32)
+    tgt = torch.randint(0, a_dim, (t_steps, 1), generator=gen, dtype=torch.int32)
+    rdy = torch.tensor([[0], [0], [1], [1]], dtype=torch.uint8)
+
+    for adapter in variants:
+        vid = adapter.spec.variant_id
+        raw = adapter.make_init_center().unsqueeze(0).clone()
+        raw[0, 0] = math.log(2.0)
+        if vid.startswith("v2_"):
+            raw[0, 18] = 1.5
+        else:
+            raw[0, 18] = 2.0
+            raw[0, 19] = -1.2
+        dec = adapter.decode_genome(raw[0])
+        sb, pb = adapter.init_batch(
+            raw_genomes=raw, birth_seeds=[5201], port_dim=p_dim, n_mid=n_mid, action_dim=a_dim, device=cpu
+        )
+        adapter.rollout(
+            b_size=1, k_start=0, k_end=t_steps, plastic=True, omit_sensory=False, frozen_fluid=False,
+            r_hit=1.0, r_miss=-1.0, r_off=0.0, obs_unit=obs, tgt_unit=tgt, rdy_unit=rdy,
+            score_mask=None, shuffled_rewards=None, state_bufs=sb, param_bufs=pb, backend="torch",
+        )
+        snap = adapter.extract_field_snapshot(sb, pb, dec=dec, batch_idx=0)
+        assert snap["ux_c"].shape == (512,)
+        assert snap["u_eff"].shape == (n_mid + a_dim,)
+        _assert_all_finite(snap["metrics"], f"snap.{vid}")
+        if adapter.spec.boundary_mode == "closed_box":
+            assert float(sb["grid_vx"].reshape(8, 8, 8)[0].abs().max().item()) == 0.0
+            assert float(sb["grid_vy"].reshape(8, 8, 8)[:, 0].abs().max().item()) == 0.0
+            assert float(sb["grid_vz"].reshape(8, 8, 8)[:, :, 0].abs().max().item()) == 0.0
+        if adapter.spec.has_dye:
+            assert snap["dp_grid"] is not None and snap["dm_grid"] is not None
+            assert "dp_sat" in snap["metrics"]
+        else:
+            assert snap["dp_grid"] is None and snap["dm_grid"] is None
+
+        iface.assert_variant_dual_perm_equivariance(vid, device=cpu, seed=7788)
+
+    # Pure-CPU offline HTML rendering check with synthetic periodic + closed_box + dye models
+    zero_2244 = base64.b64encode(bytes([128] * 2244) * 2).decode("ascii")
+    zero_3268 = base64.b64encode(bytes([128] * 3268) * 2).decode("ascii")
+
+    def _syn_frame(k_val: int, has_dye: bool) -> dict[str, object]:
+        base_f: dict[str, object] = {
+            "k": k_val, "era": 0, "s_vx": 0.1, "s_vy": 0.1, "s_vz": 0.1, "p_min": 0.0, "p_max": 0.1,
+            "v_norm": 0.1, "vx_align": 0.5, "transv": 0.05, "vx_efrac": 0.5, "spatial_div": 0.3,
+            "curl_rms": 0.1, "p_mean": 0.0, "p_abs_mean": 0.02, "div_rms": 0.0, "W_rms": 1.0,
+            "acc": None if k_val == 0 else 0.5, "act": -1 if k_val == 0 else 1, "hit": -1 if k_val == 0 else 1,
+        }
+        if has_dye:
+            base_f.update({"dp_max": 0.2, "dm_max": 0.1, "dp_sat": 0.2, "dm_sat": 0.1, "m_dye": 1.0, "m_std": 0.0, "u_bias": 0.0})
+        return base_f
+
+    def _syn_model(mid: str, bmode: str, fmode: str, has_dye: bool, grp: str) -> dict[str, object]:
+        return {
+            "id": mid, "variant_id": "v4_box" if bmode == "closed_box" else "v3_neuforce",
+            "version_group": grp, "group": grp, "seed": 0, "label": mid, "short_label": mid,
+            "boundary_mode": bmode, "forcing_mode": fmode, "has_dye": has_dye,
+            "stride": 3268 if has_dye else 2244, "eval_1200_late3": 0.5, "eval_2400_late3": 0.55,
+            "frz_delta": -0.2, "zf_delta": None if fmode == "open_loop_sensory_wall" else -0.2,
+            "extra_ablations": [], "dir_disp": 0.5, "vx_efrac": 0.5, "spatial_div": 0.4,
+            "curl_rms": 0.1, "era_shift_01": 0.3, "diag_note": f"synthetic {mid}",
+            "genome": {"d_ticks": 4}, "global_v_max": 0.2, "global_curl_max": 0.3,
+            "global_p_min": -0.1, "global_p_max": 0.1,
+            **({"global_dp_max": 0.2, "global_dm_max": 0.1} if has_dye else {}),
+            "frames": [_syn_frame(0, has_dye), _syn_frame(1, has_dye)],
+            "bin_b64": zero_3268 if has_dye else zero_2244,
+        }
+
+    syn_payload = {
+        "meta": {
+            "schema_version": "mac_ns_flow_v2",
+            "title": "Synthetic Test Dashboard",
+            "subtitle": "Offline renderer check",
+            "default_model_id": "SYN_BOX",
+            "groups": [{"id": "V4", "label": "V4", "desc": "box"}, {"id": "V2_C", "label": "V2_C", "desc": "dye"}],
+            "model_order": ["SYN_BOX", "SYN_PER", "SYN_DYE"],
+            "world_seed": 5201, "world_tag": "mirror_s_long", "gpu": "CPU",
+            "k_frames": [0, 1], "n_frames": 2, "era_bounds": [0, 1200, 2400, 3600], "extract_sec": 0.01,
+        },
+        "world": {
+            "pos_s": [[0.0, 0.5, 0.5]] * p_dim,
+            "pos_mid": [[0.5, 0.5, 0.5]] * n_mid,
+            "pos_mot": [[1.0, 0.5, 0.5]] * a_dim,
+            "frames": [
+                {"k": 0, "era": 0, "obs": [0.0] * p_dim, "tgt": 0, "rdy": 1},
+                {"k": 1, "era": 0, "obs": [1.0] * p_dim, "tgt": 1, "rdy": 1},
+            ],
+        },
+        "models": {
+            "SYN_BOX": _syn_model("SYN_BOX", "closed_box", "closed_loop_neuron_body_force", False, "V4"),
+            "SYN_PER": _syn_model("SYN_PER", "periodic_yz", "closed_loop_neuron_body_force", False, "V4"),
+            "SYN_DYE": _syn_model("SYN_DYE", "periodic_yz", "open_loop_sensory_wall", True, "V2_C"),
+        },
+    }
+    html_out = dash.render_unified_flow_html(syn_payload)
+    assert "<html" in html_out.lower() and '"schema_version":"mac_ns_flow_v2"' in html_out
+    assert all(k in html_out for k in ("SYN_BOX", "SYN_PER", "SYN_DYE"))
+    assert np.isfinite(float(len(html_out)))
