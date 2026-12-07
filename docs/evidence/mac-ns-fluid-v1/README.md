@@ -139,8 +139,8 @@
 | [ns_mac_v2_abc_results.json](ns_mac_v2_abc_results.json) | V2：3 种子 Arm A/B/C 吞吐基准、留出盲测与 `frozen_fluid/zero_dye` 消融 | `338,473` | `73316113fe17b6d41282e4d57598af5c97f57024a629f4b34f611ade710db722` |
 | [ns_mac_v3_neuforce_results.json](ns_mac_v3_neuforce_results.json) | V3：闭环神经体力 25D 3 种子盲测、对 Arm A 配对置换与因果崩塌证据 | `91,644` | `88a1bf80f8266649474c906d7ef4eacc1a9b3f9cdaeab00bdbd67666d2b07473` |
 | [ns_mac_v4_box_results.json](ns_mac_v4_box_results.json) | V4：六壁封闭盒 `[0, 1]^3` 25D 3 种子完整盲测、配对 V3/Arm A、涡量与消融证据 | `97,465` | `f6fab30a33e0f694ff25d5c211baf24e6227a55903b291461d24196e0bfc282a` |
-| [convergence_curves.html](convergence_curves.html) | 基因进化与个体生命滑窗收敛曲线交互面板 | `113,062` | `f7918f727225ab969e464b382b98d4d164195297157ba8de46b8b13605398d0b` |
-| [flow_3d_unified.html](flow_3d_unified.html) | V2 (`A/B/C`) + V3 + V4 全 `15` 模型统一 3D 流场/涡量/双染色对比浏览器 | `1,818,536` | `54090d982e77f5ee1ee60094613af407245a0812ce4a69c1febb53a35330f52c` |
+| [convergence_curves.html](convergence_curves.html) | 基因进化与个体生命滑窗收敛曲线交互面板 | `135,291` | `424974e27507411c5752ec58e1ec2d23766ed00d40d081ef854872d7be811fe3` |
+| [flow_3d_unified.html](flow_3d_unified.html) | V2 (`A/B/C`) + V3 + V4 全 `15` 模型统一 3D 流场/涡量/双染色对比浏览器 | `1,865,720` | `0abf25463a86d005e5650d1f04db97c308e81d2adfbfc73e0982c7b87da2ac4f` |
 
 ---
 

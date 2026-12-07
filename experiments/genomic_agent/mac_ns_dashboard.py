@@ -604,263 +604,1068 @@ def extract_unified_payload(
     }
 
 
-_HTML_TEMPLATE = """<!DOCTYPE html>
-<html lang="zh-CN">
+_HTML_TEMPLATE = r'''<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <!-- BUILD_STATUS: UNIFIED_V2_V3_V4 -->
   <title>__HTML_TITLE__</title>
+  <script>
+(function () {
+  try {
+    var saved = localStorage.getItem("mac_ns_theme");
+    var theme = (saved === "light" || saved === "dark") ? saved : "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+  } catch (e) {
+    document.documentElement.setAttribute("data-theme", "dark");
+  }
+})();
+</script>
   <style>
-    :root {
-      --background: #f8fafc; --foreground: #0f172a;
-      --card: #ffffff; --card-foreground: #0f172a;
-      --secondary: #e2e8f0; --secondary-foreground: #1e293b;
-      --muted: #f1f5f9; --muted-foreground: #475569;
-      --border: #cbd5e1;
-      --primary: #2563eb; --primary-foreground: #ffffff;
-      --chart-1: #2563eb; --chart-2: #d97706; --chart-3: #059669;
-      --chart-5: #db2777; --chart-6: #0891b2;
-      --success: #10b981; --warning: #f59e0b; --error: #ef4444;
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --background: #0b1120; --foreground: #f1f5f9;
-        --card: #111827; --card-foreground: #f1f5f9;
-        --secondary: #1e293b; --secondary-foreground: #e2e8f0;
-        --muted: #1e293b; --muted-foreground: #94a3b8;
-        --border: #334155;
-        --primary: #3b82f6; --primary-foreground: #ffffff;
-        --chart-1: #60a5fa; --chart-2: #fbbf24; --chart-3: #34d399;
-        --chart-5: #f472b6; --chart-6: #22d3ee;
-        --success: #34d399; --warning: #fbbf24; --error: #f87171;
-      }
-    }
-  </style>
-  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #090d16;
+  --surface: #111827;
+  --surface-2: #162033;
+  --stage-bg: #060a12;
+  --border: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(148, 163, 184, 0.34);
+  --fg: #f1f5f9;
+  --muted: #94a3b8;
+  --subtle: #64748b;
+  --primary: #38bdf8;
+  --primary-fg: #06131f;
+  --secondary: rgba(56, 189, 248, 0.13);
+  --secondary-fg: #e2e8f0;
+  --good: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+  --c1: #38bdf8;
+  --c2: #fbbf24;
+  --c3: #34d399;
+  --c4: #a78bfa;
+  --c5: #fb7185;
+  --c6: #22d3ee;
+  --shadow: 0 12px 32px rgba(2, 6, 23, 0.55);
+  --code-bg: rgba(148, 163, 184, 0.14);
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --stage-bg: #eef2f7;
+  --border: rgba(15, 23, 42, 0.12);
+  --border-strong: rgba(15, 23, 42, 0.26);
+  --fg: #0f172a;
+  --muted: #475569;
+  --subtle: #64748b;
+  --primary: #0284c7;
+  --primary-fg: #ffffff;
+  --secondary: rgba(2, 132, 199, 0.11);
+  --secondary-fg: #0f172a;
+  --good: #059669;
+  --warn: #d97706;
+  --bad: #dc2626;
+  --c1: #0284c7;
+  --c2: #d97706;
+  --c3: #059669;
+  --c4: #7c3aed;
+  --c5: #e11d48;
+  --c6: #0891b2;
+  --shadow: 0 10px 26px rgba(15, 23, 42, 0.10);
+  --code-bg: rgba(15, 23, 42, 0.07);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif;
+  font-size: 13px;
+  line-height: 1.48;
+  -webkit-font-smoothing: antialiased;
+}
+code, .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+code {
+  font-size: 0.92em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--fg);
+}
+.tabular { font-variant-numeric: tabular-nums; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.subtle { color: var(--subtle); }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.page-wrap {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 12px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Top Navigation Bar */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+.brand-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--c1), var(--c3));
+  box-shadow: 0 0 10px var(--c1);
+}
+.nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.nav-link:hover {
+  color: var(--fg);
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+.nav-link.active {
+  color: var(--primary-fg);
+  background: var(--primary);
+  border-color: var(--primary);
+  font-weight: 600;
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+
+/* Cards */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.card-tight {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+.card-inset {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.sep-top {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+
+/* Headings & Badges */
+.h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.subline {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--secondary);
+  color: var(--secondary-fg);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.badge-outline {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+.badge-good {
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--good);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+.badge-warn {
+  background: rgba(251, 191, 36, 0.14);
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.35);
+}
+.badge-bad {
+  background: rgba(248, 113, 113, 0.15);
+  color: var(--bad);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+/* Buttons & Pills */
+button, .btn {
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background 0.14s, border-color 0.14s, color 0.14s, opacity 0.14s;
+  white-space: nowrap;
+}
+button:hover:not(:disabled), .btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--secondary);
+}
+button:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.btn-primary, .btn-active {
+  background: var(--primary) !important;
+  color: var(--primary-fg) !important;
+  border-color: var(--primary) !important;
+  font-weight: 600;
+}
+.btn-sec-active {
+  background: var(--secondary) !important;
+  color: var(--fg) !important;
+  border-color: var(--primary) !important;
+  font-weight: 600;
+}
+.btn-sm { padding: 3px 8px; font-size: 11.5px; }
+.pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.pill.active {
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-color: var(--primary);
+  font-weight: 600;
+}
+
+/* Inputs & Sliders */
+label.chk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+label.chk-pill:hover { border-color: var(--border-strong); }
+input[type="checkbox"] {
+  accent-color: var(--primary);
+  margin: 0;
+  cursor: pointer;
+}
+input[type="range"] {
+  accent-color: var(--primary);
+  cursor: pointer;
+  margin: 0;
+}
+select.ui-select {
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+/* Grids & Flex Helpers */
+.row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.row-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.grid-12 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: start;
+}
+@media (min-width: 1080px) {
+  .grid-12 { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
+}
+.stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.chart-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@media (min-width: 720px) {
+  .chart-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1160px) {
+  .chart-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.chart-grid-4 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@media (min-width: 720px) {
+  .chart-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  .chart-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.split-stage-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+@media (min-width: 780px) {
+  .split-stage-grid.is-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.grid-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+/* Floating Glass Tooltip & Popover */
+.floating-tip {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  min-width: 210px;
+  max-width: 320px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(10px);
+}
+[data-theme="light"] .floating-tip {
+  background: rgba(255, 255, 255, 0.95);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+.popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 200;
+  width: 290px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  box-shadow: var(--shadow);
+}
+.kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+}
+table.ui-table th {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+table.ui-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+table.ui-table tbody tr:hover {
+  background: var(--secondary);
+}
+</style>
+  <style>
+.ctrl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.ctrl-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.ctrl-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 2px;
+}
+.vp-box {
+  position: relative;
+  width: 100%;
+  height: 510px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--stage-bg);
+  overflow: hidden;
+  user-select: none;
+}
+.is-split .vp-box {
+  height: 450px;
+}
+.vp-box canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+.vp-box canvas:active { cursor: grabbing; }
+.hud-overlay {
+  pointer-events: none;
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.80);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #f8fafc;
+  font-size: 11.5px;
+  backdrop-filter: blur(8px);
+}
+[data-theme="light"] .hud-overlay {
+  background: rgba(255, 255, 255, 0.90);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+}
+.cbar-box {
+  pointer-events: none;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.80);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #f8fafc;
+  font-size: 11.5px;
+  backdrop-filter: blur(8px);
+}
+[data-theme="light"] .cbar-box {
+  background: rgba(255, 255, 255, 0.90);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #0f172a;
+}
+.cbar-grad {
+  width: 82px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+}
+.stage-hint {
+  pointer-events: none;
+  position: absolute;
+  bottom: 8px;
+  left: 10px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.74);
+  color: #cbd5e1;
+  font-size: 11px;
+  backdrop-filter: blur(6px);
+}
+[data-theme="light"] .stage-hint {
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  font-weight: 500;
+  border: 1px solid rgba(15, 23, 42, 0.22);
+}
+.is-split .hud-overlay {
+  top: 8px;
+  left: 8px;
+  max-width: calc(100% - 172px);
+  padding: 5px 8px;
+  font-size: 10.5px;
+}
+.is-split .hud-overlay > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-split .cbar-box {
+  top: 8px;
+  right: 8px;
+  max-width: 152px;
+  padding: 5px 7px;
+  font-size: 10.5px;
+}
+.is-split .cbar-grad { width: 50px; }
+.is-split .stage-hint {
+  max-width: calc(100% - 82px);
+  font-size: 10px;
+}
+#compare-table.compact-table th,
+#compare-table.compact-table td {
+  padding: 5px 6px;
+  font-size: 11px;
+}
+#compare-table.compact-table th {
+  white-space: normal;
+  line-height: 1.25;
+}
+.delta-banner {
+  pointer-events: none;
+  position: absolute;
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+}
+.spark-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.spark-leg { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.leg-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; margin-right: 4px; }
+.spark-wrap {
+  position: relative;
+  width: 100%;
+  height: 68px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.spark-wrap canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
+.slice-panel-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+@media (min-width: 720px) {
+  .slice-panel-grid.is-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.slice-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.slice-canvas-wrap {
+  width: 184px;
+  height: 184px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--stage-bg);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.slice-canvas-wrap canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+.tel-cell {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 6px 9px;
+}
+.tel-k { font-size: 11px; color: var(--muted); }
+.tel-v { font-size: 12.5px; font-weight: 600; margin-top: 1px; }
+.genome-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+}
+.compare-pick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+</style>
 </head>
-<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
-  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-3 min-w-0">
-    <!-- Header & Unified Switcher -->
-    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-2.5">
-      <div class="flex flex-wrap items-start justify-between gap-2">
-        <div class="space-y-1 min-w-0">
-          <h1 id="hdr-title" class="text-base sm:text-lg font-semibold tracking-tight">—</h1>
-          <p id="hdr-sub" class="text-xs text-[var(--muted-foreground)]">—</p>
+<body>
+  <div class="page-wrap">
+      <nav class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>MAC-NS 科研可视化工作台</span>
+    </div>
+    <div class="nav-links">
+      <a href="convergence_curves.html" class="nav-link">1. 收敛曲线看板</a>
+      <a href="flow_3d_unified.html" class="nav-link active">2. V2 / V3 / V4 统一 3D 流场</a>
+    </div>
+    <div class="topbar-right">
+      <button id="btn-shortcuts" class="btn-sm" title="查看快捷键">? 快捷键</button>
+      <div id="shortcuts-pop" class="popover hidden">
+        <div style="font-weight:600;margin-bottom:6px;">键盘快捷键</div>
+        <div style="display:grid;grid-template-columns:auto 1fr;gap:5px 10px;align-items:center;font-size:11.5px;">
+          <span class="kbd">Space</span><span class="muted">播放 / 暂停</span>
+          <span class="kbd">← / →</span><span class="muted">上一帧 / 下一帧</span>
+          <span class="kbd">C</span><span class="muted">切换单屏 / 双屏对比</span>
+          <span class="kbd">D</span><span class="muted">开关帧间差分 Δ</span>
+          <span class="kbd">R</span><span class="muted">复位 3D 视角</span>
+          <span class="kbd">1–9</span><span class="muted">快速切换个体模型</span>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5 text-xs">
-          <span id="hdr-badge-boundary" class="px-2.5 py-1 rounded-full border border-[var(--border)] font-medium">—</span>
-          <span id="hdr-badge-forcing" class="px-2.5 py-1 rounded-full border border-[var(--border)] font-medium">—</span>
-          <span id="hdr-badge-score" class="px-2.5 py-1 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium tabular-nums">—</span>
-          <span id="hdr-badge-frz" class="px-2.5 py-1 rounded-full border border-[var(--border)] font-medium tabular-nums">—</span>
+      </div>
+      <button id="btn-theme" class="btn-sm" title="切换深色 / 浅色主题">☀ 浅色主题</button>
+    </div>
+  </nav>
+
+    <!-- Header & Group / Model Switcher -->
+    <header class="card stack">
+      <div class="row-between">
+        <div style="min-width:0;flex:1;">
+          <h1 id="page-title" class="h1">—</h1>
+          <p id="page-subtitle" class="subline">—</p>
+        </div>
+        <div class="row-wrap">
+          <button id="btn-mode-single" class="btn-active">单视口</button>
+          <button id="btn-mode-split">双屏对比</button>
+          <span id="hdr-badge-topo" class="badge badge-outline">边界: —</span>
+          <span id="hdr-badge-score" class="badge tabular">EVAL: —</span>
+          <span id="hdr-badge-frz" class="badge tabular">冻结流场 frz: —</span>
+          <span id="hdr-badge-era" class="badge badge-outline tabular">k = 0 · Era 0</span>
         </div>
       </div>
 
-      <!-- Group Tabs + Model Pills -->
-      <div class="pt-2 border-t border-[var(--border)] space-y-2 text-xs">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[var(--muted-foreground)] font-medium shrink-0">阶段筛选:</span>
-          <div id="group-tabs" class="flex flex-wrap items-center gap-1.5"></div>
-          <span id="group-desc" class="text-[var(--muted-foreground)] ml-1 hidden sm:inline"></span>
+      <!-- Single View: Group Filter + Model Pills -->
+      <div id="single-model-bar" class="sep-top stack" style="gap:8px;">
+        <div class="row-wrap">
+          <span class="ctrl-lbl">版本分组:</span>
+          <div id="group-tabs" class="row-wrap"></div>
+          <span id="group-desc" class="muted" style="font-size:11.5px;margin-left:4px;"></span>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[var(--muted-foreground)] font-medium shrink-0">个体模型:</span>
-          <div id="model-pills" class="flex flex-wrap items-center gap-1.5 min-w-0"></div>
+        <div class="row-wrap">
+          <span class="ctrl-lbl">切换个体:</span>
+          <div id="model-pills" class="row-wrap"></div>
         </div>
+      </div>
+
+      <!-- Split Compare Pickers -->
+      <div id="split-model-bar" class="sep-top compare-pick-bar hidden">
+        <span class="ctrl-lbl">左视口:</span>
+        <select id="sel-left" class="ui-select"></select>
+        <button id="btn-swap" class="btn-sm" title="交换左右模型">⇄ 交换</button>
+        <span class="ctrl-lbl">右视口:</span>
+        <select id="sel-right" class="ui-select"></select>
+        <label class="chk-pill">
+          <input id="chk-shared-scale" type="checkbox" />
+          <span>统一左右色标</span>
+        </label>
+        <span id="shared-scale-warn" class="badge badge-warn hidden">量级差异 &gt;10×，建议取消统一色标</span>
       </div>
     </header>
 
-    <!-- Main Split -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
+    <!-- Main Split Workspace -->
+    <div class="grid-12">
       <!-- Left 8 cols -->
-      <div class="lg:col-span-8 space-y-3 min-w-0">
-        <!-- Controls -->
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2 text-xs">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-[var(--muted-foreground)] font-medium">视角:</span>
-              <button data-cam="iso" class="cam-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">3D 透视</button>
-              <button data-cam="xy" class="cam-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">俯视 X-Y</button>
-              <button data-cam="xz" class="cam-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">侧视 X-Z</button>
-              <button data-cam="yz" class="cam-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">正视 Y-Z (感知壁)</button>
-              <label class="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--border)] cursor-pointer select-none">
-                <input id="chk-autorot" type="checkbox" class="accent-[var(--primary)]" />
+      <div class="stack">
+        <!-- Controls Panel -->
+        <div class="card stack">
+          <div class="ctrl-row">
+            <div class="ctrl-group">
+              <span class="ctrl-lbl">视角:</span>
+              <button data-cam="iso" class="cam-btn btn-sm">3D 透视</button>
+              <button data-cam="xy" class="cam-btn btn-sm">俯视 X-Y</button>
+              <button data-cam="xz" class="cam-btn btn-sm">侧视 X-Z</button>
+              <button data-cam="yz" class="cam-btn btn-sm">正视 Y-Z (感知壁)</button>
+              <label class="chk-pill">
+                <input id="chk-autorot" type="checkbox" />
                 <span>自动旋转</span>
               </label>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-[var(--muted-foreground)] font-medium">速度通道:</span>
-              <button data-vmode="full" class="vmode-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">完整流场</button>
-              <button data-vmode="transv5" class="vmode-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">横向放大 ×5</button>
-              <button data-vmode="transv_only" class="vmode-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">仅横向 (vx=0)</button>
+            <div class="ctrl-group">
+              <span class="ctrl-lbl">速度通道:</span>
+              <button data-vmode="full" class="vmode-btn btn-sm">完整流场</button>
+              <button data-vmode="transv5" class="vmode-btn btn-sm">横向放大 ×5</button>
+              <button data-vmode="transv_only" class="vmode-btn btn-sm">仅横向 (vx=0)</button>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-[var(--muted-foreground)] font-medium">标量层:</span>
-              <button data-scalar="vmag" class="scalar-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">流速 |v|</button>
-              <button data-scalar="vx" class="scalar-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">轴向 vx (±x)</button>
-              <button data-scalar="p" class="scalar-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">内部压力 p</button>
-              <button data-scalar="curl" class="scalar-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">三维涡量 |∇×v|</button>
-              <button data-scalar="dp" class="scalar-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">正染色 dp</button>
-              <button data-scalar="dm" class="scalar-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">负染色 dm</button>
-              <button data-scalar="off" class="scalar-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">关闭</button>
+          <div class="ctrl-row sep-top">
+            <div class="ctrl-group">
+              <span class="ctrl-lbl">标量场:</span>
+              <button data-scalar="vmag" class="scalar-btn btn-sm">流速 |v|</button>
+              <button data-scalar="vx" class="scalar-btn btn-sm">双向轴向 vx</button>
+              <button data-scalar="curl" class="scalar-btn btn-sm">涡量 |∇×v|</button>
+              <button data-scalar="p" class="scalar-btn btn-sm">内部压力 p</button>
+              <button data-scalar="dp" class="scalar-btn btn-sm">正染色 dp</button>
+              <button data-scalar="dm" class="scalar-btn btn-sm">负染色 dm</button>
+              <button data-scalar="off" class="scalar-btn btn-sm">关闭</button>
             </div>
-
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button data-fstyle="voxel" class="fstyle-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">3D 体素云</button>
-              <button data-fstyle="slice" class="fstyle-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">2D 切片热图</button>
-              <span class="mx-0.5 text-[var(--border)]">|</span>
-              <button data-scale="frame" class="scale-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">当前帧自适应</button>
-              <button data-scale="global" class="scale-btn px-2 py-1 rounded border border-[var(--border)] cursor-pointer">全寿命固定标尺</button>
+            <div class="ctrl-group">
+              <button data-fstyle="voxel" class="fstyle-btn btn-sm">3D 体素云</button>
+              <button data-fstyle="slice" class="fstyle-btn btn-sm">2D 切片热图</button>
+              <span class="subtle">|</span>
+              <button data-scale="frame" class="scale-btn btn-sm">当前帧自适应</button>
+              <button data-scale="global" class="scale-btn btn-sm">全寿命固定标尺</button>
+              <button id="btn-delta" class="btn-sm" title="查看相对上一关键帧的变化 Δ">帧间差分 Δ</button>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-            <div class="flex flex-wrap items-center gap-2">
-              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                <input id="chk-particles" type="checkbox" checked class="accent-[var(--primary)]" />
-                <span>粒子流线 (按真实边界运行)</span>
-              </label>
-              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                <input id="chk-arrows" type="checkbox" checked class="accent-[var(--primary)]" />
-                <span>3D 矢量箭头</span>
-              </label>
-              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-                <input id="chk-neurons" type="checkbox" checked class="accent-[var(--primary)]" />
-                <span>神经元与端口</span>
-              </label>
+          <div class="ctrl-row sep-top">
+            <div class="ctrl-group">
+              <label class="chk-pill"><input id="chk-particles" type="checkbox" checked /><span>RK2 粒子流线</span></label>
+              <label class="chk-pill"><input id="chk-arrows" type="checkbox" checked /><span>3D 矢量箭头</span></label>
+              <label class="chk-pill"><input id="chk-neurons" type="checkbox" checked /><span>神经元与端口</span></label>
             </div>
 
-            <div id="slice-controls" class="hidden flex-wrap items-center gap-1.5">
-              <span class="text-[var(--muted-foreground)]">切片轴:</span>
-              <button data-saxis="x" class="saxis-btn px-2 py-0.5 rounded border border-[var(--border)] cursor-pointer">X</button>
-              <button data-saxis="y" class="saxis-btn px-2 py-0.5 rounded border border-[var(--border)] cursor-pointer">Y</button>
-              <button data-saxis="z" class="saxis-btn px-2 py-0.5 rounded border border-[var(--border)] cursor-pointer">Z</button>
-              <input id="rng-slice" type="range" min="0" max="7" value="3" class="w-24 accent-[var(--primary)]" />
-              <span id="lbl-slice" class="font-mono tabular-nums text-[var(--muted-foreground)]">层 3/7</span>
+            <div class="ctrl-group">
+              <span class="ctrl-lbl">粒子</span>
+              <select id="sel-pcount" class="ui-select">
+                <option value="160">160</option>
+                <option value="300" selected>300</option>
+                <option value="480">480</option>
+              </select>
+              <span class="ctrl-lbl">体素阈值</span>
+              <input id="rng-vthresh" type="range" min="0" max="0.8" step="0.02" value="0.22" style="width:72px;" />
+              <span id="lbl-vthresh" class="mono tabular muted" style="font-size:11px;min-width:28px;">0.22</span>
+              <span class="ctrl-lbl">透明度</span>
+              <input id="rng-vopacity" type="range" min="0.1" max="1" step="0.05" value="0.50" style="width:68px;" />
+              <span id="lbl-vopacity" class="mono tabular muted" style="font-size:11px;min-width:28px;">0.50</span>
             </div>
+          </div>
+
+          <div id="slice-controls" class="ctrl-row sep-top hidden">
+            <div class="ctrl-group">
+              <span class="ctrl-lbl">2D 切片轴:</span>
+              <button data-saxis="x" class="saxis-btn btn-sm">X (感知→运动)</button>
+              <button data-saxis="y" class="saxis-btn btn-sm">Y</button>
+              <button data-saxis="z" class="saxis-btn btn-sm">Z</button>
+              <input id="rng-slice" type="range" min="0" max="7" value="3" style="width:120px;" />
+              <span id="lbl-slice" class="mono tabular muted" style="font-size:11.5px;">层 3/7</span>
+            </div>
+            <span class="muted" style="font-size:11.5px;">下方同步显示双线性插值 2D 正交切片放大图与精确网格读数</span>
           </div>
         </div>
 
-        <!-- 3D Canvas -->
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-2 space-y-2">
-          <div id="stage-wrap" class="relative w-full h-[380px] sm:h-[460px] lg:h-[510px] rounded-lg border border-[var(--border)] bg-[var(--background)] overflow-hidden select-none">
-            <canvas id="canvas-3d" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
-
-            <div class="pointer-events-none absolute top-2.5 left-2.5 px-2.5 py-1.5 rounded-lg bg-[var(--card)]/85 border border-[var(--border)] text-xs space-y-0.5 backdrop-blur-sm">
-              <div id="hud-overlay-title" class="font-semibold tabular-nums">—</div>
-              <div id="hud-overlay-sub" class="text-[var(--muted-foreground)] font-mono tabular-nums">—</div>
-            </div>
-
-            <div id="colorbar-box" class="pointer-events-none absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-[var(--card)]/85 border border-[var(--border)] text-xs space-y-1 backdrop-blur-sm">
-              <div id="cbar-title" class="font-medium text-right">—</div>
-              <div class="flex items-center gap-1.5">
-                <span id="cbar-min" class="font-mono tabular-nums text-[var(--muted-foreground)]">0</span>
-                <div id="cbar-grad" class="w-20 h-2.5 rounded-sm border border-[var(--border)]"></div>
-                <span id="cbar-max" class="font-mono tabular-nums text-[var(--muted-foreground)]">1</span>
+        <!-- 3D Viewport(s) -->
+        <div class="card-tight stack">
+          <div id="stage-grid" class="split-stage-grid">
+            <!-- Viewport A -->
+            <div id="vp-a" class="vp-box">
+              <canvas id="canvas-3d-a"></canvas>
+              <div class="hud-overlay">
+                <div id="hud-title-a" style="font-weight:700;" class="tabular">—</div>
+                <div id="hud-sub-a" class="mono tabular" style="opacity:0.86;font-size:11px;">—</div>
               </div>
+              <div id="cbar-box-a" class="cbar-box">
+                <div id="cbar-title-a" style="font-weight:600;text-align:right;">—</div>
+                <div class="row-wrap" style="gap:6px;margin-top:3px;">
+                  <span id="cbar-min-a" class="mono tabular" style="font-size:10.5px;">0</span>
+                  <div id="cbar-grad-a" class="cbar-grad"></div>
+                  <span id="cbar-max-a" class="mono tabular" style="font-size:10.5px;">1</span>
+                </div>
+              </div>
+              <div id="delta-k0-a" class="delta-banner hidden">k=0 为初始帧，无上一帧可差分；请切换至 k≥1（如 k=100→101）</div>
+              <div class="stage-hint">左键/单指拖拽旋转 · 滚轮缩放 · 双击复位 · 悬停节点探针 · 实框=封闭盒 / 虚框=Y/Z周期</div>
             </div>
 
-            <div class="pointer-events-none absolute bottom-2 left-2.5 px-2 py-0.5 rounded bg-[var(--card)]/75 text-xs text-[var(--muted-foreground)]">
-              左键拖拽旋转 · 滚轮缩放 · 双击复位 · 箭头蓝=+x/红=-x · 实线框=刚性壁 / 虚线棱=Y/Z周期传送
+            <!-- Viewport B (Split Compare) -->
+            <div id="vp-b" class="vp-box hidden">
+              <canvas id="canvas-3d-b"></canvas>
+              <div class="hud-overlay">
+                <div id="hud-title-b" style="font-weight:700;" class="tabular">—</div>
+                <div id="hud-sub-b" class="mono tabular" style="opacity:0.86;font-size:11px;">—</div>
+              </div>
+              <div id="cbar-box-b" class="cbar-box">
+                <div id="cbar-title-b" style="font-weight:600;text-align:right;">—</div>
+                <div class="row-wrap" style="gap:6px;margin-top:3px;">
+                  <span id="cbar-min-b" class="mono tabular" style="font-size:10.5px;">0</span>
+                  <div id="cbar-grad-b" class="cbar-grad"></div>
+                  <span id="cbar-max-b" class="mono tabular" style="font-size:10.5px;">1</span>
+                </div>
+              </div>
+              <div id="delta-k0-b" class="delta-banner hidden">k=0 为初始帧，无上一帧可差分；请切换至 k≥1</div>
             </div>
           </div>
 
-          <!-- Sparkline & Scrubber -->
-          <div class="px-1 pt-1 space-y-2 text-xs">
-            <div class="relative w-full h-16 rounded border border-[var(--border)] bg-[var(--background)] overflow-hidden">
-              <canvas id="canvas-spark" class="w-full h-full block cursor-pointer"></canvas>
-              <div class="pointer-events-none absolute top-1 left-2 text-xs text-[var(--muted-foreground)]">
-                全寿命轨迹: <span class="text-[var(--chart-1)] font-medium">流速 v_norm</span> · <span class="text-[var(--chart-3)] font-medium">命中率 acc</span> · <span id="spark-extra-tag" class="text-[var(--chart-2)] font-medium">涡量 curl</span>
+          <!-- Dedicated 2D Orthogonal Slice Inspector -->
+          <div id="slice-2d-panel" class="card-inset stack hidden">
+            <div class="row-between">
+              <span class="h2">2D 正交切片放大检验图（双线性平滑热图 + 平面速度矢量）</span>
+              <span id="slice-hover-readout" class="mono tabular muted" style="font-size:11.5px;">移动鼠标到切片上查看精确网格值</span>
+            </div>
+            <div id="slice-panel-grid" class="slice-panel-grid">
+              <div id="slice-card-a" class="slice-card">
+                <div class="slice-canvas-wrap"><canvas id="canvas-slice-a"></canvas></div>
+                <div class="stack" style="gap:4px;font-size:11.5px;">
+                  <div id="slice-lbl-a" style="font-weight:700;">—</div>
+                  <div id="slice-meta-a" class="muted mono tabular">—</div>
+                </div>
+              </div>
+              <div id="slice-card-b" class="slice-card hidden">
+                <div class="slice-canvas-wrap"><canvas id="canvas-slice-b"></canvas></div>
+                <div class="stack" style="gap:4px;font-size:11.5px;">
+                  <div id="slice-lbl-b" style="font-weight:700;">—</div>
+                  <div id="slice-meta-b" class="muted mono tabular">—</div>
+                </div>
               </div>
             </div>
+          </div>
 
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="flex items-center gap-1 shrink-0">
-                <button id="btn-play" class="px-3 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium cursor-pointer">播放</button>
-                <button id="btn-prev" class="px-2 py-1 rounded border border-[var(--border)] cursor-pointer">◀ 上一帧</button>
-                <button id="btn-next" class="px-2 py-1 rounded border border-[var(--border)] cursor-pointer">下一帧 ▶</button>
-                <button id="btn-speed" class="px-2 py-1 rounded border border-[var(--border)] font-mono cursor-pointer">1×</button>
+          <!-- Sparkline Legend (ABOVE canvas) + Timeline -->
+          <div class="stack" style="gap:7px;padding:2px 4px;">
+            <div class="spark-head">
+              <div class="spark-leg">
+                <span>全寿命轨迹:</span>
+                <span><span class="leg-dot" style="background:var(--c1)"></span>流速 v_norm</span>
+                <span><span class="leg-dot" style="background:var(--c3)"></span>命中率 acc</span>
+                <span id="spark-dye-tag" class="hidden"><span class="leg-dot" style="background:var(--c2)"></span>dp_sat</span>
               </div>
-              <input id="rng-frame" type="range" min="0" max="31" value="12" class="flex-1 min-w-[140px] accent-[var(--primary)] cursor-pointer" />
-              <span id="lbl-frame" class="font-mono tabular-nums text-xs shrink-0">—</span>
+              <span id="spark-hover-info" class="mono tabular muted">点击或拖动定位试次</span>
+            </div>
+            <div class="spark-wrap">
+              <canvas id="canvas-spark"></canvas>
             </div>
 
-            <div class="flex flex-wrap items-center gap-1" id="milestone-bar"></div>
+            <div class="row-wrap" style="gap:8px;">
+              <div class="row-wrap">
+                <button id="btn-play" class="btn-primary">▶ 播放</button>
+                <button id="btn-prev">◀ 上一帧</button>
+                <button id="btn-next">下一帧 ▶</button>
+                <button id="btn-speed" class="mono">1×</button>
+              </div>
+              <input id="rng-frame" type="range" min="0" max="1" value="0" style="flex:1;min-width:140px;" />
+              <span id="lbl-frame" class="mono tabular muted" style="font-size:12px;">—</span>
+            </div>
+
+            <div class="row-wrap" id="milestone-bar"></div>
           </div>
         </div>
       </div>
 
       <!-- Right 4 cols -->
-      <div class="lg:col-span-4 space-y-3 min-w-0 text-xs">
-        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold">当前帧流场与行为遥测</h2>
-            <span id="tel-decision" class="px-2 py-0.5 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] font-mono tabular-nums">—</span>
+      <div class="stack">
+        <!-- Single Telemetry -->
+        <section id="sec-tel-single" class="card stack">
+          <div class="row-between">
+            <h2 class="h2">当前帧流场与行为遥测</h2>
+            <span id="tel-decision" class="badge tabular">—</span>
           </div>
-          <div id="tel-grid" class="grid grid-cols-2 gap-2 tabular-nums"></div>
-          <div id="tel-dye-box" class="hidden pt-2 border-t border-[var(--border)] space-y-1.5">
-            <div class="text-xs font-medium text-[var(--muted-foreground)]">Arm C 双染色遥测</div>
-            <div id="tel-dye-grid" class="grid grid-cols-2 gap-2 tabular-nums"></div>
+          <div id="tel-grid" class="grid-2col tabular"></div>
+          <div id="tel-dye-box" class="hidden sep-top stack" style="gap:6px;">
+            <div class="ctrl-lbl">Arm C 双染色通道实时状态</div>
+            <div id="tel-dye-grid" class="grid-2col tabular"></div>
           </div>
         </section>
 
-        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold" id="ind-title">—</h2>
-            <span id="ind-eval" class="font-mono tabular-nums text-[var(--muted-foreground)]">—</span>
+        <!-- Split Comparison Telemetry Table -->
+        <section id="sec-tel-split" class="card stack hidden">
+          <div class="row-between">
+            <h2 class="h2">双屏实时指标对比</h2>
+            <span id="split-k-badge" class="badge tabular">—</span>
           </div>
-          <div id="causal-badges" class="grid grid-cols-2 gap-1.5 font-mono tabular-nums"></div>
-          <p id="ind-note" class="text-xs text-[var(--muted-foreground)] leading-relaxed bg-[var(--background)] border border-[var(--border)] rounded-lg p-2"></p>
-          <div id="genome-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-1.5 font-mono tabular-nums"></div>
+          <div class="table-wrap">
+            <table id="compare-table" class="ui-table compact-table tabular"></table>
+          </div>
         </section>
 
-        <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-1.5 text-[var(--muted-foreground)]">
-          <h2 class="text-sm font-semibold text-[var(--foreground)]">统一对比观测指引</h2>
-          <p>• <strong class="text-[var(--foreground)]">V4 封闭盒三种子分裂</strong>：`V4_s2` 出现真 3D 涡旋但把耦合压低（`frz=-0.0074`）；`V4_s1` 真用流场（`frz=-0.2198`）却坍缩成一维 x-喷流；`V4_s0` 靠 `beta=0.094` 逃逸。</p>
-          <p>• <strong class="text-[var(--foreground)]">V3 vs V2 A/B/C</strong>：切到 `V3_s1` 点 `k=100→101→102` 可见整盒风向随试次翻转（`dir_disp=0.9756, frz=-0.3259`）；`A_0`（开环）流向纹丝不动（`0.0114`）；`C_2`（染色冠军）靠全局平坦正染色当静态偏置 `u_bias=+10.3`。</p>
+        <!-- Single Diagnosis & Genome -->
+        <section id="sec-meta-single" class="card stack">
+          <div class="row-between">
+            <h2 class="h2" id="ind-title">—</h2>
+            <span id="ind-eval" class="mono tabular muted" style="font-size:11.5px;">—</span>
+          </div>
+          <div id="causal-badges" class="grid-2col tabular"></div>
+          <p id="ind-note" class="card-inset muted" style="margin:0;font-size:12px;line-height:1.55;"></p>
+          <div id="genome-grid" class="grid-2col mono tabular"></div>
+        </section>
+
+        <!-- Split Diagnosis Comparison -->
+        <section id="sec-meta-split" class="card stack hidden">
+          <h2 class="h2">左右个体机制与边界诊断对照</h2>
+          <div class="stack" style="gap:8px;">
+            <div class="card-inset stack" style="gap:4px;">
+              <div class="row-between">
+                <strong id="split-note-title-a" style="color:var(--c1);">左</strong>
+                <span id="split-eval-a" class="mono tabular muted" style="font-size:11px;">—</span>
+              </div>
+              <p id="split-note-a" class="muted" style="margin:0;font-size:11.5px;"></p>
+            </div>
+            <div class="card-inset stack" style="gap:4px;">
+              <div class="row-between">
+                <strong id="split-note-title-b" style="color:var(--c3);">右</strong>
+                <span id="split-eval-b" class="mono tabular muted" style="font-size:11px;">—</span>
+              </div>
+              <p id="split-note-b" class="muted" style="margin:0;font-size:11.5px;"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="card stack" style="gap:6px;">
+          <h2 class="h2">统一对比观测指引</h2>
+          <div class="muted" style="font-size:12px;line-height:1.55;">
+            <p style="margin:0 0 4px;">• <strong>V4 六壁封闭盒 vs V3 周期环面</strong>：点击「双屏对比」，左选 <code>V3_1</code>、右选 <code>V4_2</code>，切到「涡量 <code>|∇×v|</code>」和「双向轴向 <code>vx</code>」并点 <code>k=100→103</code>，可直观看封闭盒如何消除 <code>y/z</code> 周期直流风并分化出真 3D 涡旋。</p>
+            <p style="margin:0 0 4px;">• <strong>边界线框编码</strong>：<code>closed_box</code>（V4）全盒 12 条棱为实线并执行六壁粒子碰撞；<code>periodic_yz</code>（V2/V3）沿周期方向显示虚线并执行环面回卷。</p>
+            <p style="margin:0;">• <strong>V2 Arm C 染色诊断</strong>：单屏或双屏对比 <code>C_0</code>（异质衰减）vs <code>C_2</code>（全盒静态积分），切换标量「正染色 <code>dp</code>」即可一目了然。</p>
+          </div>
         </section>
       </div>
     </div>
   </div>
 
+  <!-- 3D Hover Node Probe Tooltip -->
+  <div id="probe-tooltip" class="floating-tip hidden tabular"></div>
+
   <script id="flow3d-data" type="application/json">__FLOW3D_PAYLOAD_JSON__</script>
+
   <script>
     (function () {
       const DATA = JSON.parse(document.getElementById("flow3d-data").textContent);
-      const META = DATA.meta;
+      const META = DATA.meta || {};
       const WORLD = DATA.world;
       const MODELS = DATA.models;
-      const K_FRAMES = META.k_frames;
-      const MODEL_ORDER = META.model_order || Object.keys(MODELS);
       const GROUPS = META.groups || [];
-      const N_TIS = WORLD.pos_mid.length + WORLD.pos_mot.length;
-      const DYE_OFFSET = 2048 + N_TIS;
+      const K_FRAMES = META.k_frames || [0];
+      const MODEL_ORDER = META.model_order || Object.keys(MODELS);
+
+      const defaultSingle = (META.default_model_id && MODELS[META.default_model_id]) ? META.default_model_id : MODEL_ORDER[0];
+      const defaultLeft = MODELS.V3_1 ? "V3_1" : MODEL_ORDER[0];
+      const defaultRight = MODELS.V4_2 ? "V4_2" : (MODEL_ORDER[1] || MODEL_ORDER[0]);
+      const k100Idx = K_FRAMES.indexOf(100);
+      const defaultFrameIdx = k100Idx >= 0 ? k100Idx : Math.min(6, K_FRAMES.length - 1);
 
       const state = {
+        compareMode: false,
         groupFilter: "ALL",
-        modelId: (META.default_model_id && MODELS[META.default_model_id]) ? META.default_model_id : MODEL_ORDER[0],
-        frameIdx: Math.max(0, K_FRAMES.indexOf(100) >= 0 ? K_FRAMES.indexOf(100) : Math.min(1, K_FRAMES.length - 1)),
+        modelId: defaultSingle,
+        leftId: defaultLeft,
+        rightId: defaultRight,
+        sharedCompareScale: false,
+        frameIdx: defaultFrameIdx,
         playing: false,
         speed: 1,
         velMode: "full",
-        scalarMode: "vmag", // vmag | vx | p | curl | dp | dm | off
-        fieldStyle: "voxel", // voxel | slice
+        scalarMode: "vmag",
+        fieldStyle: "voxel",
         scaleMode: "frame",
+        deltaMode: false,
         sliceAxis: "x",
         sliceIdx: 3,
         showParticles: true,
         showArrows: true,
         showNeurons: true,
         autoRotate: false,
+        particleCount: 300,
+        voxelThresh: 0.22,
+        voxelOpacity: 0.50,
         yaw: -1.05,
         pitch: 0.40,
         zoom: 1.05,
+        sparkHoverIdx: null,
       };
 
       const decodedCache = {};
+      const fieldCache = {};
       const probeCanvas = document.createElement("canvas");
       probeCanvas.width = 1; probeCanvas.height = 1;
       const probeCtx = probeCanvas.getContext("2d", { willReadFrequently: true });
@@ -874,7 +1679,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const d = probeCtx.getImageData(0, 0, 1, 1).data;
         return [d[0], d[1], d[2]];
       }
-
       function mixRgb(a, b, t) {
         const u = Math.max(0, Math.min(1, t));
         return [
@@ -883,7 +1687,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           Math.round(a[2] + (b[2] - a[2]) * u),
         ];
       }
-
       function rgbStr(rgb, alpha) {
         return alpha === undefined ? `rgb(${rgb[0]},${rgb[1]},${rgb[2]})` : `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(3)})`;
       }
@@ -892,27 +1695,27 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
       function refreshPalette() {
         const cs = getComputedStyle(document.documentElement);
         const g = (v, fb) => cs.getPropertyValue(v).trim() || fb;
-        const bgRgb = cssToRgb(g("--background", "#ffffff"));
-        const lum = 0.299 * bgRgb[0] + 0.587 * bgRgb[1] + 0.114 * bgRgb[2];
-        const isDark = lum < 128;
+        const isDark = document.documentElement.getAttribute("data-theme") !== "light";
         PAL = {
           isDark,
-          bgRgb,
-          fg: g("--foreground", isDark ? "#f8fafc" : "#111827"),
-          muted: g("--muted-foreground", isDark ? "#94a3b8" : "#6b7280"),
-          mutedRgb: cssToRgb(g("--muted-foreground", isDark ? "#94a3b8" : "#6b7280")),
-          border: g("--border", isDark ? "#334155" : "#e5e7eb"),
-          c1: g("--chart-1", "#3b82f6"),
-          c2: g("--chart-2", "#f59e0b"),
-          c3: g("--chart-3", "#10b981"),
-          c1Rgb: cssToRgb(g("--chart-1", "#3b82f6")),
-          c2Rgb: cssToRgb(g("--chart-2", "#f59e0b")),
-          c3Rgb: cssToRgb(g("--chart-3", "#10b981")),
-          c5Rgb: cssToRgb(g("--chart-5", "#ec4899")),
-          c6Rgb: cssToRgb(g("--chart-6", "#06b6d4")),
-          posRgb: cssToRgb(g("--success", "#10b981")),
-          warnRgb: cssToRgb(g("--warning", "#f59e0b")),
-          negRgb: cssToRgb(g("--error", "#ef4444")),
+          fg: g("--fg", isDark ? "#f1f5f9" : "#0f172a"),
+          fgRgb: cssToRgb(g("--fg", isDark ? "#f1f5f9" : "#0f172a")),
+          muted: g("--muted", isDark ? "#94a3b8" : "#475569"),
+          mutedRgb: cssToRgb(g("--muted", isDark ? "#94a3b8" : "#475569")),
+          border: g("--border", "rgba(148,163,184,0.16)"),
+          borderStrong: g("--border-strong", "rgba(148,163,184,0.34)"),
+          c1: g("--c1", "#38bdf8"),
+          c2: g("--c2", "#fbbf24"),
+          c3: g("--c3", "#34d399"),
+          c1Rgb: cssToRgb(g("--c1", "#38bdf8")),
+          c2Rgb: cssToRgb(g("--c2", "#fbbf24")),
+          c3Rgb: cssToRgb(g("--c3", "#34d399")),
+          c4Rgb: cssToRgb(g("--c4", "#a78bfa")),
+          c5Rgb: cssToRgb(g("--c5", "#fb7185")),
+          c6Rgb: cssToRgb(g("--c6", "#22d3ee")),
+          posRgb: cssToRgb(g("--good", "#34d399")),
+          warnRgb: cssToRgb(g("--warn", "#fbbf24")),
+          negRgb: cssToRgb(g("--bad", "#f87171")),
         };
       }
 
@@ -922,7 +1725,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         if (av === 0) return "0";
         if (av >= 1e4 || (av > 0 && av < 1e-3)) return v.toExponential(2);
         if (av >= 100) return v.toFixed(1);
-        return v.toFixed(4).replace(/\\.?0+$/, "");
+        return v.toFixed(4).replace(/\.?0+$/, "");
       }
 
       function decodeModelBytes(id) {
@@ -934,7 +1737,46 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         return arr;
       }
 
-      function getFrameField(id, fIdx) {
+      function computeCurlMag(vx, vy, vz, isPer) {
+        const curl = new Float32Array(512);
+        let sumSq = 0, mx = 0;
+        const inv2 = 1.0 / 0.25;
+        const inv1 = 1.0 / 0.125;
+        for (let ix = 0; ix < 8; ix++) {
+          const xp = ix < 7 ? ix + 1 : 7;
+          const xm = ix > 0 ? ix - 1 : 0;
+          const xs = (ix === 0 || ix === 7) ? inv1 : inv2;
+          for (let iy = 0; iy < 8; iy++) {
+            const yp = isPer ? ((iy + 1) & 7) : (iy < 7 ? iy + 1 : 7);
+            const ym = isPer ? ((iy + 7) & 7) : (iy > 0 ? iy - 1 : 0);
+            const ys = (!isPer && (iy === 0 || iy === 7)) ? inv1 : inv2;
+            for (let iz = 0; iz < 8; iz++) {
+              const zp = isPer ? ((iz + 1) & 7) : (iz < 7 ? iz + 1 : 7);
+              const zm = isPer ? ((iz + 7) & 7) : (iz > 0 ? iz - 1 : 0);
+              const zs = (!isPer && (iz === 0 || iz === 7)) ? inv1 : inv2;
+              const idx = (ix << 6) | (iy << 3) | iz;
+              const dVz_dy = (vz[(ix << 6) | (yp << 3) | iz] - vz[(ix << 6) | (ym << 3) | iz]) * ys;
+              const dVy_dz = (vy[(ix << 6) | (iy << 3) | zp] - vy[(ix << 6) | (iy << 3) | zm]) * zs;
+              const dVx_dz = (vx[(ix << 6) | (iy << 3) | zp] - vx[(ix << 6) | (iy << 3) | zm]) * zs;
+              const dVz_dx = (vz[(xp << 6) | (iy << 3) | iz] - vz[(xm << 6) | (iy << 3) | iz]) * xs;
+              const dVy_dx = (vy[(xp << 6) | (iy << 3) | iz] - vy[(xm << 6) | (iy << 3) | iz]) * xs;
+              const dVx_dy = (vx[(ix << 6) | (yp << 3) | iz] - vx[(ix << 6) | (ym << 3) | iz]) * ys;
+              const cx = dVz_dy - dVy_dz;
+              const cy = dVx_dz - dVz_dx;
+              const cz = dVy_dx - dVx_dy;
+              const mag = Math.sqrt(cx * cx + cy * cy + cz * cz);
+              curl[idx] = mag;
+              sumSq += mag * mag;
+              if (mag > mx) mx = mag;
+            }
+          }
+        }
+        return { curl, curl_rms: Math.sqrt(sumSq / 512), curl_max: mx };
+      }
+
+      function decodeRawFrame(id, fIdx) {
+        const key = `raw:${id}:${fIdx}`;
+        if (fieldCache[key]) return fieldCache[key];
         const m = MODELS[id];
         const raw = decodeModelBytes(id);
         const fm = m.frames[fIdx];
@@ -944,19 +1786,21 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const vy = new Float32Array(512);
         const vz = new Float32Array(512);
         const p = new Float32Array(512);
-        const h = new Float32Array(N_TIS);
+        const h = new Float32Array(196);
         const svx = fm.s_vx / 127.0;
         const svy = fm.s_vy / 127.0;
         const svz = fm.s_vz / 127.0;
         const pSpan = (fm.p_max - fm.p_min) / 255.0;
 
+        let vSq = 0;
         for (let i = 0; i < 512; i++) {
           vx[i] = (raw[base + i] - 128) * svx;
           vy[i] = (raw[base + 512 + i] - 128) * svy;
           vz[i] = (raw[base + 1024 + i] - 128) * svz;
           p[i] = fm.p_min + raw[base + 1536 + i] * pSpan;
+          vSq += vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i];
         }
-        for (let i = 0; i < N_TIS; i++) h[i] = raw[base + 2048 + i] / 255.0;
+        for (let i = 0; i < 196; i++) h[i] = raw[base + 2048 + i] / 255.0;
 
         let dp = null, dm = null;
         if (m.has_dye) {
@@ -965,29 +1809,96 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           const sdp = (fm.dp_max || 0) / 255.0;
           const sdm = (fm.dm_max || 0) / 255.0;
           for (let i = 0; i < 512; i++) {
-            dp[i] = raw[base + DYE_OFFSET + i] * sdp;
-            dm[i] = raw[base + DYE_OFFSET + 512 + i] * sdm;
+            dp[i] = raw[base + 2244 + i] * sdp;
+            dm[i] = raw[base + 2756 + i] * sdm;
           }
         }
-        return { vx, vy, vz, p, h, dp, dm, meta: fm };
+        const isPer = m.boundary_mode === "periodic_yz";
+        const { curl, curl_rms, curl_max } = computeCurlMag(vx, vy, vz, isPer);
+        const res = {
+          vx, vy, vz, p, h, dp, dm, curl, curl_rms, curl_max,
+          v_grid_rms: Math.sqrt(vSq / 512),
+          dv_rms: 0, rel_change: 0, isDelta: false,
+          meta: fm,
+        };
+        fieldCache[key] = res;
+        return res;
+      }
+
+      function getEffectiveField(id, fIdx) {
+        if (!state.deltaMode || fIdx === 0) return decodeRawFrame(id, fIdx);
+        const key = `delta:${id}:${fIdx}`;
+        if (fieldCache[key]) return fieldCache[key];
+
+        const m = MODELS[id];
+        const curr = decodeRawFrame(id, fIdx);
+        const prev = decodeRawFrame(id, fIdx - 1);
+        const vx = new Float32Array(512);
+        const vy = new Float32Array(512);
+        const vz = new Float32Array(512);
+        const p = new Float32Array(512);
+        const h = new Float32Array(196);
+        let dvSq = 0;
+        let pMin = Infinity, pMax = -Infinity, sVx = 0, sVy = 0, sVz = 0;
+        for (let i = 0; i < 512; i++) {
+          vx[i] = curr.vx[i] - prev.vx[i];
+          vy[i] = curr.vy[i] - prev.vy[i];
+          vz[i] = curr.vz[i] - prev.vz[i];
+          p[i] = curr.p[i] - prev.p[i];
+          dvSq += vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i];
+          if (p[i] < pMin) pMin = p[i];
+          if (p[i] > pMax) pMax = p[i];
+          if (Math.abs(vx[i]) > sVx) sVx = Math.abs(vx[i]);
+          if (Math.abs(vy[i]) > sVy) sVy = Math.abs(vy[i]);
+          if (Math.abs(vz[i]) > sVz) sVz = Math.abs(vz[i]);
+        }
+        for (let i = 0; i < 196; i++) h[i] = curr.h[i] - prev.h[i];
+
+        let dp = null, dm = null, dpMin = 0, dpMax = 0, dmMin = 0, dmMax = 0;
+        if (curr.dp && prev.dp) {
+          dp = new Float32Array(512);
+          dm = new Float32Array(512);
+          dpMin = Infinity; dpMax = -Infinity; dmMin = Infinity; dmMax = -Infinity;
+          for (let i = 0; i < 512; i++) {
+            dp[i] = curr.dp[i] - prev.dp[i];
+            dm[i] = curr.dm[i] - prev.dm[i];
+            if (dp[i] < dpMin) dpMin = dp[i];
+            if (dp[i] > dpMax) dpMax = dp[i];
+            if (dm[i] < dmMin) dmMin = dm[i];
+            if (dm[i] > dmMax) dmMax = dm[i];
+          }
+        }
+        const isPer = m.boundary_mode === "periodic_yz";
+        const { curl, curl_rms, curl_max } = computeCurlMag(vx, vy, vz, isPer);
+        const dv_rms = Math.sqrt(dvSq / 512);
+        const rel_change = dv_rms / Math.max(curr.v_grid_rms, 1e-12);
+        const res = {
+          vx, vy, vz, p, h, dp, dm, curl, curl_rms, curl_max,
+          v_grid_rms: dv_rms,
+          dv_rms, rel_change, isDelta: true,
+          deltaMeta: { pMin, pMax, sVx, sVy, sVz, dpMin, dpMax, dmMin, dmMax },
+          meta: curr.meta,
+        };
+        fieldCache[key] = res;
+        return res;
       }
 
       function wrap01(v) { return v - Math.floor(v); }
-      function clampCoord(v) { return Math.max(0.0, Math.min(7.0, v * 8.0 - 0.5)); }
+      function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
-      function sampleTrilinear(arr, x, y, z, isPeriodicYZ) {
-        const sx = clampCoord(x);
+      function sampleTrilinear(arr, x, y, z, isPer) {
+        const sx = Math.max(0.0, Math.min(7.0, x * 8.0 - 0.5));
         const i0 = Math.min(6, Math.floor(sx)), tx = sx - i0, i1 = i0 + 1;
         let j0, j1, ty, k0, k1, tz;
-        if (isPeriodicYZ) {
+        if (isPer) {
           const sy = wrap01(y) * 8.0 - 0.5, j0f = Math.floor(sy);
           ty = sy - j0f; j0 = (j0f + 8) & 7; j1 = (j0 + 1) & 7;
           const sz = wrap01(z) * 8.0 - 0.5, k0f = Math.floor(sz);
           tz = sz - k0f; k0 = (k0f + 8) & 7; k1 = (k0 + 1) & 7;
         } else {
-          const sy = clampCoord(y);
+          const sy = Math.max(0.0, Math.min(7.0, y * 8.0 - 0.5));
           j0 = Math.min(6, Math.floor(sy)); ty = sy - j0; j1 = j0 + 1;
-          const sz = clampCoord(z);
+          const sz = Math.max(0.0, Math.min(7.0, z * 8.0 - 0.5));
           k0 = Math.min(6, Math.floor(sz)); tz = sz - k0; k1 = k0 + 1;
         }
         const wx0 = 1.0 - tx, wy0 = 1.0 - ty, wz0 = 1.0 - tz;
@@ -998,69 +1909,149 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         return wx0 * (wy0 * v00 + ty * v01) + tx * (wy0 * v10 + ty * v11);
       }
 
-      function computeCurlField(field, model) {
-        const out = new Float32Array(512);
-        const isPer = model.boundary_mode === "periodic_yz";
-        const transvOnly = state.velMode === "transv_only";
-        const tScale = state.velMode === "transv5" ? 5.0 : 1.0;
-        const uAt = (i, j, k) => transvOnly ? 0.0 : field.vx[(i << 6) | (j << 3) | k];
-        const vAt = (i, j, k) => field.vy[(i << 6) | (j << 3) | k] * tScale;
-        const wAt = (i, j, k) => field.vz[(i << 6) | (j << 3) | k] * tScale;
-        let mx = 0.0;
-        for (let ix = 0; ix < 8; ix++) {
-          const xm = Math.max(0, ix - 1), xp = Math.min(7, ix + 1);
-          const dxS = (ix === 0 || ix === 7) ? 8.0 : 4.0;
-          for (let iy = 0; iy < 8; iy++) {
-            const ym = isPer ? ((iy + 7) & 7) : Math.max(0, iy - 1);
-            const yp = isPer ? ((iy + 1) & 7) : Math.min(7, iy + 1);
-            const dyS = (!isPer && (iy === 0 || iy === 7)) ? 8.0 : 4.0;
-            for (let iz = 0; iz < 8; iz++) {
-              const zm = isPer ? ((iz + 7) & 7) : Math.max(0, iz - 1);
-              const zp = isPer ? ((iz + 1) & 7) : Math.min(7, iz + 1);
-              const dzS = (!isPer && (iz === 0 || iz === 7)) ? 8.0 : 4.0;
-
-              const dvdx = (vAt(xp, iy, iz) - vAt(xm, iy, iz)) * dxS;
-              const dwdx = (wAt(xp, iy, iz) - wAt(xm, iy, iz)) * dxS;
-              const dudy = (uAt(ix, yp, iz) - uAt(ix, ym, iz)) * dyS;
-              const dwdy = (wAt(ix, yp, iz) - wAt(ix, ym, iz)) * dyS;
-              const dudz = (uAt(ix, iy, zp) - uAt(ix, iy, zm)) * dzS;
-              const dvdz = (vAt(ix, iy, zp) - vAt(ix, iy, zm)) * dzS;
-
-              const cx = dwdy - dvdz, cy = dudz - dwdx, cz = dvdx - dudy;
-              const mag = Math.sqrt(cx * cx + cy * cy + cz * cz);
-              out[(ix << 6) | (iy << 3) | iz] = mag;
-              if (mag > mx) mx = mag;
-            }
-          }
-        }
-        return { arr: out, mx };
+      function sampleSliceBilinear(arr, axis, sIdx, uNorm, vNorm) {
+        const fa = Math.max(0, Math.min(7, uNorm * 8 - 0.5));
+        const fb = Math.max(0, Math.min(7, vNorm * 8 - 0.5));
+        const a0 = Math.min(6, Math.floor(fa)), ta = fa - a0, a1 = a0 + 1;
+        const b0 = Math.min(6, Math.floor(fb)), tb = fb - b0, b1 = b0 + 1;
+        const getV = (a, b) => {
+          const ix = axis === "x" ? sIdx : a;
+          const iy = axis === "y" ? sIdx : (axis === "x" ? a : b);
+          const iz = axis === "z" ? sIdx : b;
+          return arr[(ix << 6) | (iy << 3) | iz];
+        };
+        const v00 = getV(a0, b0), v10 = getV(a1, b0), v01 = getV(a0, b1), v11 = getV(a1, b1);
+        return (1 - ta) * ((1 - tb) * v00 + tb * v01) + ta * ((1 - tb) * v10 + tb * v11);
       }
 
-      function sampleColormap(t, signedMode) {
+      function sampleColormap(t, mode, signedMode) {
         const u = Math.max(0, Math.min(1, t));
         if (signedMode) {
-          const mid = PAL.isDark ? [45, 55, 72] : [229, 231, 235];
+          const mid = PAL.isDark ? [42, 52, 68] : [226, 232, 240];
           return u < 0.5 ? mixRgb(PAL.c6Rgb, mid, u * 2.0) : mixRgb(mid, PAL.c2Rgb, (u - 0.5) * 2.0);
+        }
+        if (mode === "dp") {
+          const low = PAL.isDark ? [18, 46, 36] : [222, 248, 236];
+          return u < 0.5 ? mixRgb(low, PAL.c3Rgb, u * 2.0) : mixRgb(PAL.c3Rgb, [250, 224, 66], (u - 0.5) * 2.0);
+        }
+        if (mode === "dm") {
+          const low = PAL.isDark ? [48, 22, 38] : [252, 232, 242];
+          return u < 0.5 ? mixRgb(low, PAL.c5Rgb, u * 2.0) : mixRgb(PAL.c5Rgb, PAL.c2Rgb, (u - 0.5) * 2.0);
+        }
+        if (mode === "curl") {
+          const low = PAL.isDark ? [34, 24, 62] : [237, 233, 254];
+          return u < 0.5 ? mixRgb(low, PAL.c4Rgb, u * 2.0) : mixRgb(PAL.c4Rgb, PAL.c2Rgb, (u - 0.5) * 2.0);
         }
         return u < 0.55 ? mixRgb(PAL.c6Rgb, PAL.c2Rgb, u / 0.55) : mixRgb(PAL.c2Rgb, PAL.c5Rgb, (u - 0.55) / 0.45);
       }
 
-      const NUM_PARTICLES = 260;
-      const TRAIL_LEN = 11;
-      const particles = [];
-      function seedParticle(p, isPeriodicYZ) {
-        const x = 0.04 + Math.random() * 0.90;
-        const y = isPeriodicYZ ? Math.random() : (0.04 + Math.random() * 0.92);
-        const z = isPeriodicYZ ? Math.random() : (0.04 + Math.random() * 0.92);
-        p.x = x; p.y = y; p.z = z;
-        p.age = Math.floor(Math.random() * 45);
-        p.maxAge = 70 + Math.floor(Math.random() * 70);
-        p.trail = [[x, y, z]];
+      function getScalarStats(field, model) {
+        if (state.scalarMode === "off") return null;
+        if (state.scalarMode === "curl") {
+          const maxV = (!field.isDelta && state.scaleMode === "global")
+            ? Math.max(field.curl_max, model.global_curl_max || field.curl_max)
+            : field.curl_max;
+          return { arr: field.curl, minV: 0, maxV, signed: false, mode: "curl", title: field.isDelta ? "Δ涡量 |∇×Δv|" : "涡量 |∇×v|" };
+        }
+        if (state.scalarMode === "vmag") {
+          const out = new Float32Array(512);
+          let mx = 0;
+          const tScale = state.velMode === "transv5" ? 5.0 : 1.0;
+          const xOn = state.velMode === "transv_only" ? 0.0 : 1.0;
+          for (let i = 0; i < 512; i++) {
+            const vx = field.vx[i] * xOn, vy = field.vy[i] * tScale, vz = field.vz[i] * tScale;
+            const mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
+            out[i] = mag;
+            if (mag > mx) mx = mag;
+          }
+          const maxV = (!field.isDelta && state.scaleMode === "global" && state.velMode === "full") ? Math.max(mx, model.global_v_max) : mx;
+          const baseT = state.velMode === "transv_only" ? "横向流速 |v_yz|" : "流速 |v|";
+          return { arr: out, minV: 0, maxV, signed: false, mode: "vmag", title: field.isDelta ? `Δ${baseT}` : baseT };
+        }
+        if (state.scalarMode === "vx") {
+          const frameLim = field.isDelta ? Math.max(field.deltaMeta.sVx, 1e-12) : Math.max(field.meta.s_vx, 1e-12);
+          const lim = (!field.isDelta && state.scaleMode === "global") ? model.global_v_max : frameLim;
+          return { arr: field.vx, minV: -lim, maxV: lim, signed: true, mode: "vx", title: field.isDelta ? "Δ轴向速度 vx" : "轴向速度 vx (±x)" };
+        }
+        if (state.scalarMode === "dp" && field.dp) {
+          if (field.isDelta) {
+            const lim = Math.max(Math.abs(field.deltaMeta.dpMin), Math.abs(field.deltaMeta.dpMax), 1e-12);
+            return { arr: field.dp, minV: -lim, maxV: lim, signed: true, mode: "dp", title: "Δ正染色 dp" };
+          }
+          const maxV = state.scaleMode === "global" ? (model.global_dp_max || field.meta.dp_max || 0) : (field.meta.dp_max || 0);
+          return { arr: field.dp, minV: 0, maxV, signed: false, mode: "dp", title: "正染色 dp" };
+        }
+        if (state.scalarMode === "dm" && field.dm) {
+          if (field.isDelta) {
+            const lim = Math.max(Math.abs(field.deltaMeta.dmMin), Math.abs(field.deltaMeta.dmMax), 1e-12);
+            return { arr: field.dm, minV: -lim, maxV: lim, signed: true, mode: "dm", title: "Δ负染色 dm" };
+          }
+          const maxV = state.scaleMode === "global" ? (model.global_dm_max || field.meta.dm_max || 0) : (field.meta.dm_max || 0);
+          return { arr: field.dm, minV: 0, maxV, signed: false, mode: "dm", title: "负染色 dm" };
+        }
+        // Pressure p
+        let minV = field.isDelta ? field.deltaMeta.pMin : (state.scaleMode === "global" ? model.global_p_min : field.meta.p_min);
+        let maxV = field.isDelta ? field.deltaMeta.pMax : (state.scaleMode === "global" ? model.global_p_max : field.meta.p_max);
+        const isSigned = field.isDelta || (minV < -1e-12 && maxV > 1e-12);
+        if (isSigned) {
+          const lim = Math.max(Math.abs(minV), Math.abs(maxV), 1e-12);
+          minV = -lim; maxV = lim;
+        }
+        return { arr: field.p, minV, maxV, signed: isSigned, mode: "p", title: field.isDelta ? "Δ压力 p" : "压力 p" };
       }
-      for (let i = 0; i < NUM_PARTICLES; i++) {
-        const p = {};
-        seedParticle(p, false);
-        particles.push(p);
+
+      function seedParticle(p, isPer, uniformX) {
+        const x = isPer
+          ? (uniformX ? 0.04 + Math.random() * 0.90 : 0.04 + Math.random() * 0.25)
+          : (0.06 + Math.random() * 0.88);
+        p.x = x;
+        p.y = isPer ? Math.random() : (0.06 + Math.random() * 0.88);
+        p.z = isPer ? Math.random() : (0.06 + Math.random() * 0.88);
+        p.age = Math.floor(Math.random() * 45);
+        p.maxAge = 75 + Math.floor(Math.random() * 75);
+        p.trail = [[p.x, p.y, p.z]];
+        p.vx = 0; p.spd = 0;
+      }
+      function makeParticlePool(n, isPer) {
+        const arr = [];
+        for (let i = 0; i < n; i++) { const p = {}; seedParticle(p, isPer, true); arr.push(p); }
+        return arr;
+      }
+
+      const viewports = {
+        a: {
+          key: "a",
+          canvas: document.getElementById("canvas-3d-a"),
+          sliceCanvas: document.getElementById("canvas-slice-a"),
+          particles: makeParticlePool(state.particleCount, MODELS[defaultSingle].boundary_mode === "periodic_yz"),
+          hitTargets: [],
+          hoverTarget: null,
+          lastField: null,
+          lastScalar: null,
+        },
+        b: {
+          key: "b",
+          canvas: document.getElementById("canvas-3d-b"),
+          sliceCanvas: document.getElementById("canvas-slice-b"),
+          particles: makeParticlePool(state.particleCount, MODELS[defaultRight].boundary_mode === "periodic_yz"),
+          hitTargets: [],
+          hoverTarget: null,
+          lastField: null,
+          lastScalar: null,
+        },
+      };
+
+      function syncParticlePoolSize() {
+        const mA = MODELS[state.compareMode ? state.leftId : state.modelId];
+        const mB = MODELS[state.rightId];
+        const specs = [[viewports.a, mA], [viewports.b, mB]];
+        for (const [vp, mod] of specs) {
+          const isPer = mod && mod.boundary_mode === "periodic_yz";
+          while (vp.particles.length < state.particleCount) {
+            const p = {}; seedParticle(p, isPer, true); vp.particles.push(p);
+          }
+          if (vp.particles.length > state.particleCount) vp.particles.length = state.particleCount;
+        }
       }
 
       function computeCamera(w, h) {
@@ -1069,9 +2060,10 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         const dir = [cp * cy, cp * sy, sp];
         const right = [-sy, cy, 0];
         const up = [-sp * cy, -sp * sy, cp];
-        const focal = Math.min(w, h) * 1.45 * state.zoom;
+        const focal = Math.min(w, h) * 1.44 * state.zoom;
         const camDist = 2.55;
         return {
+          dir, right, up, focal, camDist,
           proj(x, y, z) {
             const dx = x - 0.5, dy = y - 0.5, dz = z - 0.5;
             const px = dx * right[0] + dy * right[1] + dz * right[2];
@@ -1084,340 +2076,418 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         };
       }
 
-      function getScalarStats(field, model) {
-        if (state.scalarMode === "off") return null;
-        if (state.scalarMode === "vmag") {
-          const out = new Float32Array(512);
-          let mx = 0;
-          const tScale = state.velMode === "transv5" ? 5.0 : 1.0;
-          const xOn = state.velMode === "transv_only" ? 0.0 : 1.0;
-          for (let i = 0; i < 512; i++) {
-            const vx = field.vx[i] * xOn, vy = field.vy[i] * tScale, vz = field.vz[i] * tScale;
-            const mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
-            out[i] = mag;
-            if (mag > mx) mx = mag;
-          }
-          const maxV = state.scaleMode === "global" && state.velMode === "full" ? Math.max(mx, model.global_v_max) : mx;
-          return { arr: out, minV: 0, maxV, signed: false, title: state.velMode === "transv_only" ? "横向流速 |v_yz|" : "流速 |v|" };
-        }
-        if (state.scalarMode === "vx") {
-          const lim = state.scaleMode === "global" ? model.global_v_max : Math.max(field.meta.s_vx, 1e-12);
-          return { arr: field.vx, minV: -lim, maxV: lim, signed: true, title: "轴向速度 vx (±x)" };
-        }
-        if (state.scalarMode === "curl") {
-          const c = computeCurlField(field, model);
-          const maxV = state.scaleMode === "global" && state.velMode === "full" ? Math.max(c.mx, model.global_curl_max || c.mx) : c.mx;
-          return { arr: c.arr, minV: 0, maxV, signed: false, title: "三维涡量 |∇×v|" };
-        }
-        if (state.scalarMode === "dp" && field.dp) {
-          const maxV = state.scaleMode === "global" ? (model.global_dp_max || 0) : (field.meta.dp_max || 0);
-          return { arr: field.dp, minV: 0, maxV, signed: false, title: "正染色 dp" };
-        }
-        if (state.scalarMode === "dm" && field.dm) {
-          const maxV = state.scaleMode === "global" ? (model.global_dm_max || 0) : (field.meta.dm_max || 0);
-          return { arr: field.dm, minV: 0, maxV, signed: false, title: "负染色 dm" };
-        }
-        let minV = state.scaleMode === "global" ? model.global_p_min : field.meta.p_min;
-        let maxV = state.scaleMode === "global" ? model.global_p_max : field.meta.p_max;
-        const isSigned = (minV < -1e-12 && maxV > 1e-12);
-        if (isSigned) {
-          const lim = Math.max(Math.abs(minV), Math.abs(maxV));
-          minV = -lim; maxV = lim;
-        }
-        return { arr: field.p, minV, maxV, signed: isSigned, title: "内部压力 p" };
-      }
-
-      let currentField = null;
-      let lastTs = 0;
-      let playAccum = 0;
-
-      function stepParticles(dt, field, model) {
-        const meta = field.meta;
-        if (meta.v_norm <= 1e-12 && meta.transv <= 1e-12) return;
+      function stepParticles(pool, dt, field, model) {
+        const refBase = field.isDelta ? field.dv_rms : field.meta.v_norm;
+        if (refBase <= 1e-12 && field.meta.transv <= 1e-12) return;
         const isPer = model.boundary_mode === "periodic_yz";
         const transvOnly = state.velMode === "transv_only";
         const transvMult = state.velMode === "transv5" ? 5.0 : 1.0;
 
-        let refV = meta.v_norm;
-        if (transvOnly) refV = Math.max(meta.transv, Math.max(meta.s_vy, meta.s_vz), 1e-12);
-        else if (state.scaleMode === "global") refV = Math.max(model.global_v_max * 0.55, 1e-12);
-        else refV = Math.max(meta.v_norm, 1e-12);
-        const speedGain = (0.48 / refV) * dt;
+        let refV = refBase;
+        if (transvOnly) refV = Math.max(field.meta.transv, Math.max(field.meta.s_vy, field.meta.s_vz), 1e-12);
+        else if (!field.isDelta && state.scaleMode === "global") refV = Math.max(model.global_v_max * 0.55, 1e-12);
+        else refV = Math.max(refBase, 1e-12);
 
-        for (const p of particles) {
-          const ux = transvOnly ? 0.0 : sampleTrilinear(field.vx, p.x, p.y, p.z, isPer);
-          const uy = sampleTrilinear(field.vy, p.x, p.y, p.z, isPer) * transvMult;
-          const uz = sampleTrilinear(field.vz, p.x, p.y, p.z, isPer) * transvMult;
-          p.x += ux * speedGain;
-          const ny = p.y + uy * speedGain, nz = p.z + uz * speedGain;
-          p.y = isPer ? wrap01(ny) : ny;
-          p.z = isPer ? wrap01(nz) : nz;
+        const speedGain = (0.48 / refV) * dt;
+        const sampleVel = (px, py, pz) => {
+          const cx = clamp01(px);
+          const cy = isPer ? py : clamp01(py);
+          const cz = isPer ? pz : clamp01(pz);
+          const ux = transvOnly ? 0.0 : sampleTrilinear(field.vx, cx, cy, cz, isPer);
+          const uy = sampleTrilinear(field.vy, cx, cy, cz, isPer) * transvMult;
+          const uz = sampleTrilinear(field.vz, cx, cy, cz, isPer) * transvMult;
+          return [ux, uy, uz];
+        };
+
+        for (const p of pool) {
+          const v1 = sampleVel(p.x, p.y, p.z);
+          const mx = p.x + v1[0] * speedGain * 0.5;
+          const my = isPer ? wrap01(p.y + v1[1] * speedGain * 0.5) : (p.y + v1[1] * speedGain * 0.5);
+          const mz = isPer ? wrap01(p.z + v1[2] * speedGain * 0.5) : (p.z + v1[2] * speedGain * 0.5);
+          const v2 = sampleVel(mx, my, mz);
+
+          p.x += v2[0] * speedGain;
+          p.y = isPer ? wrap01(p.y + v2[1] * speedGain) : (p.y + v2[1] * speedGain);
+          p.z = isPer ? wrap01(p.z + v2[2] * speedGain) : (p.z + v2[2] * speedGain);
+          p.vx = v2[0];
+          p.spd = Math.min(1.0, Math.sqrt(v2[0] * v2[0] + v2[1] * v2[1] + v2[2] * v2[2]) / (refV * 1.6));
           p.age++;
-          const hitX = p.x > 0.97 || p.x < 0.02;
-          const hitYZ = !isPer && (p.y > 0.98 || p.y < 0.02 || p.z > 0.98 || p.z < 0.02);
-          if (p.age > p.maxAge || hitX || hitYZ) {
-            seedParticle(p, isPer);
+
+          const hitWallX = p.x > 0.975 || p.x < 0.015;
+          const hitWallYZ = !isPer && (p.y > 0.985 || p.y < 0.015 || p.z > 0.985 || p.z < 0.015);
+          if (p.age > p.maxAge || hitWallX || hitWallYZ) {
+            seedParticle(p, isPer, transvOnly || !isPer);
           } else {
             p.trail.push([p.x, p.y, p.z]);
-            if (p.trail.length > TRAIL_LEN) p.trail.shift();
+            if (p.trail.length > 11) p.trail.shift();
           }
         }
       }
 
-      function render3D(ts) {
-        const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000.0) : 0.016;
-        lastTs = ts;
+      function drawTriadGizmo(ctx, w, h, cam) {
+        const cx = w - 42, cy = h - 42, len = 22;
+        const axes = [
+          { vec: [1, 0, 0], lbl: "+X", col: PAL.c1 },
+          { vec: [0, 1, 0], lbl: "+Y", col: PAL.c3 },
+          { vec: [0, 0, 1], lbl: "+Z", col: PAL.c2 },
+        ];
+        const items = axes.map((a) => {
+          const px = a.vec[0] * cam.right[0] + a.vec[1] * cam.right[1] + a.vec[2] * cam.right[2];
+          const py = a.vec[0] * cam.up[0] + a.vec[1] * cam.up[1] + a.vec[2] * cam.up[2];
+          const pz = a.vec[0] * cam.dir[0] + a.vec[1] * cam.dir[1] + a.vec[2] * cam.dir[2];
+          return { ...a, sx: cx + px * len, sy: cy - py * len, pz };
+        }).sort((a, b) => a.pz - b.pz);
+
+        ctx.save();
+        ctx.fillStyle = PAL.isDark ? "rgba(15,23,42,0.58)" : "rgba(255,255,255,0.82)";
+        ctx.strokeStyle = PAL.border;
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(cx, cy, 30, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        ctx.font = "600 10px sans-serif";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        for (const a of items) {
+          ctx.strokeStyle = a.col; ctx.lineWidth = 1.8;
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(a.sx, a.sy); ctx.stroke();
+          ctx.fillStyle = a.col;
+          ctx.fillText(a.lbl, cx + (a.sx - cx) * 1.28, cy + (a.sy - cy) * 1.28);
+        }
+        ctx.restore();
+      }
+
+      const CUBE_CORNERS = [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]];
+      // [cornerA, cornerB, face1, face2, isYZPeriodicEdge]
+      const CUBE_EDGES = [
+        [0,1,0,3,true], [1,2,0,4,false], [2,3,0,5,true], [3,0,0,2,false],
+        [4,5,1,3,true], [5,6,1,4,false], [6,7,1,5,true], [7,4,1,2,false],
+        [0,4,2,3,false], [1,5,4,3,false], [2,6,4,5,false], [3,7,2,5,false],
+      ];
+      const FACE_NORMALS = [[0,0,-1], [0,0,1], [-1,0,0], [0,-1,0], [1,0,0], [0,1,0]];
+
+      function renderViewport(vp, modelId, dt, sharedBounds) {
+        const model = MODELS[modelId];
+        const isPer = model.boundary_mode === "periodic_yz";
+        const field = getEffectiveField(modelId, state.frameIdx);
+        vp.lastField = field;
+        if (state.showParticles) stepParticles(vp.particles, dt, field, model);
+
+        const canvas = vp.canvas;
+        const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (w <= 0 || h <= 0) return;
+        const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+        if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const cam = computeCamera(w, h);
+        const drawEndWall = (xv, rgb, alpha) => {
+          const q0 = cam.proj(xv, 0, 0), q1 = cam.proj(xv, 1, 0), q2 = cam.proj(xv, 1, 1), q3 = cam.proj(xv, 0, 1);
+          ctx.fillStyle = rgbStr(rgb, alpha);
+          ctx.beginPath();
+          ctx.moveTo(q0.sx, q0.sy); ctx.lineTo(q1.sx, q1.sy); ctx.lineTo(q2.sx, q2.sy); ctx.lineTo(q3.sx, q3.sy);
+          ctx.closePath(); ctx.fill();
+        };
+        drawEndWall(0, PAL.c1Rgb, PAL.isDark ? 0.08 : 0.06);
+        drawEndWall(1, PAL.c3Rgb, PAL.isDark ? 0.07 : 0.05);
+
+        // Boundary-aware depth-cued wireframe: closed_box = rigid solid walls; periodic_yz = dashed Y/Z edges
+        const corners = CUBE_CORNERS.map((c) => cam.proj(c[0], c[1], c[2]));
+        const faceFront = FACE_NORMALS.map((n) => n[0]*cam.dir[0] + n[1]*cam.dir[1] + n[2]*cam.dir[2] > 0);
+        ctx.save();
+        for (const [a, b, f1, f2, isXAxisEdge] of CUBE_EDGES) {
+          const isFront = faceFront[f1] || faceFront[f2];
+          if (isPer) {
+            // In periodic_yz, X=0 and X=1 end-walls are solid; Y/Z wrapping edges (along X or Y/Z wrap) are dashed
+            ctx.setLineDash(isXAxisEdge ? [4, 4] : []);
+          } else {
+            ctx.setLineDash(isFront ? [] : [3, 3]);
+          }
+          ctx.strokeStyle = rgbStr(PAL.fgRgb, isFront ? (PAL.isDark ? 0.42 : 0.36) : (PAL.isDark ? 0.14 : 0.16));
+          ctx.lineWidth = !isPer && isFront ? 1.3 : (isFront ? 1.15 : 0.9);
+          ctx.beginPath();
+          ctx.moveTo(corners[a].sx, corners[a].sy);
+          ctx.lineTo(corners[b].sx, corners[b].sy);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        let sc = getScalarStats(field, model);
+        if (sc && sharedBounds) sc = { ...sc, minV: sharedBounds.minV, maxV: sharedBounds.maxV };
+        vp.lastScalar = sc;
+        updateViewportColorbar(vp.key, sc);
+
+        const items = [];
+        const newHits = [];
+
+        if (sc) {
+          const span = Math.max(1e-30, sc.maxV - sc.minV);
+          if (state.fieldStyle === "slice") {
+            const sIdx = state.sliceIdx, coordC = (sIdx + 0.5) * 0.125, N = 16, step = 1.0 / N;
+            for (let ia = 0; ia < N; ia++) for (let ib = 0; ib < N; ib++) {
+              const u0 = ia * step, u1 = (ia + 1) * step, uc = (ia + 0.5) * step;
+              const v0 = ib * step, v1 = (ib + 1) * step, vc = (ib + 0.5) * step;
+              const val = sampleSliceBilinear(sc.arr, state.sliceAxis, sIdx, uc, vc);
+              const t = Math.max(0, Math.min(1, (val - sc.minV) / span));
+              const mag = sc.signed ? Math.abs(t - 0.5) * 2.0 : t;
+              let pts;
+              if (state.sliceAxis === "x") pts = [[coordC, u0, v0],[coordC, u1, v0],[coordC, u1, v1],[coordC, u0, v1]];
+              else if (state.sliceAxis === "y") pts = [[u0, coordC, v0],[u1, coordC, v0],[u1, coordC, v1],[u0, coordC, v1]];
+              else pts = [[u0, v0, coordC],[u1, v0, coordC],[u1, v1, coordC],[u0, v1, coordC]];
+              const pp = pts.map((pt) => cam.proj(pt[0], pt[1], pt[2]));
+              const depth = (pp[0].depth + pp[1].depth + pp[2].depth + pp[3].depth) * 0.25;
+              items.push({ kind: "quad", depth, pp, fill: rgbStr(sampleColormap(t, sc.mode, sc.signed), 0.28 + 0.56 * mag) });
+            }
+          } else {
+            for (let ix = 0; ix < 8; ix++) for (let iy = 0; iy < 8; iy++) for (let iz = 0; iz < 8; iz++) {
+              const val = sc.arr[(ix << 6) | (iy << 3) | iz];
+              const t = Math.max(0, Math.min(1, (val - sc.minV) / span));
+              const mag = sc.signed ? Math.abs(t - 0.5) * 2.0 : t;
+              if (mag < state.voxelThresh) continue;
+              const pProj = cam.proj((ix + 0.5) * 0.125, (iy + 0.5) * 0.125, (iz + 0.5) * 0.125);
+              const normMag = (mag - state.voxelThresh) / Math.max(0.05, 1.0 - state.voxelThresh);
+              items.push({
+                kind: "voxel", depth: pProj.depth + 0.02, sx: pProj.sx, sy: pProj.sy,
+                r: (0.008 + 0.026 * mag) * pProj.k,
+                fill: rgbStr(sampleColormap(t, sc.mode, sc.signed), state.voxelOpacity * (0.14 + 0.76 * normMag * normMag)),
+              });
+            }
+          }
+        }
+
+        const vCheck = field.isDelta ? field.dv_rms : field.meta.v_norm;
+        if (state.showArrows && (vCheck > 1e-12 || field.meta.transv > 1e-12)) {
+          const transvOnly = state.velMode === "transv_only";
+          const tMult = state.velMode === "transv5" ? 5.0 : 1.0;
+          const axX = state.fieldStyle === "slice" && state.sliceAxis === "x" ? [state.sliceIdx] : [0, 2, 4, 6];
+          const axY = state.fieldStyle === "slice" && state.sliceAxis === "y" ? [state.sliceIdx] : [0, 2, 4, 6];
+          const axZ = state.fieldStyle === "slice" && state.sliceAxis === "z" ? [state.sliceIdx] : [0, 2, 4, 6];
+
+          let refMax = 1e-12;
+          for (const ix of axX) for (const iy of axY) for (const iz of axZ) {
+            const id = (ix << 6) | (iy << 3) | iz;
+            const vx = transvOnly ? 0 : field.vx[id], vy = field.vy[id] * tMult, vz = field.vz[id] * tMult;
+            const m = Math.sqrt(vx * vx + vy * vy + vz * vz);
+            if (m > refMax) refMax = m;
+          }
+          if (!field.isDelta && state.scaleMode === "global" && state.velMode === "full") {
+            refMax = Math.max(refMax, model.global_v_max);
+          }
+          const arrowScale = 0.155 / refMax;
+          const isClosedLoop = model.forcing_mode === "closed_loop_neuron_body_force";
+          for (const ix of axX) for (const iy of axY) for (const iz of axZ) {
+            const id = (ix << 6) | (iy << 3) | iz;
+            const vx = transvOnly ? 0 : field.vx[id], vy = field.vy[id] * tMult, vz = field.vz[id] * tMult;
+            const m = Math.sqrt(vx * vx + vy * vy + vz * vz);
+            const t = Math.min(1, m / refMax);
+            if (t < 0.03) continue;
+            const x0 = (ix + 0.5) * 0.125, y0 = (iy + 0.5) * 0.125, z0 = (iz + 0.5) * 0.125;
+            const p0 = cam.proj(x0, y0, z0), p1 = cam.proj(x0 + vx * arrowScale, y0 + vy * arrowScale, z0 + vz * arrowScale);
+            const col = isClosedLoop ? (vx >= 0 ? PAL.c1Rgb : PAL.negRgb) : sampleColormap(t, "vmag", false);
+            items.push({ kind: "arrow", depth: (p0.depth + p1.depth) * 0.5, x0: p0.sx, y0: p0.sy, x1: p1.sx, y1: p1.sy, stroke: rgbStr(col, 0.65 + 0.32 * t), lw: 1.1 + 1.15 * t });
+          }
+        }
+
+        if (state.showNeurons) {
+          const wf = WORLD.frames[state.frameIdx];
+          for (let q = 0; q < WORLD.pos_s.length; q++) {
+            const pt = WORLD.pos_s[q], pr = cam.proj(pt[0], pt[1], pt[2]);
+            const sv = wf.obs[q] || 0, mag = Math.min(1, Math.abs(sv));
+            const col = sv > 0.01 ? PAL.posRgb : (sv < -0.01 ? PAL.negRgb : PAL.mutedRgb);
+            const isHover = vp.hoverTarget && vp.hoverTarget.kind === "S" && vp.hoverTarget.idx === q;
+            items.push({ kind: "port", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.013 + 0.015 * mag) * pr.k, fill: rgbStr(col, 0.42 + 0.55 * mag), isHover });
+            newHits.push({ kind: "S", idx: q, pt, sx: pr.sx, sy: pr.sy, val: sv });
+          }
+          for (let i = 0; i < WORLD.pos_mid.length; i++) {
+            const pt = WORLD.pos_mid[i], pr = cam.proj(pt[0], pt[1], pt[2]);
+            const hv = field.h[i] || 0;
+            const mag = Math.min(1, Math.abs(hv) * (field.isDelta ? 3.0 : 1.5));
+            const col = field.isDelta ? (hv >= 0 ? PAL.posRgb : PAL.negRgb) : mixRgb(PAL.mutedRgb, PAL.warnRgb, mag);
+            const isHover = vp.hoverTarget && vp.hoverTarget.kind === "N" && vp.hoverTarget.idx === i;
+            items.push({ kind: "dot", depth: pr.depth, sx: pr.sx, sy: pr.sy, r: (0.005 + 0.012 * Math.min(1, Math.abs(hv))) * pr.k, fill: rgbStr(col, 0.28 + 0.68 * Math.min(1, Math.abs(hv))), isHover });
+            newHits.push({ kind: "N", idx: i, pt, sx: pr.sx, sy: pr.sy, val: hv });
+          }
+          for (let a = 0; a < WORLD.pos_mot.length; a++) {
+            const pt = WORLD.pos_mot[a], pr = cam.proj(pt[0], pt[1], pt[2]);
+            const hv = field.h[192 + a] || 0;
+            const isAct = field.meta.act === a, isTgt = wf.rdy && wf.tgt === a;
+            const ringCol = isAct ? (field.meta.hit === 1 ? PAL.posRgb : PAL.negRgb) : (isTgt ? PAL.c1Rgb : null);
+            const isHover = vp.hoverTarget && vp.hoverTarget.kind === "M" && vp.hoverTarget.idx === a;
+            items.push({ kind: "motor", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.015 + 0.013 * Math.abs(hv)) * pr.k, fill: rgbStr(mixRgb(PAL.c3Rgb, PAL.warnRgb, Math.min(1, Math.abs(hv))), 0.76 + 0.22 * Math.min(1, Math.abs(hv))), ring: ringCol ? rgbStr(ringCol, 0.95) : null, isHover });
+            newHits.push({ kind: "M", idx: a, pt, sx: pr.sx, sy: pr.sy, val: hv, isAct, isTgt });
+          }
+        }
+        vp.hitTargets = newHits;
+
+        if (state.showParticles) {
+          const isClosedLoop = model.forcing_mode === "closed_loop_neuron_body_force";
+          for (const p of vp.particles) {
+            const head = p.trail[p.trail.length - 1];
+            const hp = cam.proj(head[0], head[1], head[2]);
+            const projTrail = [];
+            for (let i = 0; i < p.trail.length; i++) {
+              const tp = p.trail[i], prev = i > 0 ? p.trail[i - 1] : null;
+              const jump = prev && (Math.abs(tp[0] - prev[0]) > 0.35 || Math.abs(tp[1] - prev[1]) > 0.35 || Math.abs(tp[2] - prev[2]) > 0.35);
+              const cp = cam.proj(tp[0], tp[1], tp[2]);
+              projTrail.push({ sx: cp.sx, sy: cp.sy, jump });
+            }
+            const pCol = isClosedLoop ? (p.vx >= 0 ? PAL.c1Rgb : PAL.negRgb) : sampleColormap(p.spd, "vmag", false);
+            items.push({ kind: "particle", depth: hp.depth, trail: projTrail, sx: hp.sx, sy: hp.sy, r: 0.0058 * hp.k, col: pCol });
+          }
+        }
+
+        items.sort((a, b) => b.depth - a.depth);
+        for (const it of items) {
+          if (it.kind === "quad") {
+            ctx.fillStyle = it.fill;
+            ctx.beginPath();
+            ctx.moveTo(it.pp[0].sx, it.pp[0].sy); ctx.lineTo(it.pp[1].sx, it.pp[1].sy);
+            ctx.lineTo(it.pp[2].sx, it.pp[2].sy); ctx.lineTo(it.pp[3].sx, it.pp[3].sy);
+            ctx.closePath(); ctx.fill();
+          } else if (it.kind === "voxel" || it.kind === "dot") {
+            const rad = Math.max(1.2, it.r);
+            ctx.fillStyle = it.fill;
+            ctx.beginPath(); ctx.arc(it.sx, it.sy, rad, 0, Math.PI * 2); ctx.fill();
+            if (it.isHover) { ctx.strokeStyle = PAL.fg; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(it.sx, it.sy, rad + 3.5, 0, Math.PI * 2); ctx.stroke(); }
+          } else if (it.kind === "port") {
+            ctx.fillStyle = it.fill;
+            const s = Math.max(3.2, it.r * 1.7);
+            ctx.fillRect(it.sx - s * 0.5, it.sy - s * 0.5, s, s);
+            ctx.strokeStyle = it.isHover ? PAL.fg : PAL.borderStrong; ctx.lineWidth = it.isHover ? 2 : 0.8;
+            ctx.strokeRect(it.sx - s * 0.5, it.sy - s * 0.5, s, s);
+          } else if (it.kind === "motor") {
+            const rad = Math.max(3.8, it.r);
+            ctx.fillStyle = it.fill;
+            ctx.beginPath(); ctx.arc(it.sx, it.sy, rad, 0, Math.PI * 2); ctx.fill();
+            if (it.ring || it.isHover) {
+              ctx.strokeStyle = it.isHover ? PAL.fg : it.ring; ctx.lineWidth = it.isHover ? 2.5 : 2.1;
+              ctx.beginPath(); ctx.arc(it.sx, it.sy, rad + 3.2, 0, Math.PI * 2); ctx.stroke();
+            }
+          } else if (it.kind === "arrow") {
+            ctx.strokeStyle = it.stroke; ctx.fillStyle = it.stroke; ctx.lineWidth = it.lw;
+            ctx.beginPath(); ctx.moveTo(it.x0, it.y0); ctx.lineTo(it.x1, it.y1); ctx.stroke();
+            const dx = it.x1 - it.x0, dy = it.y1 - it.y0, len = Math.hypot(dx, dy);
+            if (len > 4) {
+              const ux = dx / len, uy = dy / len, hl = Math.min(6, len * 0.42);
+              ctx.beginPath(); ctx.moveTo(it.x1, it.y1);
+              ctx.lineTo(it.x1 - ux * hl - uy * hl * 0.48, it.y1 - uy * hl + ux * hl * 0.48);
+              ctx.lineTo(it.x1 - ux * hl + uy * hl * 0.48, it.y1 - uy * hl - ux * hl * 0.48);
+              ctx.closePath(); ctx.fill();
+            }
+          } else if (it.kind === "particle") {
+            for (let i = 1; i < it.trail.length; i++) {
+              if (it.trail[i].jump) continue;
+              const frac = i / it.trail.length;
+              ctx.strokeStyle = rgbStr(it.col, 0.14 + 0.58 * frac); ctx.lineWidth = 0.9 + 1.15 * frac;
+              ctx.beginPath(); ctx.moveTo(it.trail[i - 1].sx, it.trail[i - 1].sy); ctx.lineTo(it.trail[i].sx, it.trail[i].sy); ctx.stroke();
+            }
+            ctx.fillStyle = rgbStr(it.col, 0.95);
+            ctx.beginPath(); ctx.arc(it.sx, it.sy, Math.max(1.5, it.r), 0, Math.PI * 2); ctx.fill();
+          }
+        }
+
+        ctx.font = "11.5px sans-serif";
+        ctx.fillStyle = PAL.muted;
+        ctx.textBaseline = "middle"; ctx.textAlign = "center";
+        const lblS = cam.proj(-0.04, 0.5, -0.07), lblM = cam.proj(1.04, 0.5, -0.07);
+        ctx.fillText("x=0 感知壁", lblS.sx, lblS.sy);
+        ctx.fillText("x=1 运动壁", lblM.sx, lblM.sy);
+        drawTriadGizmo(ctx, w, h, cam);
+
+        if (state.fieldStyle === "slice") draw2DSliceCanvas(vp, modelId, field, sc);
+      }
+
+      function draw2DSliceCanvas(vp, modelId, field, sc) {
+        const canvas = vp.sliceCanvas;
+        if (!canvas || canvas.closest(".hidden")) return;
+        const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+        const w = canvas.clientWidth, h = canvas.clientHeight;
+        if (w <= 0 || h <= 0) return;
+        canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const sIdx = state.sliceIdx, N = 32, cellW = w / N, cellH = h / N;
+        if (sc) {
+          const span = Math.max(1e-30, sc.maxV - sc.minV);
+          for (let ia = 0; ia < N; ia++) for (let ib = 0; ib < N; ib++) {
+            const val = sampleSliceBilinear(sc.arr, state.sliceAxis, sIdx, (ia + 0.5) / N, (ib + 0.5) / N);
+            const t = Math.max(0, Math.min(1, (val - sc.minV) / span));
+            ctx.fillStyle = rgbStr(sampleColormap(t, sc.mode, sc.signed));
+            ctx.fillRect(ia * cellW, h - (ib + 1) * cellH, Math.ceil(cellW), Math.ceil(cellH));
+          }
+        }
+        const tMult = state.velMode === "transv5" ? 5.0 : 1.0;
+        const xOn = state.velMode === "transv_only" ? 0 : 1;
+        let maxV = 1e-12;
+        const vecs = [];
+        for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) {
+          const ix = state.sliceAxis === "x" ? sIdx : a;
+          const iy = state.sliceAxis === "y" ? sIdx : (state.sliceAxis === "x" ? a : b);
+          const iz = state.sliceAxis === "z" ? sIdx : b;
+          const id = (ix << 6) | (iy << 3) | iz;
+          const vx = field.vx[id] * xOn, vy = field.vy[id] * tMult, vz = field.vz[id] * tMult;
+          const va = state.sliceAxis === "x" ? vy : vx;
+          const vb = state.sliceAxis === "z" ? vy : vz;
+          const m = Math.hypot(va, vb);
+          if (m > maxV) maxV = m;
+          vecs.push({ a, b, va, vb, m });
+        }
+        const scale = (w / 8) * 0.42 / maxV;
+        ctx.strokeStyle = "rgba(255,255,255,0.85)";
+        ctx.lineWidth = 1.1;
+        for (const v of vecs) {
+          if (v.m / maxV < 0.03) continue;
+          const x0 = ((v.a + 0.5) / 8) * w, y0 = h - ((v.b + 0.5) / 8) * h;
+          ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + v.va * scale, y0 - v.vb * scale); ctx.stroke();
+        }
+      }
+
+      function renderAll3D(ts) {
+        const dt = renderAll3D.lastTs ? Math.min(0.05, (ts - renderAll3D.lastTs) / 1000.0) : 0.016;
+        renderAll3D.lastTs = ts;
+
         if (state.playing) {
-          playAccum += dt * state.speed;
-          if (playAccum >= 0.70) {
-            playAccum -= 0.70;
+          renderAll3D.playAccum = (renderAll3D.playAccum || 0) + dt * state.speed;
+          if (renderAll3D.playAccum >= 0.65) {
+            renderAll3D.playAccum -= 0.65;
             setFrame((state.frameIdx + 1) % K_FRAMES.length);
           }
         }
         if (state.autoRotate) state.yaw += dt * 0.35;
 
-        const model = MODELS[state.modelId];
-        const isPer = model.boundary_mode === "periodic_yz";
-        if (!currentField || currentField._id !== state.modelId || currentField._fIdx !== state.frameIdx) {
-          currentField = getFrameField(state.modelId, state.frameIdx);
-          currentField._id = state.modelId;
-          currentField._fIdx = state.frameIdx;
+        let sharedBounds = null;
+        if (state.compareMode && state.sharedCompareScale) {
+          const fa = getEffectiveField(state.leftId, state.frameIdx);
+          const fb = getEffectiveField(state.rightId, state.frameIdx);
+          const sa = getScalarStats(fa, MODELS[state.leftId]);
+          const sb = getScalarStats(fb, MODELS[state.rightId]);
+          if (sa && sb) sharedBounds = { minV: Math.min(sa.minV, sb.minV), maxV: Math.max(sa.maxV, sb.maxV) };
         }
-        if (state.showParticles) stepParticles(dt, currentField, model);
 
-        const canvas = document.getElementById("canvas-3d");
-        const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-        const w = canvas.clientWidth, h = canvas.clientHeight;
-        if (w > 0 && h > 0) {
-          const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
-          if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
-          const ctx = canvas.getContext("2d");
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          ctx.clearRect(0, 0, w, h);
-
-          const cam = computeCamera(w, h);
-          const drawQuad = (pts, rgb, alpha) => {
-            const q = pts.map((pt) => cam.proj(pt[0], pt[1], pt[2]));
-            ctx.fillStyle = rgbStr(rgb, alpha);
-            ctx.beginPath();
-            ctx.moveTo(q[0].sx, q[0].sy); ctx.lineTo(q[1].sx, q[1].sy);
-            ctx.lineTo(q[2].sx, q[2].sy); ctx.lineTo(q[3].sx, q[3].sy);
-            ctx.closePath(); ctx.fill();
-          };
-          drawQuad([[0,0,0],[0,1,0],[0,1,1],[0,0,1]], PAL.c1Rgb, PAL.isDark ? 0.08 : 0.06);
-          drawQuad([[1,0,0],[1,1,0],[1,1,1],[1,0,1]], PAL.c3Rgb, PAL.isDark ? 0.07 : 0.05);
-          if (!isPer) {
-            const wallAlpha = PAL.isDark ? 0.045 : 0.032;
-            drawQuad([[0,0,0],[1,0,0],[1,0,1],[0,0,1]], PAL.warnRgb, wallAlpha);
-            drawQuad([[0,1,0],[1,1,0],[1,1,1],[0,1,1]], PAL.warnRgb, wallAlpha);
-            drawQuad([[0,0,0],[1,0,0],[1,1,0],[0,1,0]], PAL.warnRgb, wallAlpha);
-            drawQuad([[0,0,1],[1,0,1],[1,1,1],[0,1,1]], PAL.warnRgb, wallAlpha);
-          }
-
-          const corners = [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]].map((c) => cam.proj(c[0], c[1], c[2]));
-          const wallEdges = [[0,3],[3,7],[7,4],[4,0],[1,2],[2,6],[6,5],[5,1]];
-          const spanEdges = [[0,1],[2,3],[4,5],[6,7]];
-          ctx.strokeStyle = PAL.border;
-          ctx.lineWidth = isPer ? 1.2 : 1.35;
-          ctx.setLineDash([]);
-          ctx.beginPath();
-          for (const [a, b] of (isPer ? wallEdges : wallEdges.concat(spanEdges))) {
-            ctx.moveTo(corners[a].sx, corners[a].sy);
-            ctx.lineTo(corners[b].sx, corners[b].sy);
-          }
-          ctx.stroke();
-          if (isPer) {
-            ctx.setLineDash([4, 4]);
-            ctx.beginPath();
-            for (const [a, b] of spanEdges) {
-              ctx.moveTo(corners[a].sx, corners[a].sy);
-              ctx.lineTo(corners[b].sx, corners[b].sy);
-            }
-            ctx.stroke();
-            ctx.setLineDash([]);
-          }
-
-          const items = [];
-          const sc = getScalarStats(currentField, model);
-          updateColorbar(sc);
-
-          if (sc) {
-            const span = Math.max(1e-30, sc.maxV - sc.minV);
-            if (state.fieldStyle === "slice") {
-              const sIdx = state.sliceIdx, coordC = (sIdx + 0.5) * 0.125, d = 0.0625;
-              for (let a = 0; a < 8; a++) {
-                for (let b = 0; b < 8; b++) {
-                  const ix = state.sliceAxis === "x" ? sIdx : a;
-                  const iy = state.sliceAxis === "y" ? sIdx : (state.sliceAxis === "x" ? a : b);
-                  const iz = state.sliceAxis === "z" ? sIdx : b;
-                  const val = sc.arr[(ix << 6) | (iy << 3) | iz];
-                  const t = Math.max(0, Math.min(1, (val - sc.minV) / span));
-                  const ca = (a + 0.5) * 0.125, cb = (b + 0.5) * 0.125;
-                  let pts;
-                  if (state.sliceAxis === "x") pts = [[coordC, ca-d, cb-d],[coordC, ca+d, cb-d],[coordC, ca+d, cb+d],[coordC, ca-d, cb+d]];
-                  else if (state.sliceAxis === "y") pts = [[ca-d, coordC, cb-d],[ca+d, coordC, cb-d],[ca+d, coordC, cb+d],[ca-d, coordC, cb+d]];
-                  else pts = [[ca-d, cb-d, coordC],[ca+d, cb-d, coordC],[ca+d, cb+d, coordC],[ca-d, cb+d, coordC]];
-                  const pp = pts.map((pt) => cam.proj(pt[0], pt[1], pt[2]));
-                  const depth = (pp[0].depth + pp[1].depth + pp[2].depth + pp[3].depth) * 0.25;
-                  const mag = sc.signed ? Math.abs(t - 0.5) * 2.0 : t;
-                  items.push({ kind: "quad", depth, pp, fill: rgbStr(sampleColormap(t, sc.signed), 0.24 + 0.58 * mag) });
-                }
-              }
-            } else {
-              for (let ix = 0; ix < 8; ix++) for (let iy = 0; iy < 8; iy++) for (let iz = 0; iz < 8; iz++) {
-                const val = sc.arr[(ix << 6) | (iy << 3) | iz];
-                const t = Math.max(0, Math.min(1, (val - sc.minV) / span));
-                const mag = sc.signed ? Math.abs(t - 0.5) * 2.0 : t;
-                if (mag < 0.06) continue;
-                const pProj = cam.proj((ix + 0.5) * 0.125, (iy + 0.5) * 0.125, (iz + 0.5) * 0.125);
-                items.push({
-                  kind: "voxel", depth: pProj.depth + 0.02, sx: pProj.sx, sy: pProj.sy,
-                  r: (0.014 + 0.042 * mag) * pProj.k,
-                  fill: rgbStr(sampleColormap(t, sc.signed), 0.07 + 0.36 * mag * mag),
-                });
-              }
-            }
-          }
-
-          if (state.showArrows && (currentField.meta.v_norm > 1e-12 || currentField.meta.transv > 1e-12)) {
-            const transvOnly = state.velMode === "transv_only";
-            const tMult = state.velMode === "transv5" ? 5.0 : 1.0;
-            const axX = state.fieldStyle === "slice" && state.sliceAxis === "x" ? [state.sliceIdx] : [0, 2, 4, 6];
-            const axY = state.fieldStyle === "slice" && state.sliceAxis === "y" ? [state.sliceIdx] : [0, 2, 4, 6];
-            const axZ = state.fieldStyle === "slice" && state.sliceAxis === "z" ? [state.sliceIdx] : [0, 2, 4, 6];
-
-            let refMax = 1e-12;
-            for (const ix of axX) for (const iy of axY) for (const iz of axZ) {
-              const id = (ix << 6) | (iy << 3) | iz;
-              const vx = transvOnly ? 0 : currentField.vx[id], vy = currentField.vy[id] * tMult, vz = currentField.vz[id] * tMult;
-              const m = Math.sqrt(vx * vx + vy * vy + vz * vz);
-              if (m > refMax) refMax = m;
-            }
-            if (state.scaleMode === "global" && state.velMode === "full") refMax = Math.max(refMax, model.global_v_max);
-            const arrowScale = 0.16 / refMax;
-            for (const ix of axX) for (const iy of axY) for (const iz of axZ) {
-              const id = (ix << 6) | (iy << 3) | iz;
-              const vx = transvOnly ? 0 : currentField.vx[id], vy = currentField.vy[id] * tMult, vz = currentField.vz[id] * tMult;
-              const m = Math.sqrt(vx * vx + vy * vy + vz * vz);
-              const t = Math.min(1, m / refMax);
-              if (t < 0.03) continue;
-              const x0 = (ix + 0.5) * 0.125, y0 = (iy + 0.5) * 0.125, z0 = (iz + 0.5) * 0.125;
-              const p0 = cam.proj(x0, y0, z0), p1 = cam.proj(x0 + vx * arrowScale, y0 + vy * arrowScale, z0 + vz * arrowScale);
-              const col = vx >= 0 ? PAL.c1Rgb : PAL.negRgb;
-              items.push({ kind: "arrow", depth: (p0.depth + p1.depth) * 0.5, x0: p0.sx, y0: p0.sy, x1: p1.sx, y1: p1.sy, stroke: rgbStr(col, 0.58 + 0.38 * t), lw: 1.1 + 1.1 * t });
-            }
-          }
-
-          if (state.showNeurons) {
-            const wf = WORLD.frames[state.frameIdx];
-            const nMid = WORLD.pos_mid.length;
-            for (let q = 0; q < WORLD.pos_s.length; q++) {
-              const pt = WORLD.pos_s[q], pr = cam.proj(pt[0], pt[1], pt[2]);
-              const sv = wf.obs[q] || 0, mag = Math.min(1, Math.abs(sv));
-              const col = sv > 0.01 ? PAL.posRgb : (sv < -0.01 ? PAL.negRgb : PAL.mutedRgb);
-              items.push({ kind: "port", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.014 + 0.016 * mag) * pr.k, fill: rgbStr(col, 0.35 + 0.62 * mag) });
-            }
-            for (let i = 0; i < nMid; i++) {
-              const pt = WORLD.pos_mid[i], pr = cam.proj(pt[0], pt[1], pt[2]);
-              const hv = currentField.h[i] || 0;
-              items.push({ kind: "dot", depth: pr.depth, sx: pr.sx, sy: pr.sy, r: (0.0055 + 0.014 * hv) * pr.k, fill: rgbStr(mixRgb(PAL.mutedRgb, PAL.warnRgb, Math.min(1, hv * 2.2)), 0.30 + 0.70 * hv) });
-            }
-            for (let a = 0; a < WORLD.pos_mot.length; a++) {
-              const pt = WORLD.pos_mot[a], pr = cam.proj(pt[0], pt[1], pt[2]);
-              const hv = currentField.h[nMid + a] || 0;
-              const isAct = currentField.meta.act === a, isTgt = wf.rdy && wf.tgt === a;
-              const ringCol = isAct ? (currentField.meta.hit === 1 ? PAL.posRgb : PAL.negRgb) : (isTgt ? PAL.c1Rgb : null);
-              items.push({ kind: "motor", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.016 + 0.014 * hv) * pr.k, fill: rgbStr(mixRgb(PAL.c3Rgb, PAL.warnRgb, hv), 0.72 + 0.25 * hv), ring: ringCol ? rgbStr(ringCol, 0.95) : null });
-            }
-          }
-
-          if (state.showParticles) {
-            for (const p of particles) {
-              const head = p.trail[p.trail.length - 1];
-              const hp = cam.proj(head[0], head[1], head[2]);
-              const projTrail = [];
-              for (let i = 0; i < p.trail.length; i++) {
-                const tp = p.trail[i], prev = i > 0 ? p.trail[i - 1] : null;
-                const jump = prev && (Math.abs(tp[0] - prev[0]) > 0.35 || Math.abs(tp[1] - prev[1]) > 0.35 || Math.abs(tp[2] - prev[2]) > 0.35);
-                const cp = cam.proj(tp[0], tp[1], tp[2]);
-                projTrail.push({ sx: cp.sx, sy: cp.sy, jump });
-              }
-              items.push({ kind: "particle", depth: hp.depth, trail: projTrail, sx: hp.sx, sy: hp.sy, r: 0.0065 * hp.k });
-            }
-          }
-
-          items.sort((a, b) => b.depth - a.depth);
-          const partCol = PAL.isDark ? [125, 211, 252] : [3, 105, 161];
-          for (const it of items) {
-            if (it.kind === "quad") {
-              ctx.fillStyle = it.fill;
-              ctx.beginPath();
-              ctx.moveTo(it.pp[0].sx, it.pp[0].sy); ctx.lineTo(it.pp[1].sx, it.pp[1].sy);
-              ctx.lineTo(it.pp[2].sx, it.pp[2].sy); ctx.lineTo(it.pp[3].sx, it.pp[3].sy);
-              ctx.closePath(); ctx.fill();
-            } else if (it.kind === "voxel" || it.kind === "dot") {
-              ctx.fillStyle = it.fill;
-              ctx.beginPath(); ctx.arc(it.sx, it.sy, Math.max(1.2, it.r), 0, Math.PI * 2); ctx.fill();
-            } else if (it.kind === "port") {
-              ctx.fillStyle = it.fill;
-              const s = Math.max(3, it.r * 1.7);
-              ctx.fillRect(it.sx - s * 0.5, it.sy - s * 0.5, s, s);
-              ctx.strokeStyle = PAL.border; ctx.lineWidth = 0.8;
-              ctx.strokeRect(it.sx - s * 0.5, it.sy - s * 0.5, s, s);
-            } else if (it.kind === "motor") {
-              const rad = Math.max(3.5, it.r);
-              ctx.fillStyle = it.fill;
-              ctx.beginPath(); ctx.arc(it.sx, it.sy, rad, 0, Math.PI * 2); ctx.fill();
-              if (it.ring) {
-                ctx.strokeStyle = it.ring; ctx.lineWidth = 2.2;
-                ctx.beginPath(); ctx.arc(it.sx, it.sy, rad + 3.2, 0, Math.PI * 2); ctx.stroke();
-              }
-            } else if (it.kind === "arrow") {
-              ctx.strokeStyle = it.stroke; ctx.fillStyle = it.stroke; ctx.lineWidth = it.lw;
-              ctx.beginPath(); ctx.moveTo(it.x0, it.y0); ctx.lineTo(it.x1, it.y1); ctx.stroke();
-              const dx = it.x1 - it.x0, dy = it.y1 - it.y0, len = Math.hypot(dx, dy);
-              if (len > 4) {
-                const ux = dx / len, uy = dy / len, hl = Math.min(6, len * 0.42);
-                ctx.beginPath();
-                ctx.moveTo(it.x1, it.y1);
-                ctx.lineTo(it.x1 - ux * hl - uy * hl * 0.48, it.y1 - uy * hl + ux * hl * 0.48);
-                ctx.lineTo(it.x1 - ux * hl + uy * hl * 0.48, it.y1 - uy * hl - ux * hl * 0.48);
-                ctx.closePath(); ctx.fill();
-              }
-            } else if (it.kind === "particle") {
-              for (let i = 1; i < it.trail.length; i++) {
-                if (it.trail[i].jump) continue;
-                const frac = i / it.trail.length;
-                ctx.strokeStyle = rgbStr(partCol, 0.14 + 0.58 * frac);
-                ctx.lineWidth = 1.0 + 1.1 * frac;
-                ctx.beginPath(); ctx.moveTo(it.trail[i - 1].sx, it.trail[i - 1].sy); ctx.lineTo(it.trail[i].sx, it.trail[i].sy); ctx.stroke();
-              }
-              ctx.fillStyle = rgbStr(partCol, 0.92);
-              ctx.beginPath(); ctx.arc(it.sx, it.sy, Math.max(1.6, it.r), 0, Math.PI * 2); ctx.fill();
-            }
-          }
-
-          ctx.font = "12px sans-serif";
-          ctx.fillStyle = PAL.muted;
-          ctx.textBaseline = "middle"; ctx.textAlign = "center";
-          const lblS = cam.proj(-0.04, 0.5, -0.06), lblM = cam.proj(1.04, 0.5, -0.06), lblY = cam.proj(0.5, 1.07, 0), lblZ = cam.proj(0, 0, 1.07);
-          ctx.fillText(isPer ? "x=0 感知壁" : "x=0 刚性感知壁", lblS.sx, lblS.sy);
-          ctx.fillText(isPer ? "x=1 运动壁" : "x=1 刚性运动壁", lblM.sx, lblM.sy);
-          ctx.fillText(isPer ? "+Y (周期)" : "+Y (刚性壁)", lblY.sx, lblY.sy);
-          ctx.fillText(isPer ? "+Z (周期)" : "+Z (刚性壁)", lblZ.sx, lblZ.sy);
+        if (state.compareMode) {
+          renderViewport(viewports.a, state.leftId, dt, sharedBounds);
+          renderViewport(viewports.b, state.rightId, dt, sharedBounds);
+        } else {
+          renderViewport(viewports.a, state.modelId, dt, null);
         }
-        requestAnimationFrame(render3D);
+        requestAnimationFrame(renderAll3D);
       }
 
-      function updateColorbar(sc) {
-        const box = document.getElementById("colorbar-box");
+      function updateViewportColorbar(vpKey, sc) {
+        const box = document.getElementById(`cbar-box-${vpKey}`);
         if (!sc) { box.classList.add("hidden"); return; }
         box.classList.remove("hidden");
-        document.getElementById("cbar-title").textContent = `${sc.title} (${state.scaleMode === "global" ? "全寿命标尺" : "当前帧"})`;
-        document.getElementById("cbar-min").textContent = fmtNum(sc.minV);
-        document.getElementById("cbar-max").textContent = fmtNum(sc.maxV);
-        const c0 = rgbStr(sampleColormap(0, sc.signed)), c5 = rgbStr(sampleColormap(0.5, sc.signed)), c1 = rgbStr(sampleColormap(1, sc.signed));
-        document.getElementById("cbar-grad").style.background = `linear-gradient(90deg, ${c0}, ${c5}, ${c1})`;
+        document.getElementById(`cbar-title-${vpKey}`).textContent = `${sc.title} (${state.scaleMode === "global" && !state.deltaMode ? "全寿命" : "当前帧"})`;
+        document.getElementById(`cbar-min-${vpKey}`).textContent = fmtNum(sc.minV);
+        document.getElementById(`cbar-max-${vpKey}`).textContent = fmtNum(sc.maxV);
+        const c0 = rgbStr(sampleColormap(0, sc.mode, sc.signed));
+        const c5 = rgbStr(sampleColormap(0.5, sc.mode, sc.signed));
+        const c1 = rgbStr(sampleColormap(1, sc.mode, sc.signed));
+        document.getElementById(`cbar-grad-${vpKey}`).style.background = `linear-gradient(90deg, ${c0}, ${c5}, ${c1})`;
       }
 
       function drawSparkline() {
@@ -1430,20 +2500,28 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
 
-        const m = MODELS[state.modelId], frames = m.frames, n = frames.length;
-        const padX = 8, padY = 16, pw = w - padX * 2, ph = h - padY - 6;
+        const activeId = state.compareMode ? state.rightId : state.modelId;
+        const m = MODELS[activeId];
+        const frames = m.frames, n = frames.length;
+        const padX = 10, padY = 8, pw = w - padX * 2, ph = h - padY * 2;
         const xAt = (i) => padX + (i / Math.max(1, n - 1)) * pw;
 
-        ctx.strokeStyle = PAL.border; ctx.setLineDash([3, 3]);
+        const idx1200 = K_FRAMES.indexOf(1200), idx2400 = K_FRAMES.indexOf(2400);
+        if (idx1200 >= 0 && idx2400 >= 0) {
+          ctx.fillStyle = PAL.border; ctx.globalAlpha = 0.28;
+          ctx.fillRect(xAt(idx1200), 0, xAt(idx2400) - xAt(idx1200), h);
+          ctx.globalAlpha = 1;
+        }
+        ctx.strokeStyle = PAL.borderStrong; ctx.setLineDash([3, 3]);
         for (const kMark of [1200, 2400]) {
           const idx = K_FRAMES.indexOf(kMark);
-          if (idx >= 0) { const x = xAt(idx); ctx.beginPath(); ctx.moveTo(x, 4); ctx.lineTo(x, h - 4); ctx.stroke(); }
+          if (idx >= 0) { const x = xAt(idx); ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x, h - 2); ctx.stroke(); }
         }
         ctx.setLineDash([]);
 
         const plotLine = (vals, minV, maxV, stroke) => {
           const sp = Math.max(1e-12, maxV - minV);
-          ctx.strokeStyle = stroke; ctx.lineWidth = 1.6; ctx.beginPath();
+          ctx.strokeStyle = stroke; ctx.lineWidth = 1.8; ctx.beginPath();
           let started = false;
           for (let i = 0; i < n; i++) {
             const v = vals[i];
@@ -1458,116 +2536,205 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         for (const f of frames) if (f.v_norm > vMax) vMax = f.v_norm;
         plotLine(frames.map((f) => f.v_norm), 0, vMax, PAL.c1);
         plotLine(frames.map((f) => f.acc), 0, 1.0, PAL.c3);
-        if (m.has_dye) {
-          plotLine(frames.map((f) => f.dp_sat), 0, 1.0, PAL.c2);
-          document.getElementById("spark-extra-tag").textContent = "正染色饱和 dp_sat";
-        } else {
-          let cMax = 1e-12;
-          for (const f of frames) if ((f.curl_rms || 0) > cMax) cMax = f.curl_rms;
-          plotLine(frames.map((f) => f.curl_rms || 0), 0, cMax, PAL.c2);
-          document.getElementById("spark-extra-tag").textContent = "三维涡量 curl_rms";
-        }
+        if (m.has_dye) plotLine(frames.map((f) => f.dp_sat), 0, 1.0, PAL.c2);
 
+        if (state.sparkHoverIdx !== null) {
+          const hx = xAt(state.sparkHoverIdx);
+          ctx.strokeStyle = PAL.muted; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(hx, 2); ctx.lineTo(hx, h - 2); ctx.stroke();
+        }
         const cx = xAt(state.frameIdx);
-        ctx.strokeStyle = PAL.fg; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(cx, 2); ctx.lineTo(cx, h - 2); ctx.stroke();
+        ctx.strokeStyle = PAL.fg; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(cx, 1); ctx.lineTo(cx, h - 1); ctx.stroke();
       }
 
-      function renderTelemetry() {
-        const m = MODELS[state.modelId], f = m.frames[state.frameIdx], wf = WORLD.frames[state.frameIdx];
-        const bText = m.boundary_mode === "closed_box" ? "6壁封闭盒 [0,1]^3" : "Y/Z 周期环面边界";
-        const fText = m.forcing_mode === "closed_loop_neuron_body_force" ? "闭环神经体力" : "开环感觉壁泵";
-        document.getElementById("hdr-badge-boundary").textContent = bText;
-        document.getElementById("hdr-badge-forcing").textContent = fText;
-        document.getElementById("hdr-badge-score").textContent = `EVAL-1200: ${m.eval_1200_late3.toFixed(4)} · 2400: ${m.eval_2400_late3.toFixed(4)}`;
-        document.getElementById("hdr-badge-frz").textContent = `冻结流场 frz: ${m.frz_delta >= 0 ? "+" : ""}${m.frz_delta.toFixed(4)}`;
-        document.getElementById("hud-overlay-title").textContent = `${m.label} · k = ${f.k} · Era ${f.era}`;
-        document.getElementById("hud-overlay-sub").textContent = `v_norm=${fmtNum(f.v_norm)} · curl=${fmtNum(f.curl_rms)} · vx_align=${fmtNum(f.vx_align)}`;
-        document.getElementById("lbl-frame").textContent = `帧 ${state.frameIdx}/${K_FRAMES.length - 1} · k=${f.k}`;
-        const rng = document.getElementById("rng-frame");
-        rng.max = String(K_FRAMES.length - 1);
-        rng.value = String(state.frameIdx);
+      function renderTelemetryAndMeta() {
+        const fIdx = state.frameIdx;
+        const wf = WORLD.frames[fIdx];
+        const kVal = K_FRAMES[fIdx];
+        const eraVal = wf.era;
 
-        let decText = "出生静止态";
-        if (f.k > 0) decText = wf.rdy ? `动作 M${f.act} / 目标 M${wf.tgt} · ${f.hit === 1 ? "命中✓" : "未中✗"}` : `非计分步 (act=M${f.act})`;
-        document.getElementById("tel-decision").textContent = decText;
+        document.getElementById("hdr-badge-era").textContent = `k = ${kVal} · Era ${eraVal}`;
+        document.getElementById("lbl-frame").textContent = `帧 ${fIdx}/${K_FRAMES.length - 1} · k=${kVal}`;
+        document.getElementById("rng-frame").max = String(Math.max(0, K_FRAMES.length - 1));
+        document.getElementById("rng-frame").value = String(fIdx);
 
-        const cards = [
-          ["试次 k / Era", `${f.k} / Era ${f.era}`],
-          ["近 50 步命中率", f.acc === null ? "—" : `${(f.acc * 100).toFixed(1)}%`],
-          ["神经元流速 v_norm", fmtNum(f.v_norm)],
-          ["三维涡量 curl_rms", fmtNum(f.curl_rms)],
-          ["空间散度 spatial_div", fmtNum(f.spatial_div)],
-          ["轴向能量占比 vx_E", f.vx_efrac === undefined ? "—" : `${(f.vx_efrac * 100).toFixed(1)}%`],
-          ["网格平均 |p|", fmtNum(f.p_abs_mean)],
-          ["突触范数 W_rms", fmtNum(f.W_rms)],
-        ];
-        document.getElementById("tel-grid").innerHTML = cards
-          .map(([k, v]) => `<div class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5"><div class="text-xs text-[var(--muted-foreground)]">${k}</div><div class="font-mono font-semibold">${v}</div></div>`)
-          .join("");
-
-        const dyeBox = document.getElementById("tel-dye-box");
-        dyeBox.classList.toggle("hidden", !m.has_dye);
-        if (m.has_dye) {
-          const dCards = [
-            ["正染色峰值 / 饱和", `${fmtNum(f.dp_max)} / ${fmtNum(f.dp_sat)}`],
-            ["负染色峰值 / 饱和", `${fmtNum(f.dm_max)} / ${fmtNum(f.dm_sat)}`],
-            ["m_dye ± 空间 std", `${fmtNum(f.m_dye)} ± ${fmtNum(f.m_std)}`],
-            ["动态直控 u_bias", fmtNum(f.u_bias)],
-          ];
-          document.getElementById("tel-dye-grid").innerHTML = dCards
-            .map(([k, v]) => `<div class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5"><div class="text-xs text-[var(--muted-foreground)]">${k}</div><div class="font-mono font-semibold">${v}</div></div>`)
-            .join("");
-        }
+        const showK0Warn = state.deltaMode && fIdx === 0;
+        document.getElementById("delta-k0-a").classList.toggle("hidden", !showK0Warn);
+        document.getElementById("delta-k0-b").classList.toggle("hidden", !(showK0Warn && state.compareMode));
 
         document.querySelectorAll(".ms-btn").forEach((b) => {
-          const act = Number(b.dataset.k) === f.k;
-          b.classList.toggle("bg-[var(--primary)]", act);
-          b.classList.toggle("text-[var(--primary-foreground)]", act);
+          b.classList.toggle("btn-active", Number(b.dataset.k) === kVal);
         });
-      }
 
-      function renderModelMeta() {
-        const m = MODELS[state.modelId];
-        document.getElementById("ind-title").textContent = m.label;
-        document.getElementById("ind-eval").textContent = `1200: ${m.eval_1200_late3.toFixed(4)} · 2400: ${m.eval_2400_late3.toFixed(4)}`;
-        document.getElementById("ind-note").textContent = m.diag_note || "—";
+        const fillHud = (vpKey, mId) => {
+          const m = MODELS[mId];
+          const field = getEffectiveField(mId, fIdx);
+          const f = m.frames[fIdx];
+          const lbl = m.short_label || m.label || mId;
+          const prefix = field.isDelta ? "Δ " : "";
+          document.getElementById(`hud-title-${vpKey}`).textContent = `${prefix}${lbl} · k=${kVal} · Era ${eraVal}`;
+          if (field.isDelta) {
+            document.getElementById(`hud-sub-${vpKey}`).textContent = `||Δv||=${fmtNum(field.dv_rms)} · 相对=${(field.rel_change * 100).toFixed(1)}% · curl=${fmtNum(field.curl_rms)}`;
+          } else {
+            document.getElementById(`hud-sub-${vpKey}`).textContent = `v=${fmtNum(f.v_norm)} · curl=${fmtNum(field.curl_rms)} · align=${fmtNum(f.vx_align)}`;
+          }
+          return { m, field, f };
+        };
 
-        const causal = [
-          ["冻结流场 frz", `${m.frz_delta >= 0 ? "+" : ""}${m.frz_delta.toFixed(4)}`],
-          ["去神经体力 zeroF", m.zf_delta === null || m.zf_delta === undefined ? "不适用 (开环)" : `${m.zf_delta >= 0 ? "+" : ""}${m.zf_delta.toFixed(4)}`],
-          ["试次流向离散度", fmtNum(m.dir_disp)],
-          ["空间方向散度 (均)", fmtNum(m.spatial_div)],
-          ["三维涡量 curl (均)", fmtNum(m.curl_rms)],
-          ["跨 Era0→1 流场变化", fmtNum(m.era_shift_01)],
-        ];
-        if (Array.isArray(m.extra_ablations)) {
-          for (const ex of m.extra_ablations) {
-            causal.push([ex.name, `${ex.delta >= 0 ? "+" : ""}${ex.delta.toFixed(4)}`]);
+        if (!state.compareMode) {
+          const { m, field, f } = fillHud("a", state.modelId);
+          const topoStr = m.boundary_mode === "closed_box" ? "6壁封闭盒 [0,1]³" : "Y/Z 周期环面";
+          const forceStr = m.forcing_mode === "closed_loop_neuron_body_force" ? "闭环神经体力" : "开环感觉壁泵";
+          document.getElementById("hdr-badge-topo").textContent = `${topoStr} · ${forceStr}`;
+          document.getElementById("hdr-badge-score").textContent = `EVAL-1200: ${m.eval_1200_late3.toFixed(4)} · EVAL-2400: ${m.eval_2400_late3.toFixed(4)}`;
+          document.getElementById("hdr-badge-frz").textContent = `冻结 frz: ${m.frz_delta >= 0 ? "+" : ""}${m.frz_delta.toFixed(4)}`;
+
+          let decText = "出生静止态";
+          if (f.k > 0) decText = wf.rdy ? `动作 M${f.act} / 目标 M${wf.tgt} · ${f.hit === 1 ? "命中✓" : "未中✗"}` : `非计分步 (act=M${f.act})`;
+          const decEl = document.getElementById("tel-decision");
+          decEl.textContent = decText;
+          decEl.className = "badge tabular " + (f.k === 0 || !wf.rdy ? "" : (f.hit === 1 ? "badge-good" : "badge-bad"));
+
+          const cards = [
+            ["试次 k / Era", `${f.k} / Era ${f.era}`],
+            ["近 50 步命中率", f.acc === null ? "—" : `${(f.acc * 100).toFixed(1)}%`],
+            [field.isDelta ? "帧间变化 ||Δv||" : "神经元流速 v_norm", fmtNum(field.isDelta ? field.dv_rms : f.v_norm)],
+            [field.isDelta ? "相对变化率" : "轴向对齐 vx_align", field.isDelta ? `${(field.rel_change * 100).toFixed(1)}%` : fmtNum(f.vx_align)],
+            ["涡量均方根 curl_rms", fmtNum(field.curl_rms)],
+            ["轴向能量占比 vx_E", f.vx_efrac === undefined ? "—" : `${(f.vx_efrac * 100).toFixed(1)}%`],
+            ["空间散度 spatial_div", fmtNum(f.spatial_div)],
+            ["横向速度 transv", fmtNum(f.transv)],
+            ["网格平均 |p|", fmtNum(f.p_abs_mean !== undefined ? f.p_abs_mean : f.p_mean)],
+            ["MAC 散度 / W_rms", `${fmtNum(f.div_rms)} / ${fmtNum(f.W_rms)}`],
+          ];
+          document.getElementById("tel-grid").innerHTML = cards
+            .map(([k, v]) => `<div class="tel-cell"><div class="tel-k">${k}</div><div class="tel-v mono">${v}</div></div>`)
+            .join("");
+
+          const dyeBox = document.getElementById("tel-dye-box");
+          dyeBox.classList.toggle("hidden", !m.has_dye);
+          if (m.has_dye) {
+            const dCards = [
+              ["正染色峰值 / 饱和", `${fmtNum(f.dp_max)} / ${fmtNum(f.dp_sat)}`],
+              ["负染色峰值 / 饱和", `${fmtNum(f.dm_max)} / ${fmtNum(f.dm_sat)}`],
+              ["m_dye ± 空间std", `${fmtNum(f.m_dye)} ± ${fmtNum(f.m_std)}`],
+              ["膜偏置均值 u_bias", fmtNum(f.u_bias)],
+            ];
+            document.getElementById("tel-dye-grid").innerHTML = dCards
+              .map(([k, v]) => `<div class="tel-cell"><div class="tel-k">${k}</div><div class="tel-v mono">${v}</div></div>`)
+              .join("");
+          }
+
+          document.getElementById("ind-title").textContent = `${m.label || m.id}`;
+          document.getElementById("ind-eval").textContent = `2400: ${m.eval_2400_late3.toFixed(4)}`;
+          document.getElementById("ind-note").textContent = m.diag_note || "—";
+
+          const causal = [
+            ["冻结流场 frz", `${m.frz_delta >= 0 ? "+" : ""}${m.frz_delta.toFixed(4)}`],
+            ["去神经体力 zeroF", (m.zf_delta === null || m.zf_delta === undefined) ? "不适用 (开环)" : `${m.zf_delta >= 0 ? "+" : ""}${m.zf_delta.toFixed(4)}`],
+            ["试次流向离散度", fmtNum(m.dir_disp)],
+            ["空间方向散度 (均)", fmtNum(m.spatial_div)],
+            ["三维涡量 curl (均)", fmtNum(m.curl_rms)],
+            ["跨 Era0→1 流场变化", fmtNum(m.era_shift_01)],
+          ];
+          if (Array.isArray(m.extra_ablations)) {
+            for (const ex of m.extra_ablations) {
+              causal.push([ex.name, `${ex.delta >= 0 ? "+" : ""}${ex.delta.toFixed(4)}`]);
+            }
+          }
+          document.getElementById("causal-badges").innerHTML = causal
+            .map(([k, v]) => `<div class="tel-cell"><div class="tel-k">${k}</div><div class="tel-v mono">${v}</div></div>`)
+            .join("");
+
+          document.getElementById("genome-grid").innerHTML = Object.entries(m.genome)
+            .map(([k, v]) => `<div class="genome-item"><span class="muted truncate">${k}</span><span style="font-weight:700;">${fmtNum(v)}</span></div>`)
+            .join("");
+
+          document.getElementById("spark-dye-tag").classList.toggle("hidden", !m.has_dye);
+        } else {
+          const A = fillHud("a", state.leftId);
+          const B = fillHud("b", state.rightId);
+          const lblA = A.m.short_label || state.leftId;
+          const lblB = B.m.short_label || state.rightId;
+          const bA = A.m.boundary_mode === "closed_box" ? "封闭盒" : "Y/Z周期";
+          const bB = B.m.boundary_mode === "closed_box" ? "封闭盒" : "Y/Z周期";
+
+          document.getElementById("hdr-badge-topo").textContent = `${bA} vs ${bB}`;
+          document.getElementById("hdr-badge-score").textContent = `${lblA}: ${A.m.eval_2400_late3.toFixed(4)} vs ${lblB}: ${B.m.eval_2400_late3.toFixed(4)}`;
+          document.getElementById("hdr-badge-frz").textContent = `frz: ${A.m.frz_delta.toFixed(3)} vs ${B.m.frz_delta.toFixed(3)}`;
+          document.getElementById("split-k-badge").textContent = `k = ${kVal} · Era ${eraVal}`;
+
+          const ratio = Math.max(A.m.global_v_max, 1e-12) / Math.max(B.m.global_v_max, 1e-12);
+          document.getElementById("shared-scale-warn").classList.toggle("hidden", !(state.sharedCompareScale && (ratio > 10 || ratio < 0.1)));
+
+          const cmpRows = [
+            ["EVAL-2400", A.m.eval_2400_late3, B.m.eval_2400_late3, true],
+            ["近 50 步 acc", A.f.acc === null ? null : A.f.acc * 100, B.f.acc === null ? null : B.f.acc * 100, true, "%"],
+            [state.deltaMode ? "||Δv||_rms" : "v_norm", state.deltaMode ? A.field.dv_rms : A.f.v_norm, state.deltaMode ? B.field.dv_rms : B.f.v_norm, false],
+            ["curl_rms", A.field.curl_rms, B.field.curl_rms, false],
+            ["vx_E 占比", A.f.vx_efrac === undefined ? null : A.f.vx_efrac * 100, B.f.vx_efrac === undefined ? null : B.f.vx_efrac * 100, true, "%"],
+            ["spatial_div", A.f.spatial_div, B.f.spatial_div, true],
+            ["vx_align", A.f.vx_align, B.f.vx_align, true],
+            ["冻结 frz", A.m.frz_delta, B.m.frz_delta, true],
+            ["dir_disp", A.m.dir_disp, B.m.dir_disp, true],
+          ];
+          let th = `<thead><tr><th>指标</th><th style="color:var(--c1)">${lblA}</th><th style="color:var(--c3)">${lblB}</th><th>差值/倍比</th></tr></thead><tbody>`;
+          for (const [name, va, vb, showDiff, unit] of cmpRows) {
+            const u = unit || "";
+            const sa = (va === null || va === undefined) ? "—" : `${fmtNum(va)}${u}`;
+            const sb = (vb === null || vb === undefined) ? "—" : `${fmtNum(vb)}${u}`;
+            let diffStr = "—";
+            if (va !== null && va !== undefined && vb !== null && vb !== undefined) {
+              if (showDiff) {
+                const d = vb - va;
+                diffStr = `${d >= 0 ? "+" : ""}${fmtNum(d)}${u}`;
+              } else {
+                const r = Math.abs(vb) / Math.max(Math.abs(va), 1e-12);
+                diffStr = `${r >= 100 ? r.toExponential(1) : r.toFixed(2)}×`;
+              }
+            }
+            th += `<tr><td>${name}</td><td class="mono">${sa}</td><td class="mono">${sb}</td><td class="mono muted">${diffStr}</td></tr>`;
+          }
+          th += "</tbody>";
+          document.getElementById("compare-table").innerHTML = th;
+
+          document.getElementById("split-note-title-a").textContent = `左: ${A.m.label || state.leftId} (${bA})`;
+          document.getElementById("split-eval-a").textContent = `2400 = ${A.m.eval_2400_late3.toFixed(4)}`;
+          document.getElementById("split-note-a").textContent = A.m.diag_note || "—";
+          document.getElementById("split-note-title-b").textContent = `右: ${B.m.label || state.rightId} (${bB})`;
+          document.getElementById("split-eval-b").textContent = `2400 = ${B.m.eval_2400_late3.toFixed(4)}`;
+          document.getElementById("split-note-b").textContent = B.m.diag_note || "—";
+
+          document.getElementById("spark-dye-tag").classList.toggle("hidden", !B.m.has_dye);
+        }
+
+        if (state.fieldStyle === "slice") {
+          const mA = MODELS[state.compareMode ? state.leftId : state.modelId];
+          document.getElementById("slice-lbl-a").textContent = `${mA.short_label || mA.id} (${state.sliceAxis.toUpperCase()}=${state.sliceIdx})`;
+          document.getElementById("slice-meta-a").textContent = `v_norm=${fmtNum(viewports.a.lastField?.meta.v_norm)} · curl=${fmtNum(viewports.a.lastField?.curl_rms)}`;
+          if (state.compareMode) {
+            const mB = MODELS[state.rightId];
+            document.getElementById("slice-lbl-b").textContent = `${mB.short_label || mB.id} (${state.sliceAxis.toUpperCase()}=${state.sliceIdx})`;
+            document.getElementById("slice-meta-b").textContent = `v_norm=${fmtNum(viewports.b.lastField?.meta.v_norm)} · curl=${fmtNum(viewports.b.lastField?.curl_rms)}`;
           }
         }
-        document.getElementById("causal-badges").innerHTML = causal
-          .map(([k, v]) => `<div class="rounded bg-[var(--background)] border border-[var(--border)] px-2 py-1"><div class="text-xs text-[var(--muted-foreground)]">${k}</div><div class="font-semibold">${v}</div></div>`)
-          .join("");
-
-        const pairs = Object.entries(m.genome).map(([k, v]) => `<div class="flex justify-between gap-1 px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)]"><span class="text-[var(--muted-foreground)] truncate">${k}</span><span class="font-semibold">${fmtNum(v)}</span></div>`);
-        document.getElementById("genome-grid").innerHTML = pairs.join("");
       }
 
-      function renderSwitchers() {
+      function renderGroupAndModelSwitchers() {
         const groupBox = document.getElementById("group-tabs");
         groupBox.innerHTML = "";
         const allBtn = document.createElement("button");
         allBtn.dataset.gid = "ALL";
-        allBtn.className = "grp-tab px-2.5 py-1 rounded-lg border border-[var(--border)] cursor-pointer transition-colors";
+        allBtn.className = "group-tab btn-sm" + (state.groupFilter === "ALL" ? " btn-active" : "");
         allBtn.textContent = `全部 (${MODEL_ORDER.length})`;
-        allBtn.onclick = () => { state.groupFilter = "ALL"; renderSwitchers(); };
+        allBtn.onclick = () => { state.groupFilter = "ALL"; renderGroupAndModelSwitchers(); };
         groupBox.appendChild(allBtn);
 
         for (const g of GROUPS) {
           const b = document.createElement("button");
           b.dataset.gid = g.id;
-          b.className = "grp-tab px-2.5 py-1 rounded-lg border border-[var(--border)] cursor-pointer transition-colors";
+          b.className = "group-tab btn-sm" + (state.groupFilter === g.id ? " btn-active" : "");
           b.textContent = g.label;
           b.onclick = () => {
             state.groupFilter = g.id;
@@ -1576,10 +2743,13 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
               const firstId = MODEL_ORDER.find((id) => MODELS[id].group === g.id);
               if (firstId) setModel(firstId);
             }
-            renderSwitchers();
+            renderGroupAndModelSwitchers();
           };
           groupBox.appendChild(b);
         }
+
+        const gInfo = GROUPS.find((g) => g.id === state.groupFilter);
+        document.getElementById("group-desc").textContent = gInfo ? gInfo.desc : "跨版本全部演化个体横向切换";
 
         const pillBox = document.getElementById("model-pills");
         pillBox.innerHTML = "";
@@ -1588,112 +2758,236 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
           if (state.groupFilter !== "ALL" && m.group !== state.groupFilter) continue;
           const b = document.createElement("button");
           b.dataset.mid = id;
-          b.className = "model-pill px-2.5 py-1 rounded-full border border-[var(--border)] cursor-pointer transition-colors";
-          b.textContent = state.groupFilter === "ALL" ? m.short_label : m.label;
+          b.className = "pill model-pill" + (id === state.modelId ? " active" : "");
+          b.textContent = state.groupFilter === "ALL" ? (m.short_label || m.label || id) : (m.label || id);
           b.onclick = () => setModel(id);
           pillBox.appendChild(b);
         }
+      }
 
-        const gInfo = GROUPS.find((g) => g.id === state.groupFilter);
-        document.getElementById("group-desc").textContent = gInfo ? gInfo.desc : "跨版本全部演化个体横向切换";
-        syncButtons();
+      function buildDynamicControls() {
+        document.getElementById("page-title").textContent = META.title || "MAC Navier-Stokes 统一 3D 流场对比浏览器";
+        document.getElementById("page-subtitle").textContent = META.subtitle || "";
+
+        // Milestone buttons (dynamic for both 32-frame production and 2-frame synthetic test)
+        const msBar = document.getElementById("milestone-bar");
+        msBar.innerHTML = '<span class="ctrl-lbl">关键时刻:</span>';
+        const candidates = K_FRAMES.length <= 6 ? K_FRAMES : [0, 1, 8, 100, 101, 102, 103, 1200, 2400, 3600].filter((k) => K_FRAMES.includes(k));
+        for (const k of candidates) {
+          const b = document.createElement("button");
+          b.dataset.k = String(k);
+          b.className = "ms-btn btn-sm";
+          b.textContent = k === 1200 ? "Era1 k=1200" : (k === 2400 ? "Era2 k=2400" : (k === 3600 ? "终局 k=3600" : `k=${k}`));
+          b.onclick = () => { const idx = K_FRAMES.indexOf(k); if (idx >= 0) setFrame(idx); };
+          msBar.appendChild(b);
+        }
+
+        // Split <select> options grouped by GROUPS
+        const selL = document.getElementById("sel-left");
+        const selR = document.getElementById("sel-right");
+        const populateSelect = (sel) => {
+          sel.innerHTML = "";
+          if (GROUPS.length) {
+            for (const g of GROUPS) {
+              const ids = MODEL_ORDER.filter((id) => MODELS[id].group === g.id);
+              if (!ids.length) continue;
+              const og = document.createElement("optgroup");
+              og.label = g.label;
+              for (const id of ids) {
+                const o = document.createElement("option");
+                o.value = id; o.textContent = MODELS[id].label || MODELS[id].short_label || id;
+                og.appendChild(o);
+              }
+              sel.appendChild(og);
+            }
+          }
+          // Fallback for any models without matching group
+          for (const id of MODEL_ORDER) {
+            if (!sel.querySelector(`option[value="${id}"]`)) {
+              const o = document.createElement("option");
+              o.value = id; o.textContent = MODELS[id].label || MODELS[id].short_label || id;
+              sel.appendChild(o);
+            }
+          }
+        };
+        populateSelect(selL);
+        populateSelect(selR);
+        selL.value = state.leftId;
+        selR.value = state.rightId;
+        selL.onchange = () => { state.leftId = selL.value; renderTelemetryAndMeta(); syncButtons(); };
+        selR.onchange = () => { state.rightId = selR.value; renderTelemetryAndMeta(); syncButtons(); drawSparkline(); };
       }
 
       function syncButtons() {
-        const mCur = MODELS[state.modelId];
-        document.querySelectorAll(".grp-tab").forEach((b) => {
-          const act = b.dataset.gid === state.groupFilter;
-          b.classList.toggle("bg-[var(--secondary)]", act);
-          b.classList.toggle("font-semibold", act);
-        });
-        document.querySelectorAll(".model-pill").forEach((b) => {
-          const act = b.dataset.mid === state.modelId;
-          b.classList.toggle("bg-[var(--primary)]", act);
-          b.classList.toggle("text-[var(--primary-foreground)]", act);
-        });
-        document.querySelectorAll(".vmode-btn").forEach((b) => {
-          const act = b.dataset.vmode === state.velMode;
-          b.classList.toggle("bg-[var(--secondary)]", act);
-          b.classList.toggle("font-semibold", act);
-        });
+        document.getElementById("btn-mode-single").classList.toggle("btn-active", !state.compareMode);
+        document.getElementById("btn-mode-split").classList.toggle("btn-active", state.compareMode);
+        document.getElementById("single-model-bar").classList.toggle("hidden", state.compareMode);
+        document.getElementById("split-model-bar").classList.toggle("hidden", !state.compareMode);
+
+        document.getElementById("stage-grid").classList.toggle("is-split", state.compareMode);
+        document.getElementById("vp-b").classList.toggle("hidden", !state.compareMode);
+        document.getElementById("sec-tel-single").classList.toggle("hidden", state.compareMode);
+        document.getElementById("sec-meta-single").classList.toggle("hidden", state.compareMode);
+        document.getElementById("sec-tel-split").classList.toggle("hidden", !state.compareMode);
+        document.getElementById("sec-meta-split").classList.toggle("hidden", !state.compareMode);
+
+        document.querySelectorAll(".model-pill").forEach((b) => b.classList.toggle("active", b.dataset.mid === state.modelId));
+        document.querySelectorAll(".vmode-btn").forEach((b) => b.classList.toggle("btn-sec-active", b.dataset.vmode === state.velMode));
+
+        const activeDye = state.compareMode
+          ? (MODELS[state.leftId].has_dye || MODELS[state.rightId].has_dye)
+          : MODELS[state.modelId].has_dye;
         document.querySelectorAll(".scalar-btn").forEach((b) => {
-          const isDyeBtn = b.dataset.scalar === "dp" || b.dataset.scalar === "dm";
-          b.classList.toggle("hidden", isDyeBtn && !mCur.has_dye);
-          const act = b.dataset.scalar === state.scalarMode;
-          b.classList.toggle("bg-[var(--primary)]", act);
-          b.classList.toggle("text-[var(--primary-foreground)]", act);
+          const isDye = b.dataset.scalar === "dp" || b.dataset.scalar === "dm";
+          b.disabled = isDye && !activeDye;
+          b.classList.toggle("btn-active", b.dataset.scalar === state.scalarMode);
         });
-        document.querySelectorAll(".fstyle-btn").forEach((b) => {
-          const act = b.dataset.fstyle === state.fieldStyle;
-          b.classList.toggle("bg-[var(--secondary)]", act);
-          b.classList.toggle("font-semibold", act);
-        });
-        document.querySelectorAll(".scale-btn").forEach((b) => {
-          const act = b.dataset.scale === state.scaleMode;
-          b.classList.toggle("bg-[var(--secondary)]", act);
-          b.classList.toggle("font-semibold", act);
-        });
-        document.querySelectorAll(".saxis-btn").forEach((b) => {
-          const act = b.dataset.saxis === state.sliceAxis;
-          b.classList.toggle("bg-[var(--primary)]", act);
-          b.classList.toggle("text-[var(--primary-foreground)]", act);
-        });
-        const sCtrl = document.getElementById("slice-controls");
-        sCtrl.classList.toggle("hidden", state.fieldStyle !== "slice");
-        sCtrl.classList.toggle("flex", state.fieldStyle === "slice");
+        document.querySelectorAll(".fstyle-btn").forEach((b) => b.classList.toggle("btn-sec-active", b.dataset.fstyle === state.fieldStyle));
+        document.querySelectorAll(".scale-btn").forEach((b) => b.classList.toggle("btn-sec-active", b.dataset.scale === state.scaleMode));
+        document.getElementById("btn-delta").classList.toggle("btn-active", state.deltaMode);
+        document.querySelectorAll(".saxis-btn").forEach((b) => b.classList.toggle("btn-active", b.dataset.saxis === state.sliceAxis));
+
+        const isSlice = state.fieldStyle === "slice";
+        document.getElementById("slice-controls").classList.toggle("hidden", !isSlice);
+        document.getElementById("slice-2d-panel").classList.toggle("hidden", !isSlice);
+        document.getElementById("slice-panel-grid").classList.toggle("is-split", state.compareMode);
+        document.getElementById("slice-card-b").classList.toggle("hidden", !state.compareMode);
         document.getElementById("lbl-slice").textContent = `层 ${state.sliceIdx}/7`;
       }
 
       function setFrame(idx) {
         state.frameIdx = Math.max(0, Math.min(K_FRAMES.length - 1, idx));
-        currentField = getFrameField(state.modelId, state.frameIdx);
-        currentField._id = state.modelId;
-        currentField._fIdx = state.frameIdx;
-        renderTelemetry();
+        renderTelemetryAndMeta();
         drawSparkline();
       }
 
       function setModel(id) {
         state.modelId = id;
-        const m = MODELS[id];
-        if (!m.has_dye && (state.scalarMode === "dp" || state.scalarMode === "dm")) {
+        if (!MODELS[id].has_dye && (state.scalarMode === "dp" || state.scalarMode === "dm")) {
           state.scalarMode = "vmag";
         }
-        const isPer = m.boundary_mode === "periodic_yz";
-        for (const p of particles) seedParticle(p, isPer);
-        currentField = getFrameField(state.modelId, state.frameIdx);
-        currentField._id = state.modelId;
-        currentField._fIdx = state.frameIdx;
-        renderModelMeta();
-        renderTelemetry();
+        renderGroupAndModelSwitchers();
+        renderTelemetryAndMeta();
         syncButtons();
         drawSparkline();
       }
 
-      function initMilestones() {
-        const bar = document.getElementById("milestone-bar");
-        const candidates = [
-          [0, "k=0"], [1, "k=1"], [8, "k=8"], [100, "k=100"], [101, "k=101"], [102, "k=102"], [103, "k=103"],
-          [1200, "Era1 k=1200"], [2400, "Era2 k=2400"], [3600, "终局 k=3600"],
-        ];
-        bar.innerHTML = '<span class="text-[var(--muted-foreground)] mr-1">关键时刻:</span>';
-        for (const [kVal, txt] of candidates) {
-          if (!K_FRAMES.includes(kVal)) continue;
-          const b = document.createElement("button");
-          b.dataset.k = String(kVal);
-          b.className = "ms-btn px-2 py-0.5 rounded border border-[var(--border)] cursor-pointer";
-          b.textContent = txt;
-          b.onclick = () => { const idx = K_FRAMES.indexOf(kVal); if (idx >= 0) setFrame(idx); };
-          bar.appendChild(b);
-        }
+      function setCompareMode(on) {
+        state.compareMode = on;
+        viewports.a.hoverTarget = null;
+        viewports.b.hoverTarget = null;
+        document.getElementById("probe-tooltip").classList.add("hidden");
+        renderTelemetryAndMeta();
+        syncButtons();
+        drawSparkline();
       }
 
-      document.getElementById("hdr-title").textContent = META.title || "MAC NS 统一 3D 流场看板";
-      document.getElementById("hdr-sub").textContent = META.subtitle || "";
+      document.getElementById("btn-swap").onclick = () => {
+        const tmp = state.leftId; state.leftId = state.rightId; state.rightId = tmp;
+        document.getElementById("sel-left").value = state.leftId;
+        document.getElementById("sel-right").value = state.rightId;
+        renderTelemetryAndMeta(); syncButtons(); drawSparkline();
+      };
+      document.getElementById("chk-shared-scale").onchange = (e) => {
+        state.sharedCompareScale = e.target.checked;
+        renderTelemetryAndMeta();
+      };
 
-      const c3d = document.getElementById("canvas-3d");
+      const probeTip = document.getElementById("probe-tooltip");
       let dragging = false, lastX = 0, lastY = 0;
-      c3d.addEventListener("mousedown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; state.autoRotate = false; document.getElementById("chk-autorot").checked = false; });
+
+      function attachViewportEvents(vp) {
+        const c = vp.canvas;
+        c.addEventListener("mousedown", (e) => {
+          dragging = true; lastX = e.clientX; lastY = e.clientY;
+          state.autoRotate = false; document.getElementById("chk-autorot").checked = false;
+          probeTip.classList.add("hidden");
+        });
+        c.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          state.zoom = Math.max(0.65, Math.min(2.35, state.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+        }, { passive: false });
+        c.addEventListener("dblclick", () => { state.yaw = -1.05; state.pitch = 0.40; state.zoom = 1.05; });
+        c.addEventListener("touchstart", (e) => {
+          if (e.touches.length === 1) { dragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; state.autoRotate = false; document.getElementById("chk-autorot").checked = false; }
+        }, { passive: true });
+        c.addEventListener("touchmove", (e) => {
+          if (!dragging || e.touches.length !== 1) return;
+          e.preventDefault();
+          const dx = e.touches[0].clientX - lastX, dy = e.touches[0].clientY - lastY;
+          lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+          state.yaw -= dx * 0.008;
+          state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.008));
+        }, { passive: false });
+        c.addEventListener("touchend", () => { dragging = false; });
+
+        c.addEventListener("mousemove", (e) => {
+          if (dragging || !state.showNeurons) { vp.hoverTarget = null; probeTip.classList.add("hidden"); return; }
+          const rect = c.getBoundingClientRect();
+          const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+          let best = null, bestD = 14 * 14;
+          for (const ht of vp.hitTargets) {
+            const d2 = (ht.sx - mx) * (ht.sx - mx) + (ht.sy - my) * (ht.sy - my);
+            if (d2 < bestD) { bestD = d2; best = ht; }
+          }
+          vp.hoverTarget = best;
+          if (!best || !vp.lastField) { probeTip.classList.add("hidden"); return; }
+
+          const activeMod = MODELS[state.compareMode ? (vp.key === "a" ? state.leftId : state.rightId) : state.modelId];
+          const isPer = activeMod.boundary_mode === "periodic_yz";
+          const f = vp.lastField;
+          const [px, py, pz] = best.pt;
+          const vx = sampleTrilinear(f.vx, px, py, pz, isPer);
+          const vy = sampleTrilinear(f.vy, px, py, pz, isPer);
+          const vz = sampleTrilinear(f.vz, px, py, pz, isPer);
+          const vm = Math.sqrt(vx * vx + vy * vy + vz * vz);
+          const pv = sampleTrilinear(f.p, px, py, pz, isPer);
+          const nodeName = best.kind === "S" ? `感觉端口 S${best.idx}` : (best.kind === "M" ? `运动端口 M${best.idx}` : `中间神经元 N${best.idx}`);
+          const valLbl = best.kind === "S" ? `刺激 obs = ${fmtNum(best.val)}` : `激活 h = ${fmtNum(best.val)}`;
+          let dyeRow = "";
+          if (f.dp && f.dm) {
+            dyeRow = `<div class="mono" style="margin-top:2px;">dp=${fmtNum(sampleTrilinear(f.dp, px, py, pz, isPer))} · dm=${fmtNum(sampleTrilinear(f.dm, px, py, pz, isPer))}</div>`;
+          }
+          probeTip.innerHTML = `
+            <div style="font-weight:700;margin-bottom:3px;">${nodeName}</div>
+            <div class="mono" style="opacity:0.85;">pos=(${px.toFixed(2)}, ${py.toFixed(2)}, ${pz.toFixed(2)})</div>
+            <div class="mono" style="color:var(--c1);">${valLbl}</div>
+            <div class="mono" style="margin-top:3px;">v=(${fmtNum(vx)}, ${fmtNum(vy)}, ${fmtNum(vz)})</div>
+            <div class="mono">|v|=${fmtNum(vm)} · p=${fmtNum(pv)}</div>
+            ${dyeRow}
+          `;
+          probeTip.classList.remove("hidden");
+          const tw = probeTip.offsetWidth || 220, th = probeTip.offsetHeight || 110;
+          let lx = e.clientX + 14, ly = e.clientY + 14;
+          if (lx + tw > window.innerWidth - 10) lx = e.clientX - tw - 14;
+          if (ly + th > window.innerHeight - 10) ly = Math.max(10, e.clientY - th - 14);
+          probeTip.style.left = `${lx}px`;
+          probeTip.style.top = `${ly}px`;
+        });
+        c.addEventListener("mouseleave", () => { vp.hoverTarget = null; probeTip.classList.add("hidden"); });
+
+        vp.sliceCanvas.addEventListener("mousemove", (e) => {
+          if (!vp.lastField) return;
+          const rect = vp.sliceCanvas.getBoundingClientRect();
+          const u = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / rect.width));
+          const v = Math.max(0, Math.min(0.999, 1.0 - (e.clientY - rect.top) / rect.height));
+          const a = Math.floor(u * 8), b = Math.floor(v * 8);
+          const s = state.sliceIdx;
+          const ix = state.sliceAxis === "x" ? s : a;
+          const iy = state.sliceAxis === "y" ? s : (state.sliceAxis === "x" ? a : b);
+          const iz = state.sliceAxis === "z" ? s : b;
+          const id = (ix << 6) | (iy << 3) | iz;
+          const f = vp.lastField;
+          const sVal = vp.lastScalar ? vp.lastScalar.arr[id] : null;
+          const sTxt = vp.lastScalar ? `${vp.lastScalar.title}=${fmtNum(sVal)} · ` : "";
+          document.getElementById("slice-hover-readout").textContent =
+            `网格 (${ix},${iy},${iz}) · ${sTxt}v=(${fmtNum(f.vx[id])}, ${fmtNum(f.vy[id])}, ${fmtNum(f.vz[id])})`;
+        });
+      }
+
+      attachViewportEvents(viewports.a);
+      attachViewportEvents(viewports.b);
+
       window.addEventListener("mousemove", (e) => {
         if (!dragging) return;
         const dx = e.clientX - lastX, dy = e.clientY - lastY;
@@ -1702,12 +2996,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.008));
       });
       window.addEventListener("mouseup", () => { dragging = false; });
-      c3d.addEventListener("wheel", (e) => { e.preventDefault(); state.zoom = Math.max(0.65, Math.min(2.35, state.zoom * (e.deltaY > 0 ? 0.92 : 1.08))); }, { passive: false });
-      c3d.addEventListener("dblclick", () => { state.yaw = -1.05; state.pitch = 0.40; state.zoom = 1.05; });
-      c3d.addEventListener("touchstart", (e) => { if (e.touches.length === 1) { dragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; state.autoRotate = false; document.getElementById("chk-autorot").checked = false; } }, { passive: true });
-      c3d.addEventListener("touchmove", (e) => { if (!dragging || e.touches.length !== 1) return; e.preventDefault(); const dx = e.touches[0].clientX - lastX, dy = e.touches[0].clientY - lastY; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; state.yaw -= dx * 0.008; state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.008)); }, { passive: false });
-      c3d.addEventListener("touchend", () => { dragging = false; });
 
+      document.getElementById("btn-mode-single").onclick = () => setCompareMode(false);
+      document.getElementById("btn-mode-split").onclick = () => setCompareMode(true);
       document.querySelectorAll(".cam-btn").forEach((b) => {
         b.onclick = () => {
           const m = b.dataset.cam; state.autoRotate = false; document.getElementById("chk-autorot").checked = false;
@@ -1718,40 +3009,126 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         };
       });
       document.querySelectorAll(".vmode-btn").forEach((b) => { b.onclick = () => { state.velMode = b.dataset.vmode; syncButtons(); }; });
-      document.querySelectorAll(".scalar-btn").forEach((b) => { b.onclick = () => { state.scalarMode = b.dataset.scalar; syncButtons(); }; });
+      document.querySelectorAll(".scalar-btn").forEach((b) => { b.onclick = () => { if (!b.disabled) { state.scalarMode = b.dataset.scalar; syncButtons(); } }; });
       document.querySelectorAll(".fstyle-btn").forEach((b) => { b.onclick = () => { state.fieldStyle = b.dataset.fstyle; syncButtons(); }; });
       document.querySelectorAll(".scale-btn").forEach((b) => { b.onclick = () => { state.scaleMode = b.dataset.scale; syncButtons(); }; });
+      document.getElementById("btn-delta").onclick = () => {
+        state.deltaMode = !state.deltaMode;
+        renderTelemetryAndMeta();
+        syncButtons();
+      };
       document.querySelectorAll(".saxis-btn").forEach((b) => { b.onclick = () => { state.sliceAxis = b.dataset.saxis; syncButtons(); }; });
       document.getElementById("rng-slice").oninput = (e) => { state.sliceIdx = Number(e.target.value); syncButtons(); };
       document.getElementById("chk-particles").onchange = (e) => { state.showParticles = e.target.checked; };
       document.getElementById("chk-arrows").onchange = (e) => { state.showArrows = e.target.checked; };
       document.getElementById("chk-neurons").onchange = (e) => { state.showNeurons = e.target.checked; };
       document.getElementById("chk-autorot").onchange = (e) => { state.autoRotate = e.target.checked; };
+      document.getElementById("sel-pcount").onchange = (e) => { state.particleCount = Number(e.target.value); syncParticlePoolSize(); };
+      document.getElementById("rng-vthresh").oninput = (e) => {
+        state.voxelThresh = Number(e.target.value);
+        document.getElementById("lbl-vthresh").textContent = state.voxelThresh.toFixed(2);
+      };
+      document.getElementById("rng-vopacity").oninput = (e) => {
+        state.voxelOpacity = Number(e.target.value);
+        document.getElementById("lbl-vopacity").textContent = state.voxelOpacity.toFixed(2);
+      };
 
       const speeds = [0.5, 1, 2, 4]; let spIdx = 1;
-      document.getElementById("btn-play").onclick = () => { state.playing = !state.playing; document.getElementById("btn-play").textContent = state.playing ? "暂停" : "播放"; };
-      document.getElementById("btn-prev").onclick = () => { state.playing = false; document.getElementById("btn-play").textContent = "播放"; setFrame(state.frameIdx - 1); };
-      document.getElementById("btn-next").onclick = () => { state.playing = false; document.getElementById("btn-play").textContent = "播放"; setFrame(state.frameIdx + 1); };
-      document.getElementById("btn-speed").onclick = () => { spIdx = (spIdx + 1) % speeds.length; state.speed = speeds[spIdx]; document.getElementById("btn-speed").textContent = `${state.speed}×`; };
-      document.getElementById("rng-frame").oninput = (e) => { state.playing = false; document.getElementById("btn-play").textContent = "播放"; setFrame(Number(e.target.value)); };
-      document.getElementById("canvas-spark").addEventListener("click", (e) => {
-        const rect = e.target.getBoundingClientRect();
-        setFrame(Math.round(Math.max(0, Math.min(1, (e.clientX - rect.left - 8) / Math.max(1, rect.width - 16))) * (K_FRAMES.length - 1)));
+      function setPlaying(p) {
+        state.playing = p;
+        document.getElementById("btn-play").textContent = state.playing ? "⏸ 暂停" : "▶ 播放";
+      }
+      document.getElementById("btn-play").onclick = () => setPlaying(!state.playing);
+      document.getElementById("btn-prev").onclick = () => { setPlaying(false); setFrame(state.frameIdx - 1); };
+      document.getElementById("btn-next").onclick = () => { setPlaying(false); setFrame(state.frameIdx + 1); };
+      document.getElementById("btn-speed").onclick = () => {
+        spIdx = (spIdx + 1) % speeds.length; state.speed = speeds[spIdx];
+        document.getElementById("btn-speed").textContent = `${state.speed}×`;
+      };
+      document.getElementById("rng-frame").oninput = (e) => { setPlaying(false); setFrame(Number(e.target.value)); };
+
+      const sparkC = document.getElementById("canvas-spark");
+      sparkC.addEventListener("click", (e) => {
+        const rect = sparkC.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - 10) / Math.max(1, rect.width - 20)));
+        setFrame(Math.round(frac * (K_FRAMES.length - 1)));
       });
+      sparkC.addEventListener("mousemove", (e) => {
+        const rect = sparkC.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - 10) / Math.max(1, rect.width - 20)));
+        const idx = Math.round(frac * (K_FRAMES.length - 1));
+        state.sparkHoverIdx = idx;
+        const activeId = state.compareMode ? state.rightId : state.modelId;
+        const fm = MODELS[activeId].frames[idx];
+        document.getElementById("spark-hover-info").textContent = `预览 k=${fm.k} · v=${fmtNum(fm.v_norm)} · acc=${fm.acc === null ? "—" : (fm.acc * 100).toFixed(1) + "%"}`;
+        drawSparkline();
+      });
+      sparkC.addEventListener("mouseleave", () => {
+        state.sparkHoverIdx = null;
+        document.getElementById("spark-hover-info").textContent = "点击或拖动定位试次";
+        drawSparkline();
+      });
+
+      window.addEventListener("keydown", (e) => {
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (e.code === "Space") { e.preventDefault(); setPlaying(!state.playing); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); setPlaying(false); setFrame(state.frameIdx - 1); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); setPlaying(false); setFrame(state.frameIdx + 1); }
+        else if (e.key === "r" || e.key === "R") { state.yaw = -1.05; state.pitch = 0.40; state.zoom = 1.05; }
+        else if (e.key === "c" || e.key === "C") { setCompareMode(!state.compareMode); }
+        else if (e.key === "d" || e.key === "D") { state.deltaMode = !state.deltaMode; renderTelemetryAndMeta(); syncButtons(); }
+        else if (e.key >= "1" && e.key <= "9") {
+          const idx = Number(e.key) - 1;
+          if (!state.compareMode && idx < MODEL_ORDER.length) setModel(MODEL_ORDER[idx]);
+        }
+      });
+
+      
+      function applyThemeBtnLabel() {
+        var btn = document.getElementById("btn-theme");
+        if (!btn) return;
+        var dark = document.documentElement.getAttribute("data-theme") !== "light";
+        btn.textContent = dark ? "☀ 浅色主题" : "☾ 深色主题";
+      }
+      var themeBtn = document.getElementById("btn-theme");
+      if (themeBtn) {
+        applyThemeBtnLabel();
+        themeBtn.addEventListener("click", function () {
+          var cur = document.documentElement.getAttribute("data-theme") || "dark";
+          var next = cur === "dark" ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", next);
+          try { localStorage.setItem("mac_ns_theme", next); } catch (e) {}
+          applyThemeBtnLabel();
+          window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: next } }));
+        });
+      }
+      var scBtn = document.getElementById("btn-shortcuts");
+      var scPop = document.getElementById("shortcuts-pop");
+      if (scBtn && scPop) {
+        scBtn.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          scPop.classList.toggle("hidden");
+        });
+        document.addEventListener("click", function (ev) {
+          if (!scPop.contains(ev.target) && ev.target !== scBtn) scPop.classList.add("hidden");
+        });
+      }
+
+
       window.addEventListener("resize", drawSparkline);
       window.addEventListener("themechange", () => { refreshPalette(); drawSparkline(); });
 
       refreshPalette();
-      initMilestones();
-      renderSwitchers();
+      buildDynamicControls();
+      renderGroupAndModelSwitchers();
       setModel(state.modelId);
       setFrame(state.frameIdx);
-      requestAnimationFrame(render3D);
+      requestAnimationFrame(renderAll3D);
     })();
   </script>
 </body>
-</html>
-"""
+</html>'''
 
 
 def render_unified_flow_html(payload: dict[str, Any]) -> str:
