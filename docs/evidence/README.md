@@ -1,14 +1,15 @@
 # 研究证据与正式存档索引
 
-本页索引现行 `main` 工作区内正式保留的全部 `12` 套隔离盲测证据报告及原始汇总 JSON（与专注理论公式的 [核心设计文档](../design.md) 严格分离，全部缩写/符号/变量定义见 [图模型术语表](../graph-parameter-terms.md)）；每套文档均附带完整实验设定与一键复现命令。实验总览见 [实验总索引](../experiments.md)，本机运行时缓存见 [数据目录](../../data/README.md)。
+本页索引现行 `main` 工作区内正式保留的全部 `13` 套隔离盲测证据报告及原始汇总 JSON（与专注理论公式的 [核心设计文档](../design.md) 严格分离，全部缩写/符号/变量定义见 [图模型术语表](../graph-parameter-terms.md)）；每套文档均附带完整实验设定与一键复现命令。实验总览见 [实验总索引](../experiments.md)，本机运行时缓存见 [数据目录](../../data/README.md)。
 
 > `2026-12-01` 全仓深度精简已将早期（10 月 22 日 – 11 月 30 日）的 ~68 个旧阶段证据目录、旧单轮报告及旧打包数据包（合计约 `3.09 GB`）完整封存至远端 Git Tag `archive/pre-v3-2026-12-01`，需要核验旧期数据时执行 `git checkout archive/pre-v3-2026-12-01` 即可检出。
 
-## 现行保留的正式证据清单（共 `12` 套，全部自带可复现指南）
+## 现行保留的正式证据清单（共 `13` 套，全部自带可复现指南）
 
 | 证据目录 | 涵盖内容与规模 | 正式报告与原始汇总 JSON |
 |---|---|---|
-| **最新前沿：`laminar-fluid-18d-v1/`（`2026-12-05` 减法重构层流矢量场 + 18D 解耦 Speciated SHADE）** | 双卡 LPT 并行（`TPN=4`, `regs=72`, **`0B spill`**, `balance_efficiency=0.8799`, `1475.66 s`）、彻底废除 `rho / fl_nb / 0.05` 截断，18D 正交编码 + `80` 代 Speciated SHADE + 动态 `dev` + `era_len=2400 (T=7200)`；`EVAL=5201..5220` 双轨盲测（`mirror_b4 0.31211`, `mirror_s_long 0.42378`）、五项因果控制与三维度收敛/深度断流诊断 | [**laminar-fluid-18d-v1 证据报告**](laminar-fluid-18d-v1/README.md) · [highres_laminar3d_genetics_20seed.json](laminar-fluid-18d-v1/highres_laminar3d_genetics_20seed.json) |
+| **最新前沿：`mac-ns-fluid-v1/`（`2026-12-06`–`07` 8×8×8 MAC NS 与闭环/封闭盒流体，含 3 套 HTML 可视化）** | **V0** `h_bar` 中心化/双极消融 + **V1** 图 FVM / 8×8×8 MAC NS + **V2** 开环 `A/B/C` 三臂 3 种子受控对照（RTX 4060 Ti `8.29 M ticks/s`, `frozen_fluid` 证伪开环）+ **V3** 闭环神经元体力 `25D`（证实强因果流体耦合并借助 3D 可视化诊断出周期 `y/z` 均匀风与稀疏度瓶颈）+ **V4** 六壁封闭盒 `[0,1]^3` `DST-I/DCT-II` 全套 `0B spill` 预检 | [**mac-ns-fluid-v1 证据报告**](mac-ns-fluid-v1/README.md) · [V2 A/B/C JSON](mac-ns-fluid-v1/ns_mac_v2_abc_results.json) · [V3 闭环 JSON](mac-ns-fluid-v1/ns_mac_v3_neuforce_results.json) · [3D 流场/收敛交互面板](mac-ns-fluid-v1/flow_3d_neuforce.html) |
+| **减法层流基准：`laminar-fluid-18d-v1/`（`2026-12-05` 减法重构层流矢量场 + 18D 解耦 Speciated SHADE）** | 双卡 LPT 并行（`TPN=4`, `regs=72`, **`0B spill`**, `balance_efficiency=0.8799`, `1475.66 s`）、彻底废除 `rho / fl_nb / 0.05` 截断，18D 正交编码 + `80` 代 Speciated SHADE + 动态 `dev` + `era_len=2400 (T=7200)`；`EVAL=5201..5220` 双轨盲测（`mirror_b4 0.31211`, `mirror_s_long 0.42378`）、五项因果控制与三维度收敛/深度断流诊断 | [**laminar-fluid-18d-v1 证据报告**](laminar-fluid-18d-v1/README.md) · [highres_laminar3d_genetics_20seed.json](laminar-fluid-18d-v1/highres_laminar3d_genetics_20seed.json) |
 | **前序流场对照：`highres-fluid-v1/`（`2026-12-05` 无界高分辨率空间流场，含 Stage-1 前导附录）** | 双卡并行（`4060 Ti` + `5070 Ti`）、高速 v2 NVRTC（`0B spill`、`dual_perm = 0.0`、`N_mid=192, K_SYN=K_FL=32`、无直连 `s_to_m=0`）、**无任何上下界且动态演化微步深 $D_b \ge 1$** 的 5 臂对照（`13D / 20D / 22D / 56D`）× `mirror_b4 / mirror_s_long` `n=20` 盲测与因果检验，并附 `kernel_fluid_*` 前导原型说明 | [highres-fluid-v1 证据报告](highres-fluid-v1/README.md) · [highres_fluid_20seed.json](highres-fluid-v1/highres_fluid_20seed.json) |
 | **流场玩具验证：`minimal-flow-toy-v1/`（`2026-12-04` 三方程质量守恒流场原型）** | 自包含单文件三方程流场 + $G=3$ 核团发育 + `DelayedVetoRevisitWorld` `9` 臂（5 零反传 + 4 `BPTTBoot`）× `EVAL 201..212` 盲测与因果检验（`222.68 s`） | [**minimal-flow-toy-v1 证据报告**](minimal-flow-toy-v1/README.md) · [minimal_flow_toy_results.json](minimal-flow-toy-v1/minimal_flow_toy_results.json) |
 | **真步进稠密基线：`true-step-act-wb-v1/`（`2026-12-04` 3D/4D `act(Wh+b)`）** | 纯 FP32（`0B spill`）、`D ∈ {1,4,8}` × `AllTick/RewTick` × `Pos/Bi` `6` 臂于 `mirror_b4 / mirror_s_long` `n=20` 盲测、6 因果控制（含 `freeze_middle`）、`N=32..128` 缩放及演化基因全表 | [**true-step-act-wb-v1 证据报告**](true-step-act-wb-v1/README.md) · [true_step_act_wb_20seed.json](true-step-act-wb-v1/true_step_act_wb_20seed.json) |

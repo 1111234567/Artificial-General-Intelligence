@@ -22,6 +22,7 @@ REQUIRED = (
     "docs/graph-parameter-terms.md",
     "docs/reference.md",
     "docs/evidence/README.md",
+    "docs/evidence/mac-ns-fluid-v1/README.md",
     "docs/evidence/laminar-fluid-18d-v1/README.md",
     "docs/evidence/highres-fluid-v1/README.md",
     "docs/evidence/minimal-flow-toy-v1/README.md",

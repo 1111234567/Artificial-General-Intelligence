@@ -8,6 +8,7 @@
 
 | 文件 | 测什么 | 测试文件 |
 |---|---|---|
+| `mac-ns-fluid-v1` 8×8×8 MAC NS 与封闭盒测试（6 项） | 检验 6 份证据 JSON 与 3 份交互 HTML 完整性及无路径泄漏、V2/V3/V4 23/24/36/25D 解码不变式、V4 封闭盒欧氏邻域零 `S->M` 捷径与壁面零法向速度/`zero_forcing_null`、CPU 下 V2(`A/B/C`)/V3/V4 `(S+M)` 双置换精确等变与因果冻结开关 | [test_mac_ns_fluid.py](test_mac_ns_fluid.py) |
 | `laminar-fluid-18d-v1` 18D 层流与 SHADE 测试（9 项） | 检验 18D 3 块基因组自然域双射与极端不饱和性、表型分种七重 sigmoid 尺度不变性、动态隔离 `dev` 与 `VAL_DEV/EVAL` 防泄漏、`current-to-pbest` / 3-block SHADE 收敛与致死熔断、带符号正/抑驱动与流速门控可塑性、CPU `(S+M)` 双置换精确等变，以及双卡聚合数据结构校验 | [test_highres_fluid_genetics.py](test_highres_fluid_genetics.py) |
 | `true-step`、`minimal-flow-toy`、`highres-fluid` 与 `laminar-fluid-18d` 离线回归测试（3 项） | 检验 4 份新晋级正式证据 JSON 完整性与零 NaN/Inf、`unified_tissue / minimal_flow_toy / kernel_fluid / highres_fluid` 全部臂编码器形状与无界 `d_ticks >= 1` 极限稳定性，以及 CPU 下 `(S+M)` 双边联合置换等变性 | [test_fluid_and_tissue_probes.py](test_fluid_and_tissue_probes.py) |
 | `minimal-graph-v1` 极简图不变式测试（5 项） | 检验 `NoRec_8_diag` / `ReadoutOnly_12` 物理零泄漏、纯 FP32 双端感官+动作置换精确等变（`0.0`）、脑死亡/`-0.05` 税/`25%` 敲除零重标定、NVRTC vs PyTorch 逐拍一致性及全量 `minimal_*` 禁用词扫描与 `minimal-graph-v1` 证据 JSON 有限性校验 | [test_minimal_graph.py](test_minimal_graph.py) |

@@ -1,7 +1,7 @@
 # 项目核心设计文档：目标原则、极简图架构与无读出统一空间组织
 
-> **本页专注架构设计、数学定义与演进决策，不堆砌具体实验跑分表格。**（更新于 `2026-12-05`）  
-> - **实验实测全表与原始汇总**：[minimal-graph-v1（减法与底牌）](evidence/minimal-graph-v1/README.md) · [minimal-graph-v2（照妖镜 A/B + 对称 Q-TD）](evidence/minimal-graph-v2/README.md) · [spatial-readout-free-v1（空间蓝图与无读出组织）](evidence/spatial-readout-free-v1/README.md) · [true-step-act-wb-v1（真步进稠密基线）](evidence/true-step-act-wb-v1/README.md) · [minimal-flow-toy-v1（无补丁守恒流场玩具）](evidence/minimal-flow-toy-v1/README.md) · [**highres-fluid-v1（无界高分辨率空间流场）**](evidence/highres-fluid-v1/README.md) · [实验总索引](experiments.md)；  
+> **本页专注架构设计、数学定义与演进决策，不堆砌具体实验跑分表格。**（更新于 `2026-12-07`）  
+> - **实验实测全表与原始汇总**：[minimal-graph-v1（减法与底牌）](evidence/minimal-graph-v1/README.md) · [minimal-graph-v2（照妖镜 A/B + 对称 Q-TD）](evidence/minimal-graph-v2/README.md) · [spatial-readout-free-v1（空间蓝图与无读出组织）](evidence/spatial-readout-free-v1/README.md) · [true-step-act-wb-v1（真步进稠密基线）](evidence/true-step-act-wb-v1/README.md) · [minimal-flow-toy-v1（无补丁守恒流场玩具）](evidence/minimal-flow-toy-v1/README.md) · [highres-fluid-v1（无界高分辨率空间流场）](evidence/highres-fluid-v1/README.md) · [laminar-fluid-18d-v1（18D 层流矢量场）](evidence/laminar-fluid-18d-v1/README.md) · [**mac-ns-fluid-v1（8×8×8 MAC NS 与闭环/封闭盒流体）**](evidence/mac-ns-fluid-v1/README.md) · [实验总索引](experiments.md)；  
 > - **全部缩写、数学符号与变量字典**见 [全仓参数与符号总定义表 `graph-parameter-terms.md`](graph-parameter-terms.md)；项目概览与当前开放问题见 [README.md](../README.md)；文献核验见 [reference.md](reference.md)；历史早期档案已封存于 Git Tag `archive/pre-v3-2026-12-01`。
 
 ---
@@ -64,7 +64,8 @@
 5. **Route-B 空间高斯场局域探索与特权读出证伪（`2026-12-03`，`spatial-local-probe`）**：引入 `2D` 圆柱流形 $(z_i, c_i) \in [0, 1] \times S^1$、有序 $G=4$ 高斯发育蓝图与全融合 L2 常驻核 [spatial_local_kernel.py](../experiments/genomic_agent/spatial_local_kernel.py)（提速 ~`6.4×`），同时搭建 4 动作严格平衡的 `mirror_s`；结果 `SpatialB_FrozenInternal` 直接与 `SpatialB_Blueprint_G4` 打平，正面证明独立特权读出层 `W_MI` 本身就是最大偷懒拐杖（见 [spatial-readout-free-v1 Part I](evidence/spatial-readout-free-v1/README.md)）。
 6. **无读出统一空间组织（`2026-12-03`，`readout-free-probe`）**：**彻底砍掉 `W_MI` 与独立 `TD(0)` 价值头**，构建全同构阵列 $N_{\text{tot}} = N_{\text{int}} + A$（[readout_free_kernel.py](../experiments/genomic_agent/readout_free_kernel.py)）及 `3 信号 + 13 噪` 4 动作平衡试金石 `mirror_b4`，结合尺度不变稀疏正半波 RMS 侧抑制 `u_rms_pos` 与逐边 `Edge-RMS` 步长自校准，首次实现**零权重回传、零特权读出**下纯局域 `Hebb` 在高噪海中的真实内部去噪（`SNR` 超越对称回传组）（见 [spatial-readout-free-v1 Part II](evidence/spatial-readout-free-v1/README.md)）。
 7. **极简真步进稠密基线与无补丁守恒流场校验（`2026-12-04`，`true-step-act-wb-v1` & `minimal-flow-toy-v1`）**：先在全连接直连 [unified_tissue_kernel.py](../experiments/genomic_agent/unified_tissue_kernel.py) 实证极简 `3D/4D` 基因真展开深度与 `freeze_middle` 读出依赖边界（见 [true-step-act-wb-v1](evidence/true-step-act-wb-v1/README.md)）；随后在独立原型 [minimal_flow_toy.py](../experiments/genomic_agent/minimal_flow_toy.py) 验证三方程质量守恒流场 + $G=3$ 核团发育 + 流场潮汐驱动，证实纯零反传局部演化的极限与 `BPTTBoot` 先验记忆依赖（见 [minimal-flow-toy-v1](evidence/minimal-flow-toy-v1/README.md)）。
-8. **高分辨率无界全演化空间流场（`2026-12-05`，`highres-fluid-v1`）**：在前导 Metropolis 核流体 [kernel_fluid_probe.py](../experiments/genomic_agent/kernel_fluid_probe.py) (`N_mid=64, D=8`) 之上彻底拆除分辨率瓶颈与**全部参数人工上下界**，以高速 v2 NVRTC 内核 [highres_fluid_kernel.py](../experiments/genomic_agent/highres_fluid_kernel.py) 在 $N_{\text{mid}}=192, K_{\text{SYN}}=32, K_{\text{FL}}=32$（严格零直连 `s_to_m_shortcuts=0`）演化时间深度 $D \in \mathbb{Z}_{\ge 1}$ 与全物理/稳态参数，双世界实证 `3D_Fluid_Matched` 胜出 2D 且为 `mirror_b4` 唯一通过因果检验的架构，同时实证淘汰逐拍 Rademacher 节点微扰白噪声并暴露高维核团 `DEV` 过拟合陷阱与物理耦合参数冗余（见 [highres-fluid-v1](evidence/highres-fluid-v1/README.md)）。
+8. **高分辨率无界全演化空间流场与 18D 层流矢量场（`2026-12-05`，`highres-fluid-v1` & `laminar-fluid-18d-v1`）**：在前导 Metropolis 核流体 [kernel_fluid_probe.py](../experiments/genomic_agent/kernel_fluid_probe.py) 与对称密度流体 [highres_fluid_kernel.py](../experiments/genomic_agent/highres_fluid_kernel.py) 之上，进一步以减法重构 [laminar_fluid_kernel.py](../experiments/genomic_agent/laminar_fluid_kernel.py) + 18D Speciated SHADE [highres_fluid_genetics.py](../experiments/genomic_agent/highres_fluid_genetics.py) 消除了 `mirror_b4` 种子分化并定位出 `O(h⁴)` 深度断流坍缩（见 [highres-fluid-v1](evidence/highres-fluid-v1/README.md) 与 [laminar-fluid-18d-v1](evidence/laminar-fluid-18d-v1/README.md)）。
+9. **8×8×8 交错网格 Navier-Stokes 与闭环/封闭盒子流体神经网络（`2026-12-06`–`2026-12-07`，`mac-ns-fluid-v1`）**：通过 `h_bar` 中心化（V0）打破后半区静默断流，在 8×8×8 MAC 交错网格频谱投影流体与 L2 束流融合核之上对照开环三臂 `A/B/C`（[mac_ns_v2_abc.py](../experiments/genomic_agent/mac_ns_v2_abc.py)），拆穿感官泵压的“开环退化”后移除感官压力源、恢复双向神经元体力与 `P2G` 散射（[mac_ns_v3_neuforce.py](../experiments/genomic_agent/mac_ns_v3_neuforce.py)）首次证实**真因果流体耦合**，进一步通过 3D 可视化诊断出周期 `y/z` 均匀风模态病根并重构为六壁封闭盒子 `[0, 1]^3`（[mac_ns_v4_box.py](../experiments/genomic_agent/mac_ns_v4_box.py)，见 [mac-ns-fluid-v1](evidence/mac-ns-fluid-v1/README.md)）。
 
 ---
 
@@ -141,7 +142,7 @@
 ## 五、照妖镜测试谱系与统一无读出空间组织前沿设计
 
 > [!NOTE]
-> **当前演进态势声明**：`minimal-graph-v2`（1 跳对称回传参考底盘）、`spatial-local-probe`（Route-B）、`readout-free-probe`、`true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1` 与 **`laminar-fluid-18d-v1`（减法层流矢量场 + 18D 解耦 Speciated SHADE）** 均已完成受控盲测与诊断验证；当前已完成“无密度/无对称流体图减法重构 + 18D 正交约简 + 动态隔离 `dev` + 延寿 `era_len=2400`”闭环并突破稠密直连基线，下一步物理攻关聚焦打破沿深度 $x \in [0, 1]$ 的 `O(h⁴)` 断流坍缩及提升 `rev4` 旧规则保持，待全项过关后再重构 `experiments/genomic_agent/v3_*.py` 正式落库。
+> **当前演进态势声明**：`minimal-graph-v2`、`spatial-readout-free-v1`、`true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1`、`laminar-fluid-18d-v1` 与 **`mac-ns-fluid-v1`（V0 `h_bar` 中心化 + V1/V2 8×8×8 交错网格 NS + V3 闭环神经体力）** 均已完成受控盲测与因果/消融诊断；当前已凭借闭环 V3 打破开环退化、通过 3D 可视化锁定 `y/z` 周期边界无阻尼均匀直流风病根，并已完成六壁封闭盒子 **`[0, 1]^3` `mac_ns_v4_box.py`**（`DST-I / DCT-II` 频谱投影、欧氏有界 `K_SYN=32`）全部 NVRTC 预检（3 种子演化训练进行中），同步继续保留 `rev4` 旧规则保持为重点长期瓶颈，待全项过关后再正式重构 `experiments/genomic_agent/v3_*.py`。
 
 ### 5.1 照妖镜世界谱系：从 A/B 初版到 4 动作严格平衡试金石（`mirror_s` / `mirror_b4`）
 
@@ -211,6 +212,15 @@
 1. **减法层流物理方程**：彻底废除标量密度 $\rho$、质量守恒平流、压力梯度 $c_p$、对称无向流体图 `fl_nb`、`l_field`、`h_bar / lam_bar`、`cov_mix`、`r_floor` 与 `0.05` 硬下限；仅保留单一有向稀疏突触邻域 `syn_nb`（$K_{\text{SYN}}=32$，`s_to_m_shortcuts=0`）、有向层流黏性混合 $\vec{v}_{\text{lam},i} = (1-\mu_{\text{visc},i})\vec{v}_i + \mu_{\text{visc},i}\tilde{\vec{v}}_{\text{nb},i}$、带符号无界正/抑双驱动 $c_{f,\text{pos}}, c_{f,\text{neg}} \in \mathbb{R}$（正推/负阻尼/`0` 静止）、无截断矢量定向增益 $\alpha_{j\to i}=\exp(c_\alpha \hat{v}_i\cdot\hat{u}_{j\to i})$、双极负逻辑迹 $s_{\text{trace},i}=h_i^+-\beta_{\text{neg},i}h_i^-$ 与局部流速门控靶向可塑性 $\gamma_{ij}=\eta_{w,i}\|\vec{v}_i\||\delta e_{ij}|$；
 2. **18D 三块正交基因 + Speciated SHADE**：按试次时间常数正交折算 `eta_th_trial, lam_th_trial, lam_c_trial, lam_e_trial` 及无界 `headroom / lr_abs / beta_neg / mu_visc / c_f_pos_ss / c_f_neg_ss / c_alpha`，配合归一化表型动态分种 `current-to-pbest/1`、动态重抽隔离 `dev` 与静态 `VAL_DEV_SEEDS` 选冠、延寿至 `era_len=2400`；
 3. **机理定位（深度断流 `O(h⁴)` 坍缩）**：时间平均流场骨架虽已收稳，但沿深度 $x\in[0,1]$ 因半波整流衰减叠加 `push` 与 `e` 乘积形成 `O(h⁴)` 马太效应，导致 $x>0.6$ 及全部运动出口层流速与改变量趋近于零，明确下一步核心机理修正方向。
+
+### 5.6 8×8×8 交错网格 Navier-Stokes 与闭环/封闭盒耦合演进（`mac-ns-fluid-v1`）
+
+为打破 18D 层流沿深度的 `O(h⁴)` 断流衰减，并在三维宏观物理场上实现非局部压力传播与可塑性耦合，研究沿 V0 -> V1 -> V2 -> V3 -> V4 五步严格单因子受控推进（源码见 [mac_ns_v2_abc.py](../experiments/genomic_agent/mac_ns_v2_abc.py)、[mac_ns_v3_neuforce.py](../experiments/genomic_agent/mac_ns_v3_neuforce.py) 与 [mac_ns_v4_box.py](../experiments/genomic_agent/mac_ns_v4_box.py)，全表数值与可视化入口见 [mac-ns-fluid-v1 证据报告](evidence/mac-ns-fluid-v1/README.md)）：
+
+1. **V0 稳态滑窗中心化 `h_bar` 突破**：在前向活性端引入节点自维护慢滑动基线 $\bar{h}_i \leftarrow (1-\lambda_{\bar{h}})\bar{h}_i + \lambda_{\bar{h}}\tilde{u}_i$（与局部门控突触去直流结合），以平衡稳态唤醒深层节点传播并消除单极沉默。
+2. **V1/V2 8×8×8 MAC 交错网格不可压 Navier-Stokes 与开环退化诊断**：在 `8×8×8` Staggered MAC 网格上用精确正交特征模态（`DST-I` 法向边界 + `DCT-II` 周期切向，`div=0` 零截断投影、半拉格朗日回溯与三维扩散阻尼 $\nu, \mu_{\text{visc}}, \gamma_p$）耦合 L2 常驻突触矩阵，并将内部特征维度扩展为 Arm A (`23D`, 纯 `c_in * P2G(|obs|)`)、Arm B (`24D`, 带符号 `c_sgn * P2G(obs)`) 与 Arm C (`36D`, 被动双极染料 `C+ / C-` 输运)；受控冻结实验 `frozen_fluid` 实证 V2 开环感官泵压存在“流场冻结不掉分”的开环退化特征，证明仅凭感官外力不足以令流体参与实时计算。
+3. **V3 闭环神经体力（25D `mac_ns_v3_neuforce.py`）与周期均匀风病根**：完全移除感官壁压力源（`S_p = 0`、取消 `c_in`），仅由内部/运动神经元的正激活 $h_i^+$ 与负抑制态 $h_i^-$ 经三线性 `P2G` 向 8×8×8 流体施加沿局部因果通量 $\vec{j}_i$ 与速度方向的三维体力（受无界 $c_{f,\text{pos}}, c_{f,\text{neg}} \in \mathbb{R}$ 与饱和阈值 $j_{\text{sat}}$ 控制），流体内部完全通过散度压 $-\nabla \cdot \vec{v}$ 自生压力梯度。冻结与去力消融首次证实神经网络对流场的强真实因果依赖；但 3D 流场交互检查揭示两重物理隐患：（a）`196` 个离散单元在 `512` 体素中存在稀疏空置叠加极低 `h_target`；（b）`[0, 1]_x × T^2` 的周期 `y/z` 边界存在零耗散 zero-wavenumber `(0,0,0)` 横向 `(vy, vz)` 常风模态，导致演化收束于绕环面平移的全局均匀风而丧失局部三维空间旋度分化。
+4. **V4 六壁刚性封闭盒子 `[0, 1]^3`（25D `mac_ns_v4_box.py`）**：保持同参数维度 `25D` 做纯净单因子拓扑替换——全部三轴边界替换为不可穿透刚性自由滑移墙（`vx(x=0,1)=0`, `vy(y=0,1)=0`, `vz(z=0,1)=0`，三轴分别采用精确混合正余弦 `DST-I / DCT-II` 谱投影并物理移除 `(0,0,0)` 速度直流模式，且 `K_SYN=32` 与 `P2G / 半拉格朗日 / G2P` 改用欧氏 `[0, 1]^3` 边界钳位，绝不跨墙传送），从数学与物理根源封死全局环面均匀风。
 
 ---
 

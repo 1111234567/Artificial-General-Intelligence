@@ -4,7 +4,12 @@
 
 ## 模块结构
 
-- **`2026-12-05` 极简非对称 3D 层流矢量场与 18D Speciated SHADE 前沿套件（`laminar-fluid-18d-v1`，证据报告见 [laminar-fluid-18d-v1](../../docs/evidence/laminar-fluid-18d-v1/README.md)）**：
+- **`2026-12-06`–`07` 8×8×8 交错网格 Navier-Stokes 与闭环/封闭盒前沿套件（`mac-ns-fluid-v1`，证据报告与 3 套 HTML 可视化见 [mac-ns-fluid-v1](../../docs/evidence/mac-ns-fluid-v1/README.md)）**：
+  - `mac_ns_v2_abc.py`：`384` 线程/块、`2 blocks/SM`、`0B spill` 融合 NVRTC 内核（RTX 4060 Ti 实测 `8.29 M ticks/s`），实现开环三臂受控对照 `Arm A`（23D 绝对感官压 `c_in * P2G(|obs|)`）、`Arm B`（24D 带符号 `c_sgn * P2G(obs)`）与 `Arm C`（36D 输运扩散双极被动染料 `C+ / C-`），含 Speciated SHADE 与 `frozen_fluid / zero_dye` 消融套件。
+  - `mac_ns_v3_neuforce.py`：在 Arm A 上彻底移除感官壁压力源（`S_p=0`、删除 `c_in`），恢复激活 $h^+$ 与抑制 $h^-$ 神经元通过 `P2G` 注入流体三维体力（`c_f_pos, c_f_neg, j_sat` 共 25D），首次证实真双向流体因果耦合（冻结流场/撤力后三种子齐垮塌）。
+  - `mac_ns_v4_box.py`：在 V3 基础上对 `[0, 1]^3` 六壁边界实施纯净单因子替换（三轴混杂 `DST-I / DCT-II` 频谱投影强制六面法向零速、清零 `(0,0,0)` 常风模态与欧氏有界 `K_SYN=32`），根除 `y/z` 周期均匀直流风（RTX 4060 Ti 全 `5` 核 `0B spill`, `4.083 M ticks/s`）。
+  - `tests/test_mac_ns_fluid.py`：6 项纯 CPU 离线回归单测（`6` 份证据 JSON 与 `3` 份 HTML 完整性、23/24/36/25D 解码、`v4` 封闭盒几何与壁面零速度/`zero_forcing`、V2/V3/V4 CPU `(S+M)` 双置换与因果开关）。
+- **`2026-12-05` 极简非对称 3D 层流矢量场与 18D Speciated SHADE 前序套件（`laminar-fluid-18d-v1`，证据报告见 [laminar-fluid-18d-v1](../../docs/evidence/laminar-fluid-18d-v1/README.md)）**：
   - `laminar_fluid_kernel.py`：彻底砍除标量密度 `rho`、质量守恒平流、压力梯度 `c_p`、对称流体图 `fl_nb` 与 `0.05` 截断，重构 `TPN=4` sub-warp 寄存器常驻 NVRTC 内核（`3D_Laminar_{Pl,NP}_{Fast,Diag}` 在 `sm_89` 与 `sm_120` 均达 `regs=72, 0B spill`, `dual_perm_max_diff=0.0`, `s_to_m_shortcuts=0`），实现有向层流黏性混合、无界带符号正/抑双驱动与流速门控可塑性。
   - `highres_fluid_genetics.py`：18D 3 物理连锁块正交参数化、Speciated SHADE（`n_pop=48`, `evo_gens=80`, `era_len=2400`）、动态重抽 `dev` + 静态 `VAL_DEV_SEEDS` 选冠、双轨盲测（`3×2400` 与 `3×1200`）与 `scripts.scheduler` 双卡 LPT 动态工作窃取。
 - **`2026-12-05` 无界演化高分辨率 3D 稀疏空间流场前序对照套件（`highres-fluid-v1`，证据报告见 [highres-fluid-v1](../../docs/evidence/highres-fluid-v1/README.md)）**：
@@ -36,15 +41,21 @@
   - `v2_organism.py`：单迹局部突触 `W_rec_delta / W_act_delta`（移除 `v1` 隐藏快慢双迹）、精度归一化端口等变惊奇标量、`detach_pred_from_h` 预测头梯度隔离选项、`zero_h_on_delay` 与细胞敲除 `lesion_mask` 因果钩子。
   - `multi_scale_world.py`：共享 `_BaseMultiEraCausalWorld` 基座与 `MultiScaleCausalWorld`（5 时代 `840` 拍，带随机 `(1, 2, 4)` 拍黑窗工作记忆检验）及 `ContinualRevisit6EraWorld`（`555` 拍 6 时代无重置反复回访流 `r0 -> r1 -> r0 -> r2 -> r1 -> r0`）。
   - `v2_evolve.py` / `v2_evaluate.py` / `v2_ablate_and_scale.py`：零深拷贝张量复用胚胎期混合训练（`DEV_WORLD_SEEDS = 5101..5105`）、`EVAL_WORLD_SEEDS = 5201..5220` 全盲 `n=20` 评测、`exp2a~exp3b` 一键复现驱动，正式汇总见 [genomic-agent-v2 证据报告](../../docs/evidence/genomic-agent-v2/README.md)。
-  - [单元测试说明](tests/README.md)（[test_highres_fluid_genetics.py](tests/test_highres_fluid_genetics.py) + [test_fluid_and_tissue_probes.py](tests/test_fluid_and_tissue_probes.py) + [test_minimal_graph.py](tests/test_minimal_graph.py) + [test_genomic_agent_v3.py](tests/test_genomic_agent_v3.py) + [test_genomic_agent_v2.py](tests/test_genomic_agent_v2.py) + 只读 [test_genomic_agent.py](tests/test_genomic_agent.py)）。
+  - [单元测试说明](tests/README.md)（[test_mac_ns_fluid.py](tests/test_mac_ns_fluid.py) + [test_highres_fluid_genetics.py](tests/test_highres_fluid_genetics.py) + [test_fluid_and_tissue_probes.py](tests/test_fluid_and_tissue_probes.py) + [test_minimal_graph.py](tests/test_minimal_graph.py) + [test_genomic_agent_v3.py](tests/test_genomic_agent_v3.py) + [test_genomic_agent_v2.py](tests/test_genomic_agent_v2.py) + 只读 [test_genomic_agent.py](tests/test_genomic_agent.py)）。
 - **`genomic-agent-v1`（已冻结首轮原型基线，保持只读不改动）**：
   - `world.py` / `genome.py` / `organism.py` / `evolve.py` / `evaluate.py` / `tests/test_genomic_agent.py`：首轮 `674` vs `69` 参数原型，正式结果见 [genomic-agent-v1 证据报告](../../docs/evidence/genomic-agent-v1/README.md)。
 
 ## 常用运行命令
 
 ```powershell
-# 运行 genomic_agent 全套离线单测（6 套共 40 项）
+# 运行 genomic_agent 全套离线单测（7 套共 46 项）
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent
+
+# 运行 2026-12-06–07 8×8×8 MAC Navier-Stokes V2/V3/V4 预检、训练与评测（CUDA）
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v4_box --mode preflight
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v4_box --mode train --train-seed 0
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v3_neuforce --mode preflight
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v2_abc --preflight-only
 
 # 运行 2026-12-05 18D 极简非对称 3D 层流预检与双卡 LPT 演化（laminar-fluid-18d-v1）
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.highres_fluid_genetics --preflight --device cuda

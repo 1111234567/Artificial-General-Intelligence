@@ -1,6 +1,6 @@
 # 图模型的参数、缩写、数学符号与代码变量总定义表
 
-> 本文档为全仓统一的术语与符号辞典（更新于 `2026-12-05`），对设计主文档 [design.md](design.md)、实验总索引 [experiments.md](experiments.md)、各期正式证据报告 [evidence/](evidence/README.md) 以及实验代码中出现的**全部缩写、数学符号、代码变量、测试世界、实验臂、诊断与统计指标**作出唯一精确定义（涵盖 `true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1` 与 **`laminar-fluid-18d-v1`**）。
+> 本文档为全仓统一的术语与符号辞典（更新于 `2026-12-07`），对设计主文档 [design.md](design.md)、实验总索引 [experiments.md](experiments.md)、各期正式证据报告 [evidence/](evidence/README.md) 以及实验代码中出现的**全部缩写、数学符号、代码变量、测试世界、实验臂、诊断与统计指标**作出唯一精确定义（涵盖 `true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1`、`laminar-fluid-18d-v1` 与 **`mac-ns-fluid-v1`**）。
 
 本文档采用项目基本约定：**图模型中的“成年参数”指全部偏置、接线和权重**；在基因发育路线中，必须把**演化优化的压缩发育基因组参数**与**按 `birth_seed` 重抽生成的成年突触槽位**严格分开计数。对固定节点集合的早期图，记为 $P = (b, M, W)$：
 
@@ -16,7 +16,7 @@
 | 生内快权重 $F$ | 随单次生命经历按局部三因子收缩 Delta 规则实时改写的快突触矩阵；与跨生命演化的慢权重 $W$、瞬时活动 $h$ 分开计量并在消融中分别清零验证。 |
 | 资格迹与传出副本 | 行动时刻将局部动作极性（$e_{\text{post}}$）与慢滞留状态键（$k_{\text{elig}}$）绑定并跨延迟等待衰减的局部痕迹；仅在延迟全局标量多巴胺脉冲到达时触发写入并消费，确保静默窗零漂移。 |
 | 休眠储备与活跃掩码 | 自主演化谱系中预留的休眠神经元池及按收益停滞/骤降触发募集的布尔活跃掩码；报告参数量时分别标明当前活跃参数数与节点上限容量。 |
-| 压缩发育基因组参数 | `genomic-agent` 系列及 `minimal-graph-v1/v2`、`spatial-local-probe`、`readout-free-probe`、`true-step-act-wb`（`3..4` 维）、`minimal-flow-toy`（`9..48` 维）、`highres-fluid`（`13..56` 维，纯自然域无截断）与 **`laminar-fluid-18d-v1`**（`18` 维三物理连锁块解耦基因）在胚胎/演化期优化、成年期彻底冻结的低维基因编码参数总量（早期生物拟真版为 `140 / 280 / 560` 维）；不直接存储任何具体任务的突触权重。 |
+| 压缩发育基因组参数 | `genomic-agent` 系列及 `minimal-graph-v1/v2`、`spatial-local-probe`、`readout-free-probe`、`true-step-act-wb`（`3..4` 维）、`minimal-flow-toy`（`9..48` 维）、`highres-fluid`（`13..56` 维）、`laminar-fluid-18d-v1`（`18` 维）与 **`mac-ns-fluid-v1`**（`19..36` 维，含 `V2` `23/24/36D` 与闭环/封闭盒 `V3/V4` `25D`）在胚胎/演化期优化、成年期彻底冻结的低维基因编码参数总量（早期生物拟真版为 `140 / 280 / 560` 维）；不直接存储任何具体任务的突触权重。 |
 | 成年突触槽位 | 出生时刻由发育规则重抽 `birth_seed` 生成并在成年期于 `torch.no_grad()` 内就地自修改的全部有向边/读出连接总数（如 $N=64, P=12, A=5$ 时为 `6,332` 条、$N=128$ 零样本扩脑为 `20,796` 条；统一无读出组织 $N_{\text{tot}}=64, P=16, A=4$ 时最多包含 $(P + N_{\text{tot}}) \times N_{\text{tot}} = 5,120$ 条有向入边地址），须与发育基因组参数量分别报告。 |
 
 **完整寻址**指所有偏置和全部有序节点对（包括自身）都可以选到。**完整操作**还要求已有边能独立调权或退出、缺边能连入并给定初值，且写入器自身没有保护行。写入是否受额外约束另行记录，如数值限幅、强连通保护、单次命令数。一次写入能执行、模型曾经自主发出该操作、该操作改善未来学习，是三个不同的验证问题（早期逐地址执行器验证记录封存于 Git Tag `archive/pre-v3-2026-12-01`）。
@@ -141,6 +141,11 @@
 | `MultiNuclei_{3D,2D}_Fluid_{Full,Dam}` / `Uniform_3D_Fluid_Dam` / `MultiNuclei_3D_NoFluid` / `*_BPTTBoot` | `minimal_flow_toy` | `9 / 45 / 48` | 无补丁三方程质量守恒流场 `9` 臂对照：`5` 支纯零反传局部可塑性臂对比 `3D/2D`、`G=3` 核团 vs 均匀、流场开关及 `dam_only` 仅抑阻门控；另有 `4` 支 `BPTTBoot`（出生前 `40` 步动作先验微调初权）对照组。 |
 | `3D_Fluid_Matched` / `2D_Fluid_HighRes` / `2D_NoFluid_HighRes` / `2D_Fluid_MultiNuclei` / `2D_Fluid_EvolvedNoise` | `highres_fluid_probe` | `20 / 13 / 56 / 22` | 高分辨率（`N_mid=192, K_SYN=32, K_FL<=32, s_to_m_shortcuts=0`）无人工上下界 `5` 臂对照：检验 `3D` vs `2D` 圆柱流场（同 `20D`）、有/无流场（`13D`）、`G=3` 多核团（`56D`）与可演化 Rademacher 微扰白噪（`22D`）；Stage-1 固定浅深 `D=8` 原型另见 `kernel_fluid_probe` 七臂。 |
 | `3D_Laminar_SHADE_18D` | `laminar-fluid-18d-v1` (`highres_fluid_genetics`) | `18` | 极简非对称 3D 层流矢量场 + 18D 三物理块解耦基因组 + Speciated SHADE 演进主线：砍除 `rho / fl_nb / c_p / 0.05` 截断，以单一有向 `syn_nb` + 层流混合 + 无界带符号正/抑双驱动 + 流速门控可塑性配合 `era_len=2400` 跑通双世界与 5 项因果对照。 |
+| `control_bneg / hbar_only / hbar_qctr / bipolar_raw / bipolar_sym_th` | `mac-ns-fluid-v1` (V0 前导消融) | `18..19` | 在 18D 层流基础上检验慢滑均值去中心化 `h_bar`（`hbar_only` 大幅提分）与负极性直接传输对照（`bipolar_*`）。 |
+| `ns_hbar_{vhat,decoupled}` / `mac_ns_hbar_{vhat,decoupled}` | `mac-ns-fluid-v1` (V1 流体对比) | `19 / 20` | 图有限体积压强-速度 NS 流体与第一代 `[0, 1]_x × T^2` 8×8×8 交错网格 MAC NS 频谱求解器，首次将 `mirror_s_long` `Eval 2400` 平均 `commit_acc` 推过 `0.53`、净回报转正。 |
+| `mac_v2_abs` (`Arm A`) / `mac_v2_signed` (`Arm B`) / `mac_v2_dye` (`Arm C`) | `mac-ns-fluid-v1` (`mac_ns_v2_abc.py`) | `23 / 24 / 36` | V2 开环三臂受控对照：纯无符号感官泵压 `c_in*P2G(|obs|)`（Arm A）、增设带符号 `c_sgn*P2G(obs)`（Arm B）与新增 MAC 双极被动染料 `C+ / C-` 输运与调质（Arm C）；后经 `frozen_fluid` 检出开环泵压退化。 |
+| `mac_v3_neuforce` | `mac-ns-fluid-v1` (`mac_ns_v3_neuforce.py`) | `25` | V3 闭环神经体力：彻底移除感官壁压力源（`S_p=0`），恢复激活 $h^+$ 与抑制 $h^-$ 神经元三维体力（`c_f_pos, c_f_neg, j_sat`）注入流体，首次实现 `frozen_fluid / zero_force` 强因果崩塌耦合，并定位出周期 `y/z` 均匀风与稀疏度瓶颈。 |
+| `mac_v4_box` | `mac-ns-fluid-v1` (`mac_ns_v4_box.py`) | `25` | V4 六壁刚性封闭盒 `[0, 1]^3`：在 V3 基础上仅做单因子拓扑边界改造（`DST-I / DCT-II` 混杂谱投影强制六面法向零速、清零 `(0,0,0)` 速度直流模式与欧氏有界 `K_SYN=32`），根除环面均匀常风（预检全通、训练中）。 |
 
 ---
 
@@ -228,6 +233,8 @@
 | `alpha_std` | 流场矢量定向门控标准差 | 统计突触定向增益 $\alpha_{j\to i}=\exp(c_\alpha \hat{v}_i\cdot\hat{u}_{j\to i})$ 在组织边上的离散标准差，衡量 3D 矢量场方向挑选通路是否真正激活（如 `mirror_s_long s0` 达 `0.090..0.139`）。 |
 | `RewTick` / `AllTick` / `TAU_SLOW` / `BPTTBoot` / `BPTT_BOOT_TRIALS` | 真步进刷新节拍与引导对照 | `TAU_SLOW = 0.05` 慢基线时间常数；`RewTick` 仅在提交微步 $\tau = D-1$ 刷新价值与权重，`AllTick` 则在全部 $D$ 微步持续驱动更新；`BPTTBoot` 为 `minimal-flow-toy` 中出生前 `BPTT_BOOT_TRIALS = 40` 步反向传播预热初权对照组。 |
 | `g_mat` / `g_{uv}`, `M_tr` / `V_sq`, $\beta_1, \beta_2$, `inv_bc1` / `inv_bc2`, $\varepsilon$ (`ADAPT_EPS`) | 局域元可塑性自适应一二阶统计量 | 边局部梯度驱动 $g_{uv} = \text{mod}_u \cdot e_{uv}$；一阶动量态 `M_tr` / $M_{uv}$（仅 `v2` 带 $\beta_1 \in [0, 0.95]$）、二阶累积均方态 `V_sq` / $V_{uv}$（`v2` $\beta_2 \in [0.50, 0.995]$、`readout-free` $\beta_2 \in [0.80, 0.998]$），偏差修正系数 `inv_bc1 / inv_bc2` $= 1 / \max(1 - \beta_{1,2}^t,\; 10^{-6})$，分母稳定项 $\varepsilon = 10^{-4}$ (`readout-free`) 或 `ADAPT_EPS = 1e-5` (`v2`)，执行逐边自定标步长（无动量仅用 RMS 称 `Edge-RMS`）。 |
+| `grid_vx/vy/vz`, `grid_p`, `grid_dp/dm`, `MAC (8×8×8)`, `P2G / G2P`, `DST-I / DCT-II` | `mac-ns-fluid-v1` 交错网格流场与频谱投影算子 | 8×8×8 交错网格（Staggered Marker-and-Cell）三维速度面与单元压强场、`C+ / C-` 双极被动化学染色场；三线性颗粒网格双向插值 `P2G / G2P`；混合正弦-余弦正交频谱不可压零散度投影（V1–V3 为 `DST-I_x × DCT-II_{y,z}` 半周期域；V4 封闭盒为三轴 `DST-I / DCT-II` 强制六壁法向零速度 `wall0 = 0.0` 并切除速度 `(0,0,0)` 常风模态）。 |
+| `h_bar / lam_hbar`, `c_in / c_sgn`, `j_sat`, `gamma_p`, `v_sat / v_sat_pl`, `beta_flow_pl`, `w_pl_d{p,m} / w_u_d{p,m} / b_pl_dye` | `mac-ns-fluid-v1` 基因与耦合参数 | `h_bar / lam_hbar`：节点慢滑平均去直流状态与试次衰减率；`c_in / c_sgn`：V2 开环感官壁绝对/有符号泵压权重；`j_sat`：V3/V4 神经元局部因果通量 $\vec{j}_i$ 驱动流体的非线性饱和尺度；`gamma_p`：流场压强自衰系数 `(1-gamma_p) p`；`v_sat / v_sat_pl / beta_flow_pl`：前向定向束流速度饱和、可塑性速度门控饱和及流速门控/直连混比；`w_*_dp/dm / b_pl_dye`：Arm C 被动染料对膜电位与可塑性的调制权偏置。 |
 
 ---
 
@@ -239,7 +246,8 @@
 |---|---|---|
 | `overall_return` / `ret` | 全局平均每拍净收益 | 跨全部 $T$ 拍的总奖励平均值（若设为零代谢偏置则在正对 `+1.0`、错答 `-1.0` 下对应提交步准确率直接变换：$2 \times \text{acc} - 1$ 于纯提交流，或带等待计税的连续流总分），为演化搜索的唯一单一优化适应度目标（无任何拼盘辅助项）。 |
 | `commit_acc` / `acc` | 全部提交步平均准确率 | 只在需要做决策输出的触发步（`READY` / `COMMIT` 步）统计智能体选中唯一正确目标动作的总体比例（4 选 1 严格平衡任务下纯蒙猜基线为 **`0.2500`**）。 |
-| `era0_late_acc` / `e0`, `era1_late_acc` / `e1` | Era 0 / Era 1 末期稳定掌握准确率 | 在规则切换前首个及第二个时代的后半段（规则稳定掌握后）动作提交准确率，评估**单规则可学性极限与新规则从冲突中恢复学习能力**。 |
+| `era0_late_acc` / `e0`, `era1_late_acc` / `e1`, `late3_mean_acc_300` | Era 0 / Era 1 末期与三时代末 300 步均值准确率 | 在规则切换前首个及第二个时代的后半段（规则稳定掌握后）动作提交准确率，`late3_mean_acc_300`（及 `late3_mean_acc_100`）为 E0/E1/E2 末段窗口平均准确率，用于衡量**单规则可学性极限与跨切换后期掌握水平**（配合外部只读 `score_mask` 计算 `per_era_late_25pct` 单适应度，不向智能体泄露 `era_id`）。 |
+| `curl_rms`, `div_rms`, `sp_dir_div`, `transverse_speed_mean` | `mac-ns-fluid-v1` 三维宏观涡旋与均匀风诊断量 | 分别统计 8×8×8 网格三维涡量 $\nabla \times \vec{v}$ 均方根、离散速度散度 $\nabla \cdot \vec{v}$ 均方根、神经网络内部流场空间方向多样性 `sp_dir_div` 及 `y/z` 横向平均风速（用以量化 V3 周期环面均匀直流风退化 vs V4 封闭盒涡旋分解）。 |
 | `post_switch_acc` / `post`, `post_switch_return` | 规则发生切换后的全局平均表现 | 跨越 Era 0 首次边界切入 Era 1 错排与 Era 2 回访后的全段平均准确率与平均回报（剥离初始容易学习的 Era 0，直接衡量**非平稳迁移适应**）。 |
 | `revisit_first4_acc` / `rev4`, `revisit_first8_acc` / `rev8` | 旧规则突然回归后前 4 / 前 8 个提交回合准确率 | 当规则从冲突的 `r1` 毫无征兆突然切回老规则 `r0` 后，最开始仅有的 `4` 次或 `8` 次交手内智能体表现如何（**直接揭露系统是否真正保住了旧规则慢骨架，而非仅仅每次快速推翻重学**；如模型只会快速覆盖重学，哪怕后期分极高，`rev4` 仍会跌到 `0.02..0.25` 甚至低于随机线）。 |
 | `delay_commit_acc`, `long_delay`, `probe_efficiency`, `old_return_first3_acc` (`old3`) | 早期基准细分准确率与探针指标 | 分别为变长等待黑窗后提交准确率、最长黑窗 `d=4` 准确率、通过探针动作试出未知规则的净效率与老规则重访前 3 次尝试准确率。 |
@@ -267,6 +275,7 @@
 | `dead_motor_frac` / `active_motor_mean` | **运动出口失活率与平均激活数**：前者检测噪声打死出口的比例，后者接近 `4.0`（如 `3.9991`）时指示四出口全开饱和作弊（忽略输入按常数输出）。 |
 | `min_rho` / `mass_drift_max` / `v_norm` / `vx_mean` | **空间流场守恒与动力学健康度**：最低节点密度、全生命期总质量相对 `N_tis` 的最大误差漂移、平均流速模长及 $x$ 轴净流速。 |
 | `freeze_middle` / `random_rewire` | **机械因果控制（冻结内部 / 端口置换）**：`freeze_middle` 冻结全部 `0..N_mid-1` 中间节点可塑性，检测学习是否仅发生在表层读出（`true-step-act-wb-v1`）；注：`random_rewire` 在 `highres_fluid_probe` 与 `unified_tissue_probe` 中实为联合置换 `S/M` 外部端口映射以检验无坐标置换不变性（与 `v2` 重连内部拓扑语义区分）。 |
+| `frozen_fluid` / `zero_force` / `zero_cfneg` / `zero_csgn` / `zero_dye_{all,pl_only,u_only}` | **MAC 流体耦合机理拆解消融（`mac-ns-fluid-v1`）**：`frozen_fluid` 将全部流场状态冻结为零（校验神经网络是否真正因果依赖物理流体）；`zero_force` 同时置零神经元体力项 $c_{f,\text{pos}}=c_{f,\text{neg}}=0$；`zero_cfneg` 仅置零抑制态体力项 $c_{f,\text{neg}}=0$；`zero_csgn` 置零 Arm B 有符号源；`zero_dye_*` 分别屏蔽 Arm C 被动染料全部/塑性/电位通道。 |
 | `brain_dead_max_abs_logit` / `brain_dead_wd` / `brain_dead_logits` | **脑死亡零偏置安全检查**：所有神经元 `lm=0` 全灭时强制所有动态更新和输出 logits 严格为 `0.0`（杜绝任何外挂全局偏置兜底作弊）。 |
 | `dual_perm` / `dual_perm_trained` / `dual_perm_max_diff` (`port_perm`, `action_perm`) | **纯 FP32 双端排列精确等变性校验**：同时对环境端口映射 `port_perm`（`S`）与动作通道 `action_perm`（`M`）施加随机排列并对应重排个体状态，验证在关闭 TF32 的纯 FP32 下两次轨迹输出误差与动作索引不匹配次数严格为 **`0.0`**。 |
 | `mup` ratios | **$\mu$P 尺度不变性校验**：在 `readout_free_kernel.py --verify` 下跨 $N_{\text{tot}} \in \{32, 64, 128\}$ 检查入流总标准差比例严格处于稳定包络内（实测比值 $< 1.20$）。 |
