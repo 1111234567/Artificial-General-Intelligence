@@ -1413,7 +1413,7 @@ table.ui-table tbody tr:hover {
 
           <div class="ctrl-row sep-top">
             <div class="ctrl-group">
-              <label class="chk-pill"><input id="chk-particles" type="checkbox" checked /><span>RK2 粒子流线</span></label>
+              <label class="chk-pill"><input id="chk-particles" type="checkbox" checked /><span>3D 流线 (静:丝带 / 播:粒子)</span></label>
               <label class="chk-pill"><input id="chk-arrows" type="checkbox" checked /><span>3D 矢量箭头</span></label>
               <label class="chk-pill"><input id="chk-neurons" type="checkbox" checked /><span>神经元与端口</span></label>
             </div>
@@ -1529,16 +1529,17 @@ table.ui-table tbody tr:hover {
 
             <div class="row-wrap" style="gap:8px;">
               <div class="row-wrap">
-                <button id="btn-play" class="btn-primary">▶ 播放</button>
-                <button id="btn-prev">◀ 上一帧</button>
-                <button id="btn-next">下一帧 ▶</button>
+                <button id="btn-play" class="btn-primary">▶ 播放动画</button>
+                <button id="btn-prev" title="上一关键帧">◀</button>
+                <button id="btn-next" title="下一关键帧">▶</button>
                 <button id="btn-speed" class="mono">1×</button>
+                <label class="chk-pill"><input id="chk-loop" type="checkbox" checked /><span>循环</span></label>
               </div>
-              <input id="rng-frame" type="range" min="0" max="1" value="0" style="flex:1;min-width:140px;" />
+              <input id="rng-frame" type="range" min="0" max="1" step="0.01" value="0" style="flex:1;min-width:140px;" />
               <span id="lbl-frame" class="mono tabular muted" style="font-size:12px;">—</span>
             </div>
 
-            <div class="row-wrap" id="milestone-bar"></div>
+            <div class="row-wrap" id="chapter-bar"></div>
           </div>
         </div>
       </div>
@@ -1641,7 +1642,13 @@ table.ui-table tbody tr:hover {
         leftId: defaultLeft,
         rightId: defaultRight,
         sharedCompareScale: false,
-        frameIdx: defaultFrameIdx,
+        playhead: defaultFrameIdx,
+        chapterId: "all",
+        chapterStart: 0,
+        chapterEnd: Math.max(0, K_FRAMES.length - 1),
+        loop: true,
+        endHold: 0,
+        lastTelTs: 0,
         playing: false,
         speed: 1,
         velMode: "full",
@@ -1883,6 +1890,144 @@ table.ui-table tbody tr:hover {
         return res;
       }
 
+      const pDim = (WORLD.frames[0] && WORLD.frames[0].obs) ? WORLD.frames[0].obs.length : 16;
+      function makeInterpBuf() {
+        return {
+          vx: new Float32Array(512),
+          vy: new Float32Array(512),
+          vz: new Float32Array(512),
+          p: new Float32Array(512),
+          h: new Float32Array(196),
+          dp: new Float32Array(512),
+          dm: new Float32Array(512),
+          obs: new Float32Array(pDim),
+        };
+      }
+
+      function lerpMeta(m0, m1, s, u, i0, i1) {
+        const nearest = u < 0.5 ? m0 : m1;
+        const mixOpt = (a, b) => (a === null || a === undefined || b === null || b === undefined)
+          ? (u < 0.5 ? a : b)
+          : (a + (b - a) * s);
+        const out = {
+          k: Math.round(m0.k + (m1.k - m0.k) * u),
+          era: nearest.era,
+          s_vx: m0.s_vx + (m1.s_vx - m0.s_vx) * s,
+          s_vy: m0.s_vy + (m1.s_vy - m0.s_vy) * s,
+          s_vz: m0.s_vz + (m1.s_vz - m0.s_vz) * s,
+          p_min: m0.p_min + (m1.p_min - m0.p_min) * s,
+          p_max: m0.p_max + (m1.p_max - m0.p_max) * s,
+          v_norm: m0.v_norm + (m1.v_norm - m0.v_norm) * s,
+          vx_align: m0.vx_align + (m1.vx_align - m0.vx_align) * s,
+          transv: m0.transv + (m1.transv - m0.transv) * s,
+          vx_efrac: mixOpt(m0.vx_efrac, m1.vx_efrac),
+          spatial_div: mixOpt(m0.spatial_div, m1.spatial_div),
+          p_mean: m0.p_mean + (m1.p_mean - m0.p_mean) * s,
+          p_abs_mean: mixOpt(m0.p_abs_mean, m1.p_abs_mean),
+          div_rms: m0.div_rms + (m1.div_rms - m0.div_rms) * s,
+          W_rms: m0.W_rms + (m1.W_rms - m0.W_rms) * s,
+          acc: mixOpt(m0.acc, m1.acc),
+          act: nearest.act,
+          hit: nearest.hit,
+        };
+        if (m0.dp_max !== undefined || m1.dp_max !== undefined) {
+          out.dp_max = mixOpt(m0.dp_max || 0, m1.dp_max || 0);
+          out.dm_max = mixOpt(m0.dm_max || 0, m1.dm_max || 0);
+          out.dp_sat = mixOpt(m0.dp_sat || 0, m1.dp_sat || 0);
+          out.dm_sat = mixOpt(m0.dm_sat || 0, m1.dm_sat || 0);
+          out.m_dye = mixOpt(m0.m_dye || 0, m1.m_dye || 0);
+          out.m_std = mixOpt(m0.m_std || 0, m1.m_std || 0);
+          out.u_bias = mixOpt(m0.u_bias || 0, m1.u_bias || 0);
+        }
+        return out;
+      }
+
+      function getInterpolatedFrame(vp, id, playhead) {
+        const n = K_FRAMES.length;
+        const clamped = Math.max(0, Math.min(n - 1, playhead));
+        const i0 = Math.floor(clamped);
+        const i1 = Math.min(n - 1, i0 + 1);
+        const u = clamped - i0;
+        const f0 = getEffectiveField(id, i0);
+        const wf0 = WORLD.frames[i0];
+        if (u <= 1e-4 || i0 === i1) {
+          return {
+            field: f0,
+            obs: wf0.obs,
+            wf: wf0,
+            i0, i1: i0, u: 0,
+            kDisp: K_FRAMES[i0],
+            eraDisp: wf0.era,
+            isGapJump: false,
+          };
+        }
+        const s = u * u * (3 - 2 * u);
+        const f1 = getEffectiveField(id, i1);
+        const wf1 = WORLD.frames[i1];
+        const buf = vp.interpBuf;
+        const isPer = MODELS[id].boundary_mode === "periodic_yz";
+
+        for (let i = 0; i < 512; i++) {
+          buf.vx[i] = f0.vx[i] + (f1.vx[i] - f0.vx[i]) * s;
+          buf.vy[i] = f0.vy[i] + (f1.vy[i] - f0.vy[i]) * s;
+          buf.vz[i] = f0.vz[i] + (f1.vz[i] - f0.vz[i]) * s;
+          buf.p[i] = f0.p[i] + (f1.p[i] - f0.p[i]) * s;
+        }
+        for (let i = 0; i < 196; i++) {
+          buf.h[i] = f0.h[i] + (f1.h[i] - f0.h[i]) * s;
+        }
+        let dp = null, dm = null;
+        if (f0.dp && f1.dp) {
+          dp = buf.dp; dm = buf.dm;
+          for (let i = 0; i < 512; i++) {
+            dp[i] = f0.dp[i] + (f1.dp[i] - f0.dp[i]) * s;
+            dm[i] = f0.dm[i] + (f1.dm[i] - f0.dm[i]) * s;
+          }
+        }
+        for (let q = 0; q < pDim; q++) {
+          buf.obs[q] = (wf0.obs[q] || 0) + ((wf1.obs[q] || 0) - (wf0.obs[q] || 0)) * s;
+        }
+
+        const { curl, curl_rms, curl_max } = computeCurlMag(buf.vx, buf.vy, buf.vz, isPer);
+        const isDelta = f0.isDelta || f1.isDelta;
+        let deltaMeta = null;
+        if (isDelta) {
+          const dm0 = f0.deltaMeta || { pMin: f0.meta.p_min, pMax: f0.meta.p_max, sVx: f0.meta.s_vx, sVy: f0.meta.s_vy, sVz: f0.meta.s_vz, dpMin: 0, dpMax: f0.meta.dp_max || 0, dmMin: 0, dmMax: f0.meta.dm_max || 0 };
+          const dm1 = f1.deltaMeta || { pMin: f1.meta.p_min, pMax: f1.meta.p_max, sVx: f1.meta.s_vx, sVy: f1.meta.s_vy, sVz: f1.meta.s_vz, dpMin: 0, dpMax: f1.meta.dp_max || 0, dmMin: 0, dmMax: f1.meta.dm_max || 0 };
+          deltaMeta = {
+            pMin: dm0.pMin + (dm1.pMin - dm0.pMin) * s,
+            pMax: dm0.pMax + (dm1.pMax - dm0.pMax) * s,
+            sVx: dm0.sVx + (dm1.sVx - dm0.sVx) * s,
+            sVy: dm0.sVy + (dm1.sVy - dm0.sVy) * s,
+            sVz: dm0.sVz + (dm1.sVz - dm0.sVz) * s,
+            dpMin: dm0.dpMin + (dm1.dpMin - dm0.dpMin) * s,
+            dpMax: dm0.dpMax + (dm1.dpMax - dm0.dpMax) * s,
+            dmMin: dm0.dmMin + (dm1.dmMin - dm0.dmMin) * s,
+            dmMax: dm0.dmMax + (dm1.dmMax - dm0.dmMax) * s,
+          };
+        }
+
+        const wfNear = u < 0.5 ? wf0 : wf1;
+        const field = {
+          vx: buf.vx, vy: buf.vy, vz: buf.vz, p: buf.p, h: buf.h, dp, dm,
+          curl, curl_rms, curl_max,
+          v_grid_rms: f0.v_grid_rms + (f1.v_grid_rms - f0.v_grid_rms) * s,
+          dv_rms: f0.dv_rms + (f1.dv_rms - f0.dv_rms) * s,
+          rel_change: f0.rel_change + (f1.rel_change - f0.rel_change) * s,
+          isDelta, deltaMeta,
+          meta: lerpMeta(f0.meta, f1.meta, s, u, i0, i1),
+        };
+        return {
+          field,
+          obs: buf.obs,
+          wf: wfNear,
+          i0, i1, u,
+          kDisp: Math.round(K_FRAMES[i0] + (K_FRAMES[i1] - K_FRAMES[i0]) * u),
+          eraDisp: wfNear.era,
+          isGapJump: (K_FRAMES[i1] - K_FRAMES[i0]) > 10,
+        };
+      }
+
       function wrap01(v) { return v - Math.floor(v); }
       function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
@@ -2024,8 +2169,11 @@ table.ui-table tbody tr:hover {
           canvas: document.getElementById("canvas-3d-a"),
           sliceCanvas: document.getElementById("canvas-slice-a"),
           particles: makeParticlePool(state.particleCount, MODELS[defaultSingle].boundary_mode === "periodic_yz"),
+          interpBuf: makeInterpBuf(),
+          streamCache: null,
           hitTargets: [],
           hoverTarget: null,
+          lastFrame: null,
           lastField: null,
           lastScalar: null,
         },
@@ -2034,12 +2182,95 @@ table.ui-table tbody tr:hover {
           canvas: document.getElementById("canvas-3d-b"),
           sliceCanvas: document.getElementById("canvas-slice-b"),
           particles: makeParticlePool(state.particleCount, MODELS[defaultRight].boundary_mode === "periodic_yz"),
+          interpBuf: makeInterpBuf(),
+          streamCache: null,
           hitTargets: [],
           hoverTarget: null,
+          lastFrame: null,
           lastField: null,
           lastScalar: null,
         },
       };
+
+      const STREAM_SEEDS = [];
+      for (const sx of [0.14, 0.38, 0.62, 0.86]) {
+        for (const sy of [0.14, 0.38, 0.62, 0.86]) {
+          for (const sz of [0.18, 0.50, 0.82]) {
+            STREAM_SEEDS.push([sx, sy, sz]);
+          }
+        }
+      }
+
+      function computeStaticStreamlines(vp, modelId, field, model) {
+        const isPer = model.boundary_mode === "periodic_yz";
+        const cacheKey = `${modelId}:${Math.round(state.playhead * 100)}:${state.velMode}:${state.deltaMode ? 1 : 0}:${isPer ? 1 : 0}`;
+        if (vp.streamCache && vp.streamCache.key === cacheKey) return vp.streamCache.lines;
+
+        const transvOnly = state.velMode === "transv_only";
+        const transvMult = state.velMode === "transv5" ? 5.0 : 1.0;
+        const refV = Math.max(field.isDelta ? field.dv_rms : field.meta.v_norm, field.meta.transv, 1e-12);
+        const ds = 0.030;
+        const sampleDir = (px, py, pz) => {
+          const cx = clamp01(px);
+          const cy = isPer ? py : clamp01(py);
+          const cz = isPer ? pz : clamp01(pz);
+          const ux = transvOnly ? 0.0 : sampleTrilinear(field.vx, cx, cy, cz, isPer);
+          const uy = sampleTrilinear(field.vy, cx, cy, cz, isPer) * transvMult;
+          const uz = sampleTrilinear(field.vz, cx, cy, cz, isPer) * transvMult;
+          const mag = Math.sqrt(ux * ux + uy * uy + uz * uz);
+          if (mag < 1e-9) return null;
+          return [ux / mag, uy / mag, uz / mag, ux, mag];
+        };
+
+        const traceBranch = (sx, sy, sz, dirSign, maxSteps) => {
+          const pts = [];
+          let x = sx, y = sy, z = sz;
+          for (let st = 0; st < maxSteps; st++) {
+            const d1 = sampleDir(x, y, z);
+            if (!d1) break;
+            const mx = x + dirSign * d1[0] * ds * 0.5;
+            const my = isPer ? wrap01(y + dirSign * d1[1] * ds * 0.5) : (y + dirSign * d1[1] * ds * 0.5);
+            const mz = isPer ? wrap01(z + dirSign * d1[2] * ds * 0.5) : (z + dirSign * d1[2] * ds * 0.5);
+            const d2 = sampleDir(mx, my, mz);
+            if (!d2) break;
+            let nx = x + dirSign * d2[0] * ds;
+            let ny = y + dirSign * d2[1] * ds;
+            let nz = z + dirSign * d2[2] * ds;
+            if (isPer) {
+              ny = wrap01(ny);
+              nz = wrap01(nz);
+            }
+            const outX = nx < 0.015 || nx > 0.985;
+            const outYZ = !isPer && (ny < 0.015 || ny > 0.985 || nz < 0.015 || nz > 0.985);
+            if (outX || outYZ) {
+              nx = clamp01(nx);
+              if (!isPer) { ny = clamp01(ny); nz = clamp01(nz); }
+              pts.push([nx, ny, nz, d2[3], Math.min(1, d2[4] / (refV * 1.6))]);
+              break;
+            }
+            pts.push([nx, ny, nz, d2[3], Math.min(1, d2[4] / (refV * 1.6))]);
+            x = nx; y = ny; z = nz;
+          }
+          return pts;
+        };
+
+        const lines = [];
+        for (const [sx, sy, sz] of STREAM_SEEDS) {
+          const d0 = sampleDir(sx, sy, sz);
+          if (!d0) continue;
+          const bwd = traceBranch(sx, sy, sz, -1, 6);
+          const fwd = traceBranch(sx, sy, sz, 1, 14);
+          if (bwd.length + fwd.length < 2) continue;
+          const pts = [];
+          for (let i = bwd.length - 1; i >= 0; i--) pts.push(bwd[i]);
+          pts.push([sx, sy, sz, d0[3], Math.min(1, d0[4] / (refV * 1.6))]);
+          for (let i = 0; i < fwd.length; i++) pts.push(fwd[i]);
+          const mid = pts[Math.floor(pts.length * 0.5)];
+          lines.push({ pts, vxMid: mid[3], spdMid: mid[4] });
+        }
+        vp.streamCache = { key: cacheKey, lines };
+        return lines;
+      }
 
       function syncParticlePoolSize() {
         const mA = MODELS[state.compareMode ? state.leftId : state.modelId];
@@ -2167,9 +2398,11 @@ table.ui-table tbody tr:hover {
       function renderViewport(vp, modelId, dt, sharedBounds) {
         const model = MODELS[modelId];
         const isPer = model.boundary_mode === "periodic_yz";
-        const field = getEffectiveField(modelId, state.frameIdx);
+        const snap = getInterpolatedFrame(vp, modelId, state.playhead);
+        const field = snap.field;
+        vp.lastFrame = snap;
         vp.lastField = field;
-        if (state.showParticles) stepParticles(vp.particles, dt, field, model);
+        if (state.playing && state.showParticles) stepParticles(vp.particles, dt, field, model);
 
         const canvas = vp.canvas;
         const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -2291,10 +2524,11 @@ table.ui-table tbody tr:hover {
         }
 
         if (state.showNeurons) {
-          const wf = WORLD.frames[state.frameIdx];
+          const wf = snap.wf;
+          const obsArr = snap.obs;
           for (let q = 0; q < WORLD.pos_s.length; q++) {
             const pt = WORLD.pos_s[q], pr = cam.proj(pt[0], pt[1], pt[2]);
-            const sv = wf.obs[q] || 0, mag = Math.min(1, Math.abs(sv));
+            const sv = obsArr[q] || 0, mag = Math.min(1, Math.abs(sv));
             const col = sv > 0.01 ? PAL.posRgb : (sv < -0.01 ? PAL.negRgb : PAL.mutedRgb);
             const isHover = vp.hoverTarget && vp.hoverTarget.kind === "S" && vp.hoverTarget.idx === q;
             items.push({ kind: "port", depth: pr.depth - 0.01, sx: pr.sx, sy: pr.sy, r: (0.013 + 0.015 * mag) * pr.k, fill: rgbStr(col, 0.42 + 0.55 * mag), isHover });
@@ -2323,18 +2557,35 @@ table.ui-table tbody tr:hover {
 
         if (state.showParticles) {
           const isClosedLoop = model.forcing_mode === "closed_loop_neuron_body_force";
-          for (const p of vp.particles) {
-            const head = p.trail[p.trail.length - 1];
-            const hp = cam.proj(head[0], head[1], head[2]);
-            const projTrail = [];
-            for (let i = 0; i < p.trail.length; i++) {
-              const tp = p.trail[i], prev = i > 0 ? p.trail[i - 1] : null;
-              const jump = prev && (Math.abs(tp[0] - prev[0]) > 0.35 || Math.abs(tp[1] - prev[1]) > 0.35 || Math.abs(tp[2] - prev[2]) > 0.35);
-              const cp = cam.proj(tp[0], tp[1], tp[2]);
-              projTrail.push({ sx: cp.sx, sy: cp.sy, jump });
+          if (state.playing) {
+            for (const p of vp.particles) {
+              const head = p.trail[p.trail.length - 1];
+              const hp = cam.proj(head[0], head[1], head[2]);
+              const projTrail = [];
+              for (let i = 0; i < p.trail.length; i++) {
+                const tp = p.trail[i], prev = i > 0 ? p.trail[i - 1] : null;
+                const jump = prev && (Math.abs(tp[0] - prev[0]) > 0.35 || Math.abs(tp[1] - prev[1]) > 0.35 || Math.abs(tp[2] - prev[2]) > 0.35);
+                const cp = cam.proj(tp[0], tp[1], tp[2]);
+                projTrail.push({ sx: cp.sx, sy: cp.sy, jump });
+              }
+              const pCol = isClosedLoop ? (p.vx >= 0 ? PAL.c1Rgb : PAL.negRgb) : sampleColormap(p.spd, "vmag", false);
+              items.push({ kind: "particle", depth: hp.depth, trail: projTrail, sx: hp.sx, sy: hp.sy, r: 0.0058 * hp.k, col: pCol });
             }
-            const pCol = isClosedLoop ? (p.vx >= 0 ? PAL.c1Rgb : PAL.negRgb) : sampleColormap(p.spd, "vmag", false);
-            items.push({ kind: "particle", depth: hp.depth, trail: projTrail, sx: hp.sx, sy: hp.sy, r: 0.0058 * hp.k, col: pCol });
+          } else {
+            const ribbons = computeStaticStreamlines(vp, modelId, field, model);
+            for (const rb of ribbons) {
+              const projPts = [];
+              let dSum = 0;
+              for (let i = 0; i < rb.pts.length; i++) {
+                const tp = rb.pts[i], prev = i > 0 ? rb.pts[i - 1] : null;
+                const jump = prev && (Math.abs(tp[0] - prev[0]) > 0.35 || Math.abs(tp[1] - prev[1]) > 0.35 || Math.abs(tp[2] - prev[2]) > 0.35);
+                const cp = cam.proj(tp[0], tp[1], tp[2]);
+                dSum += cp.depth;
+                projPts.push({ sx: cp.sx, sy: cp.sy, jump });
+              }
+              const rCol = isClosedLoop ? (rb.vxMid >= 0 ? PAL.c1Rgb : PAL.negRgb) : sampleColormap(rb.spdMid, "vmag", false);
+              items.push({ kind: "ribbon", depth: dSum / rb.pts.length, projPts, col: rCol });
+            }
           }
         }
 
@@ -2385,6 +2636,27 @@ table.ui-table tbody tr:hover {
             }
             ctx.fillStyle = rgbStr(it.col, 0.95);
             ctx.beginPath(); ctx.arc(it.sx, it.sy, Math.max(1.5, it.r), 0, Math.PI * 2); ctx.fill();
+          } else if (it.kind === "ribbon") {
+            const pts = it.projPts;
+            for (let i = 1; i < pts.length; i++) {
+              if (pts[i].jump) continue;
+              const frac = i / pts.length;
+              ctx.strokeStyle = rgbStr(it.col, 0.22 + 0.66 * frac);
+              ctx.lineWidth = 0.95 + 1.1 * frac;
+              ctx.beginPath(); ctx.moveTo(pts[i - 1].sx, pts[i - 1].sy); ctx.lineTo(pts[i].sx, pts[i].sy); ctx.stroke();
+            }
+            if (pts.length >= 2 && !pts[pts.length - 1].jump) {
+              const pPrev = pts[pts.length - 2], pTip = pts[pts.length - 1];
+              const dx = pTip.sx - pPrev.sx, dy = pTip.sy - pPrev.sy, len = Math.hypot(dx, dy);
+              if (len > 2) {
+                const ux = dx / len, uy = dy / len, hl = 4.6;
+                ctx.fillStyle = rgbStr(it.col, 0.92);
+                ctx.beginPath(); ctx.moveTo(pTip.sx, pTip.sy);
+                ctx.lineTo(pTip.sx - ux * hl - uy * hl * 0.45, pTip.sy - uy * hl + ux * hl * 0.45);
+                ctx.lineTo(pTip.sx - ux * hl + uy * hl * 0.45, pTip.sy - uy * hl - ux * hl * 0.45);
+                ctx.closePath(); ctx.fill();
+              }
+            }
           }
         }
 
@@ -2446,25 +2718,79 @@ table.ui-table tbody tr:hover {
         }
       }
 
+      function updateTimelineAndHud(snapA, snapB) {
+        const ph = state.playhead;
+        const i0 = snapA.i0, i1 = snapA.i1, u = snapA.u;
+        const kDisp = snapA.kDisp, eraDisp = snapA.eraDisp;
+
+        document.getElementById("hdr-badge-era").textContent = `k = ${kDisp} · Era ${eraDisp}`;
+        if (snapA.isGapJump && u > 0.01 && u < 0.99) {
+          document.getElementById("lbl-frame").textContent = `快进 k=${K_FRAMES[i0]}→${K_FRAMES[i1]} (${ph.toFixed(1)}/${K_FRAMES.length - 1})`;
+        } else {
+          document.getElementById("lbl-frame").textContent = `k = ${kDisp} · 帧 ${ph.toFixed(1)}/${K_FRAMES.length - 1}`;
+        }
+        document.getElementById("rng-frame").max = String(Math.max(0, K_FRAMES.length - 1));
+        document.getElementById("rng-frame").value = ph.toFixed(2);
+
+        const showK0Warn = state.deltaMode && ph < 0.01;
+        document.getElementById("delta-k0-a").classList.toggle("hidden", !showK0Warn);
+        document.getElementById("delta-k0-b").classList.toggle("hidden", !(showK0Warn && state.compareMode));
+
+        const fillHud = (vpKey, mId, snap) => {
+          const m = MODELS[mId];
+          const field = snap.field;
+          const f = field.meta;
+          const lbl = m.short_label || m.label || mId;
+          const prefix = field.isDelta ? "Δ " : "";
+          const gapNote = (snap.isGapJump && snap.u > 0.01 && snap.u < 0.99) ? " (插值过渡)" : "";
+          document.getElementById(`hud-title-${vpKey}`).textContent = `${prefix}${lbl} · k=${snap.kDisp} · Era ${snap.eraDisp}${gapNote}`;
+          if (field.isDelta) {
+            document.getElementById(`hud-sub-${vpKey}`).textContent = `||Δv||=${fmtNum(field.dv_rms)} · 相对=${(field.rel_change * 100).toFixed(1)}% · curl=${fmtNum(field.curl_rms)}`;
+          } else {
+            document.getElementById(`hud-sub-${vpKey}`).textContent = `v=${fmtNum(f.v_norm)} · curl=${fmtNum(field.curl_rms)} · align=${fmtNum(f.vx_align)}`;
+          }
+        };
+        if (!state.compareMode) {
+          fillHud("a", state.modelId, snapA);
+        } else {
+          fillHud("a", state.leftId, snapA);
+          if (snapB) fillHud("b", state.rightId, snapB);
+        }
+      }
+
       function renderAll3D(ts) {
         const dt = renderAll3D.lastTs ? Math.min(0.05, (ts - renderAll3D.lastTs) / 1000.0) : 0.016;
         renderAll3D.lastTs = ts;
 
+        let advanced = false;
         if (state.playing) {
-          renderAll3D.playAccum = (renderAll3D.playAccum || 0) + dt * state.speed;
-          if (renderAll3D.playAccum >= 0.65) {
-            renderAll3D.playAccum -= 0.65;
-            setFrame((state.frameIdx + 1) % K_FRAMES.length);
+          if (state.chapterEnd <= state.chapterStart) {
+            setPlaying(false);
+          } else if (state.endHold > 0) {
+            state.endHold -= dt;
+            if (state.endHold <= 0) {
+              state.endHold = 0;
+              state.playhead = state.chapterStart;
+              advanced = true;
+            }
+          } else {
+            state.playhead += dt * state.speed * 1.35;
+            if (state.playhead >= state.chapterEnd) {
+              state.playhead = state.chapterEnd;
+              if (state.loop) state.endHold = 0.35;
+              else setPlaying(false);
+            }
+            advanced = true;
           }
         }
         if (state.autoRotate) state.yaw += dt * 0.35;
 
         let sharedBounds = null;
         if (state.compareMode && state.sharedCompareScale) {
-          const fa = getEffectiveField(state.leftId, state.frameIdx);
-          const fb = getEffectiveField(state.rightId, state.frameIdx);
-          const sa = getScalarStats(fa, MODELS[state.leftId]);
-          const sb = getScalarStats(fb, MODELS[state.rightId]);
+          const saObj = getInterpolatedFrame(viewports.a, state.leftId, state.playhead);
+          const sbObj = getInterpolatedFrame(viewports.b, state.rightId, state.playhead);
+          const sa = getScalarStats(saObj.field, MODELS[state.leftId]);
+          const sb = getScalarStats(sbObj.field, MODELS[state.rightId]);
           if (sa && sb) sharedBounds = { minV: Math.min(sa.minV, sb.minV), maxV: Math.max(sa.maxV, sb.maxV) };
         }
 
@@ -2473,6 +2799,15 @@ table.ui-table tbody tr:hover {
           renderViewport(viewports.b, state.rightId, dt, sharedBounds);
         } else {
           renderViewport(viewports.a, state.modelId, dt, null);
+        }
+
+        if (advanced) {
+          updateTimelineAndHud(viewports.a.lastFrame, viewports.b.lastFrame);
+          drawSparkline();
+          if (ts - state.lastTelTs >= 85) {
+            state.lastTelTs = ts;
+            renderTelemetryAndMeta(true);
+          }
         }
         requestAnimationFrame(renderAll3D);
       }
@@ -2508,8 +2843,13 @@ table.ui-table tbody tr:hover {
 
         const idx1200 = K_FRAMES.indexOf(1200), idx2400 = K_FRAMES.indexOf(2400);
         if (idx1200 >= 0 && idx2400 >= 0) {
-          ctx.fillStyle = PAL.border; ctx.globalAlpha = 0.28;
+          ctx.fillStyle = PAL.border; ctx.globalAlpha = 0.24;
           ctx.fillRect(xAt(idx1200), 0, xAt(idx2400) - xAt(idx1200), h);
+          ctx.globalAlpha = 1;
+        }
+        if (state.chapterId !== "all" && state.chapterEnd > state.chapterStart) {
+          ctx.fillStyle = PAL.c1; ctx.globalAlpha = 0.14;
+          ctx.fillRect(xAt(state.chapterStart), 0, xAt(state.chapterEnd) - xAt(state.chapterStart), h);
           ctx.globalAlpha = 1;
         }
         ctx.strokeStyle = PAL.borderStrong; ctx.setLineDash([3, 3]);
@@ -2543,47 +2883,24 @@ table.ui-table tbody tr:hover {
           ctx.strokeStyle = PAL.muted; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(hx, 2); ctx.lineTo(hx, h - 2); ctx.stroke();
         }
-        const cx = xAt(state.frameIdx);
+        const cx = xAt(state.playhead);
         ctx.strokeStyle = PAL.fg; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(cx, 1); ctx.lineTo(cx, h - 1); ctx.stroke();
       }
 
-      function renderTelemetryAndMeta() {
-        const fIdx = state.frameIdx;
-        const wf = WORLD.frames[fIdx];
-        const kVal = K_FRAMES[fIdx];
-        const eraVal = wf.era;
+      function renderTelemetryAndMeta(skipHudUpdate) {
+        const snapA = viewports.a.lastFrame || getInterpolatedFrame(viewports.a, state.compareMode ? state.leftId : state.modelId, state.playhead);
+        const snapB = state.compareMode ? (viewports.b.lastFrame || getInterpolatedFrame(viewports.b, state.rightId, state.playhead)) : null;
+        if (!skipHudUpdate) updateTimelineAndHud(snapA, snapB);
 
-        document.getElementById("hdr-badge-era").textContent = `k = ${kVal} · Era ${eraVal}`;
-        document.getElementById("lbl-frame").textContent = `帧 ${fIdx}/${K_FRAMES.length - 1} · k=${kVal}`;
-        document.getElementById("rng-frame").max = String(Math.max(0, K_FRAMES.length - 1));
-        document.getElementById("rng-frame").value = String(fIdx);
-
-        const showK0Warn = state.deltaMode && fIdx === 0;
-        document.getElementById("delta-k0-a").classList.toggle("hidden", !showK0Warn);
-        document.getElementById("delta-k0-b").classList.toggle("hidden", !(showK0Warn && state.compareMode));
-
-        document.querySelectorAll(".ms-btn").forEach((b) => {
-          b.classList.toggle("btn-active", Number(b.dataset.k) === kVal);
-        });
-
-        const fillHud = (vpKey, mId) => {
-          const m = MODELS[mId];
-          const field = getEffectiveField(mId, fIdx);
-          const f = m.frames[fIdx];
-          const lbl = m.short_label || m.label || mId;
-          const prefix = field.isDelta ? "Δ " : "";
-          document.getElementById(`hud-title-${vpKey}`).textContent = `${prefix}${lbl} · k=${kVal} · Era ${eraVal}`;
-          if (field.isDelta) {
-            document.getElementById(`hud-sub-${vpKey}`).textContent = `||Δv||=${fmtNum(field.dv_rms)} · 相对=${(field.rel_change * 100).toFixed(1)}% · curl=${fmtNum(field.curl_rms)}`;
-          } else {
-            document.getElementById(`hud-sub-${vpKey}`).textContent = `v=${fmtNum(f.v_norm)} · curl=${fmtNum(field.curl_rms)} · align=${fmtNum(f.vx_align)}`;
-          }
-          return { m, field, f };
-        };
+        const kVal = snapA.kDisp;
+        const eraVal = snapA.eraDisp;
+        const wf = snapA.wf;
 
         if (!state.compareMode) {
-          const { m, field, f } = fillHud("a", state.modelId);
+          const m = MODELS[state.modelId];
+          const field = snapA.field;
+          const f = field.meta;
           const topoStr = m.boundary_mode === "closed_box" ? "6壁封闭盒 [0,1]³" : "Y/Z 周期环面";
           const forceStr = m.forcing_mode === "closed_loop_neuron_body_force" ? "闭环神经体力" : "开环感觉壁泵";
           document.getElementById("hdr-badge-topo").textContent = `${topoStr} · ${forceStr}`;
@@ -2653,8 +2970,9 @@ table.ui-table tbody tr:hover {
 
           document.getElementById("spark-dye-tag").classList.toggle("hidden", !m.has_dye);
         } else {
-          const A = fillHud("a", state.leftId);
-          const B = fillHud("b", state.rightId);
+          const Am = MODELS[state.leftId], Bm = MODELS[state.rightId];
+          const A = { m: Am, field: snapA.field, f: snapA.field.meta };
+          const B = { m: Bm, field: snapB.field, f: snapB.field.meta };
           const lblA = A.m.short_label || state.leftId;
           const lblB = B.m.short_label || state.rightId;
           const bA = A.m.boundary_mode === "closed_box" ? "封闭盒" : "Y/Z周期";
@@ -2712,11 +3030,11 @@ table.ui-table tbody tr:hover {
         if (state.fieldStyle === "slice") {
           const mA = MODELS[state.compareMode ? state.leftId : state.modelId];
           document.getElementById("slice-lbl-a").textContent = `${mA.short_label || mA.id} (${state.sliceAxis.toUpperCase()}=${state.sliceIdx})`;
-          document.getElementById("slice-meta-a").textContent = `v_norm=${fmtNum(viewports.a.lastField?.meta.v_norm)} · curl=${fmtNum(viewports.a.lastField?.curl_rms)}`;
-          if (state.compareMode) {
+          document.getElementById("slice-meta-a").textContent = `v_norm=${fmtNum(snapA.field.meta.v_norm)} · curl=${fmtNum(snapA.field.curl_rms)}`;
+          if (state.compareMode && snapB) {
             const mB = MODELS[state.rightId];
             document.getElementById("slice-lbl-b").textContent = `${mB.short_label || mB.id} (${state.sliceAxis.toUpperCase()}=${state.sliceIdx})`;
-            document.getElementById("slice-meta-b").textContent = `v_norm=${fmtNum(viewports.b.lastField?.meta.v_norm)} · curl=${fmtNum(viewports.b.lastField?.curl_rms)}`;
+            document.getElementById("slice-meta-b").textContent = `v_norm=${fmtNum(snapB.field.meta.v_norm)} · curl=${fmtNum(snapB.field.curl_rms)}`;
           }
         }
       }
@@ -2769,17 +3087,37 @@ table.ui-table tbody tr:hover {
         document.getElementById("page-title").textContent = META.title || "MAC Navier-Stokes 统一 3D 流场对比浏览器";
         document.getElementById("page-subtitle").textContent = META.subtitle || "";
 
-        // Milestone buttons (dynamic for both 32-frame production and 2-frame synthetic test)
-        const msBar = document.getElementById("milestone-bar");
-        msBar.innerHTML = '<span class="ctrl-lbl">关键时刻:</span>';
-        const candidates = K_FRAMES.length <= 6 ? K_FRAMES : [0, 1, 8, 100, 101, 102, 103, 1200, 2400, 3600].filter((k) => K_FRAMES.includes(k));
-        for (const k of candidates) {
+        // Chapter movie bar (dynamic for both 32-frame production and 2-frame synthetic test)
+        const chBar = document.getElementById("chapter-bar");
+        chBar.innerHTML = '<span class="ctrl-lbl">动画章节:</span>';
+        const nMax = Math.max(0, K_FRAMES.length - 1);
+        const idxOf = (k, fb) => { const j = K_FRAMES.indexOf(k); return j >= 0 ? j : fb; };
+        const chapters = K_FRAMES.length <= 6
+          ? [{ id: "all", label: "完整过程", s: 0, e: nMax }]
+          : [
+              { id: "all", label: "完整全片 (0→3600)", s: 0, e: nMax },
+              { id: "birth", label: "出生建立 (0→8)", s: idxOf(0, 0), e: idxOf(8, Math.min(6, nMax)) },
+              { id: "trials", label: "逐试次重塑 (100→103)", s: idxOf(100, 0), e: idxOf(103, nMax) },
+              { id: "era1", label: "Era 1 切换 (1199→1210)", s: idxOf(1199, 0), e: idxOf(1210, nMax) },
+              { id: "era2", label: "Era 2 切换 (2399→2420)", s: idxOf(2399, 0), e: idxOf(2420, nMax) },
+              { id: "steady", label: "后期稳态 (2420→3600)", s: idxOf(2420, 0), e: idxOf(3600, nMax) },
+            ];
+        for (const ch of chapters) {
           const b = document.createElement("button");
-          b.dataset.k = String(k);
-          b.className = "ms-btn btn-sm";
-          b.textContent = k === 1200 ? "Era1 k=1200" : (k === 2400 ? "Era2 k=2400" : (k === 3600 ? "终局 k=3600" : `k=${k}`));
-          b.onclick = () => { const idx = K_FRAMES.indexOf(k); if (idx >= 0) setFrame(idx); };
-          msBar.appendChild(b);
+          b.dataset.chid = ch.id;
+          b.className = "ch-btn btn-sm" + (ch.id === state.chapterId ? " btn-active" : "");
+          b.textContent = ch.label;
+          b.onclick = () => {
+            state.chapterId = ch.id;
+            state.chapterStart = ch.s;
+            state.chapterEnd = Math.max(ch.s, ch.e);
+            state.endHold = 0;
+            updateChapterButtons();
+            setPlayhead(ch.s);
+            if (ch.e > ch.s) setPlaying(true);
+            else setPlaying(false);
+          };
+          chBar.appendChild(b);
         }
 
         // Split <select> options grouped by GROUPS
@@ -2814,8 +3152,8 @@ table.ui-table tbody tr:hover {
         populateSelect(selR);
         selL.value = state.leftId;
         selR.value = state.rightId;
-        selL.onchange = () => { state.leftId = selL.value; renderTelemetryAndMeta(); syncButtons(); };
-        selR.onchange = () => { state.rightId = selR.value; renderTelemetryAndMeta(); syncButtons(); drawSparkline(); };
+        selL.onchange = () => { state.leftId = selL.value; viewports.a.streamCache = null; setPlayhead(state.playhead); syncButtons(); };
+        selR.onchange = () => { state.rightId = selR.value; viewports.b.streamCache = null; setPlayhead(state.playhead); syncButtons(); };
       }
 
       function syncButtons() {
@@ -2855,10 +3193,25 @@ table.ui-table tbody tr:hover {
         document.getElementById("lbl-slice").textContent = `层 ${state.sliceIdx}/7`;
       }
 
-      function setFrame(idx) {
-        state.frameIdx = Math.max(0, Math.min(K_FRAMES.length - 1, idx));
-        renderTelemetryAndMeta();
+      function updateChapterButtons() {
+        document.querySelectorAll(".ch-btn").forEach((b) => b.classList.toggle("btn-active", b.dataset.chid === state.chapterId));
+      }
+
+      function setPlayhead(ph) {
+        state.playhead = Math.max(0, Math.min(Math.max(0, K_FRAMES.length - 1), ph));
+        viewports.a.lastFrame = getInterpolatedFrame(viewports.a, state.compareMode ? state.leftId : state.modelId, state.playhead);
+        viewports.b.lastFrame = state.compareMode ? getInterpolatedFrame(viewports.b, state.rightId, state.playhead) : null;
+        renderTelemetryAndMeta(false);
         drawSparkline();
+      }
+
+      function stepKeyFrame(dir) {
+        setPlaying(false);
+        const ph = state.playhead;
+        let target;
+        if (dir < 0) target = (ph - Math.floor(ph) > 0.02) ? Math.floor(ph) : Math.floor(ph) - 1;
+        else target = (Math.ceil(ph) - ph > 0.02) ? Math.ceil(ph) : Math.ceil(ph) + 1;
+        setPlayhead(target);
       }
 
       function setModel(id) {
@@ -2866,8 +3219,10 @@ table.ui-table tbody tr:hover {
         if (!MODELS[id].has_dye && (state.scalarMode === "dp" || state.scalarMode === "dm")) {
           state.scalarMode = "vmag";
         }
+        viewports.a.streamCache = null;
+        viewports.a.lastFrame = getInterpolatedFrame(viewports.a, id, state.playhead);
         renderGroupAndModelSwitchers();
-        renderTelemetryAndMeta();
+        renderTelemetryAndMeta(false);
         syncButtons();
         drawSparkline();
       }
@@ -2876,8 +3231,12 @@ table.ui-table tbody tr:hover {
         state.compareMode = on;
         viewports.a.hoverTarget = null;
         viewports.b.hoverTarget = null;
+        viewports.a.streamCache = null;
+        viewports.b.streamCache = null;
         document.getElementById("probe-tooltip").classList.add("hidden");
-        renderTelemetryAndMeta();
+        viewports.a.lastFrame = getInterpolatedFrame(viewports.a, on ? state.leftId : state.modelId, state.playhead);
+        viewports.b.lastFrame = on ? getInterpolatedFrame(viewports.b, state.rightId, state.playhead) : null;
+        renderTelemetryAndMeta(false);
         syncButtons();
         drawSparkline();
       }
@@ -2886,7 +3245,8 @@ table.ui-table tbody tr:hover {
         const tmp = state.leftId; state.leftId = state.rightId; state.rightId = tmp;
         document.getElementById("sel-left").value = state.leftId;
         document.getElementById("sel-right").value = state.rightId;
-        renderTelemetryAndMeta(); syncButtons(); drawSparkline();
+        viewports.a.streamCache = null; viewports.b.streamCache = null;
+        setPlayhead(state.playhead); syncButtons();
       };
       document.getElementById("chk-shared-scale").onchange = (e) => {
         state.sharedCompareScale = e.target.checked;
@@ -3014,7 +3374,8 @@ table.ui-table tbody tr:hover {
       document.querySelectorAll(".scale-btn").forEach((b) => { b.onclick = () => { state.scaleMode = b.dataset.scale; syncButtons(); }; });
       document.getElementById("btn-delta").onclick = () => {
         state.deltaMode = !state.deltaMode;
-        renderTelemetryAndMeta();
+        viewports.a.streamCache = null; viewports.b.streamCache = null;
+        setPlayhead(state.playhead);
         syncButtons();
       };
       document.querySelectorAll(".saxis-btn").forEach((b) => { b.onclick = () => { state.sliceAxis = b.dataset.saxis; syncButtons(); }; });
@@ -3036,27 +3397,47 @@ table.ui-table tbody tr:hover {
       const speeds = [0.5, 1, 2, 4]; let spIdx = 1;
       function setPlaying(p) {
         state.playing = p;
-        document.getElementById("btn-play").textContent = state.playing ? "⏸ 暂停" : "▶ 播放";
+        state.endHold = 0;
+        if (p && (state.playhead < state.chapterStart || state.playhead >= state.chapterEnd)) {
+          state.playhead = state.chapterStart;
+        }
+        document.getElementById("btn-play").textContent = state.playing ? "⏸ 暂停" : "▶ 播放动画";
+        if (!p) {
+          viewports.a.streamCache = null;
+          viewports.b.streamCache = null;
+          setPlayhead(state.playhead);
+        }
       }
       document.getElementById("btn-play").onclick = () => setPlaying(!state.playing);
-      document.getElementById("btn-prev").onclick = () => { setPlaying(false); setFrame(state.frameIdx - 1); };
-      document.getElementById("btn-next").onclick = () => { setPlaying(false); setFrame(state.frameIdx + 1); };
+      document.getElementById("btn-prev").onclick = () => stepKeyFrame(-1);
+      document.getElementById("btn-next").onclick = () => stepKeyFrame(1);
       document.getElementById("btn-speed").onclick = () => {
         spIdx = (spIdx + 1) % speeds.length; state.speed = speeds[spIdx];
         document.getElementById("btn-speed").textContent = `${state.speed}×`;
       };
-      document.getElementById("rng-frame").oninput = (e) => { setPlaying(false); setFrame(Number(e.target.value)); };
+      document.getElementById("chk-loop").onchange = (e) => { state.loop = e.target.checked; };
+      document.getElementById("rng-frame").oninput = (e) => { setPlaying(false); setPlayhead(Number(e.target.value)); };
 
       const sparkC = document.getElementById("canvas-spark");
-      sparkC.addEventListener("click", (e) => {
+      let sparkDragging = false;
+      function sparkPosToPlayhead(clientX) {
         const rect = sparkC.getBoundingClientRect();
-        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - 10) / Math.max(1, rect.width - 20)));
-        setFrame(Math.round(frac * (K_FRAMES.length - 1)));
+        const frac = Math.max(0, Math.min(1, (clientX - rect.left - 10) / Math.max(1, rect.width - 20)));
+        return frac * Math.max(0, K_FRAMES.length - 1);
+      }
+      sparkC.addEventListener("mousedown", (e) => {
+        sparkDragging = true;
+        setPlaying(false);
+        setPlayhead(sparkPosToPlayhead(e.clientX));
       });
+      window.addEventListener("mousemove", (e) => {
+        if (!sparkDragging) return;
+        setPlayhead(sparkPosToPlayhead(e.clientX));
+      });
+      window.addEventListener("mouseup", () => { sparkDragging = false; });
       sparkC.addEventListener("mousemove", (e) => {
-        const rect = sparkC.getBoundingClientRect();
-        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - 10) / Math.max(1, rect.width - 20)));
-        const idx = Math.round(frac * (K_FRAMES.length - 1));
+        const ph = sparkPosToPlayhead(e.clientX);
+        const idx = Math.round(ph);
         state.sparkHoverIdx = idx;
         const activeId = state.compareMode ? state.rightId : state.modelId;
         const fm = MODELS[activeId].frames[idx];
@@ -3073,11 +3454,15 @@ table.ui-table tbody tr:hover {
         const tag = (e.target && e.target.tagName) || "";
         if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
         if (e.code === "Space") { e.preventDefault(); setPlaying(!state.playing); }
-        else if (e.key === "ArrowLeft") { e.preventDefault(); setPlaying(false); setFrame(state.frameIdx - 1); }
-        else if (e.key === "ArrowRight") { e.preventDefault(); setPlaying(false); setFrame(state.frameIdx + 1); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); stepKeyFrame(-1); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); stepKeyFrame(1); }
         else if (e.key === "r" || e.key === "R") { state.yaw = -1.05; state.pitch = 0.40; state.zoom = 1.05; }
         else if (e.key === "c" || e.key === "C") { setCompareMode(!state.compareMode); }
-        else if (e.key === "d" || e.key === "D") { state.deltaMode = !state.deltaMode; renderTelemetryAndMeta(); syncButtons(); }
+        else if (e.key === "d" || e.key === "D") {
+          state.deltaMode = !state.deltaMode;
+          viewports.a.streamCache = null; viewports.b.streamCache = null;
+          setPlayhead(state.playhead); syncButtons();
+        }
         else if (e.key >= "1" && e.key <= "9") {
           const idx = Number(e.key) - 1;
           if (!state.compareMode && idx < MODEL_ORDER.length) setModel(MODEL_ORDER[idx]);
@@ -3123,7 +3508,7 @@ table.ui-table tbody tr:hover {
       buildDynamicControls();
       renderGroupAndModelSwitchers();
       setModel(state.modelId);
-      setFrame(state.frameIdx);
+      setPlayhead(state.playhead);
       requestAnimationFrame(renderAll3D);
     })();
   </script>
