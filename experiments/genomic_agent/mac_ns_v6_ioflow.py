@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 from collections import OrderedDict, deque
 import ctypes
+from dataclasses import dataclass
 import hashlib
 import json
 import math
@@ -51,8 +52,15 @@ from experiments.genomic_agent import mac_ns_v5_box768 as v5  # noqa: E402
 from experiments.genomic_agent.highres_fluid_genetics import (  # noqa: E402
     PROBE_METRICS,
     VAL_DEV_SEEDS,
+    _assert_disjoint_dev_seeds,
     build_dynamic_dev_stream,
     dynamic_dev_seeds,
+)
+from experiments.genomic_agent.litmus_worlds import (  # noqa: E402
+    PHASE_CUE1,
+    PHASE_READY,
+    TemporalXORDistractorConfig,
+    TemporalXORDistractorWorld,
 )
 from experiments.genomic_agent.highres_fluid_kernel import (  # noqa: E402
     _expand_node_param,
@@ -83,11 +91,110 @@ TOPO_SPECS: dict[str, tuple[int, int, float, float]] = {
     "box192_k32": (192, 32, 20.0, 0.45),
     "box768_k8_local": (768, 8, 24.0, 0.18),
     "box768_k8_sw": (768, 8, 24.0, 0.45),
+    "box768_k32_local": (768, 32, 24.0, 0.25),
 }
 
 _V6_KERNEL_CACHE: dict[tuple[Any, ...], tuple[ctypes.CDLL, ctypes.c_void_p, dict[str, Any]]] = {}
 _BOX6_GEOM_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
 MAX_BOX6_GEOM_CACHE: int = 256
+
+
+@dataclass
+class _V6Stream:
+    """Unified vectorized stream supporting both dense Mirror S/B4 and sparse-ready Mirror A."""
+
+    world_tag: str
+    split: str
+    reward_offset: float
+    device: torch.device
+    unit_seeds: list[int]
+    b_unit: int
+    world_ref: Any
+    cfg: Any
+    port_dim: int
+    action_dim: int
+    total_ticks: int
+    r_hit: float
+    r_miss: float
+    r_off: float
+    obs_unit: torch.Tensor
+    target_unit: torch.Tensor
+    ready_unit: torch.Tensor
+    phase_unit: torch.Tensor | None = None
+
+
+def build_v6_stream(
+    world_tag: str,
+    world_seeds: list[int] | tuple[int, ...],
+    *,
+    split: str = "dev",
+    reward_offset: float = 0.0,
+    era_len: int | None = None,
+    device: torch.device,
+) -> Any:
+    """Build dense `_DynamicStream` for Mirror S/B4 or exact CPU-precomputed `_V6Stream` for Mirror A."""
+    if str(world_tag) != "mirror_a":
+        return build_dynamic_dev_stream(
+            world_tag, world_seeds, split=split, reward_offset=float(reward_offset), era_len=era_len, device=device
+        )
+
+    seeds_l = [int(s) for s in world_seeds]
+    if split == "dev":
+        _assert_disjoint_dev_seeds(seeds_l)
+    e_l = 1200 if era_len is None else int(era_len)
+    cfg = TemporalXORDistractorConfig(
+        port_dim=16,
+        action_dim=4,
+        era_lengths=(e_l, e_l, e_l),
+        delay_choices=(1, 2),
+        reward_offset=float(reward_offset),
+    )
+    w_ref = TemporalXORDistractorWorld(seeds_l, split=split, config=cfg, device="cpu")
+    b_unit = len(seeds_l)
+    p_dim = int(cfg.port_dim)
+    a_dim = int(cfg.action_dim)
+    tot_t = int(cfg.total_ticks)
+
+    obs_cpu = torch.empty((tot_t, b_unit, p_dim), dtype=torch.float32)
+    tgt_cpu = torch.empty((tot_t, b_unit), dtype=torch.long)
+    ready_cpu = torch.empty((tot_t, b_unit), dtype=torch.bool)
+    phase_cpu = torch.empty((tot_t, b_unit), dtype=torch.uint8)
+
+    b_idx_cpu = torch.arange(b_unit, dtype=torch.long)
+    inv_act_perm = torch.argsort(w_ref.action_perm, dim=1)
+    zero_act = torch.zeros((b_unit,), dtype=torch.long)
+
+    obs = w_ref.reset()
+    for t in range(tot_t):
+        obs_cpu[t].copy_(obs)
+        phase_cpu[t].copy_(w_ref.phase.to(torch.uint8))
+        ready_cpu[t].copy_(w_ref.phase == PHASE_READY)
+        xor_cls = ((w_ref.c1 * w_ref.c2) > 0.0).long()
+        canon_tgt = w_ref._target_tbl[b_idx_cpu, w_ref.current_era(), xor_cls]
+        tgt_cpu[t].copy_(inv_act_perm[b_idx_cpu, canon_tgt])
+        obs, _, _ = w_ref.step(zero_act)
+    w_ref.reset()
+
+    return _V6Stream(
+        world_tag="mirror_a",
+        split=split,
+        reward_offset=float(reward_offset),
+        device=device,
+        unit_seeds=seeds_l,
+        b_unit=b_unit,
+        world_ref=w_ref,
+        cfg=cfg,
+        port_dim=p_dim,
+        action_dim=a_dim,
+        total_ticks=tot_t,
+        r_hit=float(cfg.hit_reward + cfg.reward_offset),
+        r_miss=float(cfg.miss_penalty + cfg.reward_offset),
+        r_off=float(cfg.reward_offset),
+        obs_unit=obs_cpu.to(device=device).contiguous(),
+        target_unit=tgt_cpu.to(device=device).contiguous(),
+        ready_unit=ready_cpu.to(device=device).contiguous(),
+        phase_unit=phase_cpu.to(device=device).contiguous(),
+    )
 
 
 def _get_topo_spec(topo: str) -> tuple[int, int, float, float]:
@@ -321,8 +428,10 @@ def _build_v6_syn_geometry(
     d2_ts = (d_ts * d_ts).sum(dim=-1)
     ti = torch.arange(n_tis, dtype=torch.long, device=dev)
     d2_ts[:, ti, port_dim + ti] = float("inf")
+    if topo in ("box768_k8_local", "box768_k32_local"):
+        d2_ts[:, n_mid:, :port_dim] = float("inf")
 
-    if topo in ("box192_k32", "box768_k8_local"):
+    if topo in ("box192_k32", "box768_k8_local", "box768_k32_local"):
         syn_d2_u, syn_nb_raw = torch.topk(d2_ts, k_syn, dim=-1, largest=False, sorted=True)
     else:
         assert topo == "box768_k8_sw" and k_syn == 8
@@ -2941,19 +3050,41 @@ def run_mac_v6_rollout_torch(
 # Preflight Strict Verification (5 Variants x Parity x Perm x Null x Flow)
 # ---------------------------------------------------------------------------
 
-def preflight_verify(device: torch.device, *, topo: str = "all", layout: str = "auto") -> dict[str, Any]:
+def preflight_verify(
+    device: torch.device, *, topo: str = "all", layout: str = "auto", world_tag: str = "mirror_s_long"
+) -> dict[str, Any]:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     topos = ALL_V6_TOPOS if topo == "all" else (topo,)
     all_res: dict[str, Any] = {}
 
-    s_par = build_dynamic_dev_stream("mirror_s_long", [101, 202, 303, 404], split="dev", era_len=1200, device=device)
+    s_par = build_v6_stream(world_tag, [101, 202, 303, 404], split="dev", era_len=1200, device=device)
     b_par, k_par = 4, 40
     obs_par = s_par.obs_unit[:k_par].contiguous()
     tgt_par = s_par.target_unit[:k_par].contiguous()
     rdy_par = s_par.ready_unit[:k_par].contiguous()
     mask_par = v2.build_late_score_mask(k_par, (0, 12, 24, 40), device=device)
     b_seeds = [5111, 5112, 5113, 5114]
+
+    if world_tag == "mirror_a":
+        w_chk = TemporalXORDistractorWorld(
+            [101, 202, 303, 404],
+            split="dev",
+            config=TemporalXORDistractorConfig(port_dim=16, action_dim=4, era_lengths=(1200, 1200, 1200), delay_choices=(1, 2)),
+            device="cpu",
+        )
+        act_gen = torch.Generator(device="cpu").manual_seed(90909)
+        obs_c = w_chk.reset()
+        max_obs_diff = 0.0
+        for tk in range(k_par):
+            max_obs_diff = max(max_obs_diff, float((obs_c - obs_par[tk].cpu()).abs().max().item()))
+            rand_a = torch.randint(0, 4, (b_par,), generator=act_gen, dtype=torch.long)
+            obs_c, _, info_w = w_chk.step(rand_a)
+            assert torch.equal(info_w["is_ready"], rdy_par[tk].cpu()), f"mirror_a ready mismatch at t={tk}"
+            exp_hit = info_w["is_ready"] & (rand_a == tgt_par[tk].cpu())
+            assert torch.equal(info_w["is_hit"], exp_hit), f"mirror_a target mismatch at t={tk}"
+        assert max_obs_diff == 0.0, f"mirror_a obs mismatch: {max_obs_diff}"
+        print(f"  stream_world_parity [{world_tag}]: 40-step bit-exact PASS (max_obs_diff={max_obs_diff:.1e})", flush=True)
 
     for tp in topos:
         n_mid, k_syn, _, _ = _get_topo_spec(tp)
@@ -3093,7 +3224,7 @@ def preflight_verify(device: torch.device, *, topo: str = "all", layout: str = "
         print(f"  zero_forcing_null: max(|grid, vel|) = {z_max:.1e} PASS", flush=True)
 
         # Live 20-tick 3D flow + temporal stability + 40-tick silent drain
-        flow_live = measure_live_box_flow(topo=tp, genome=make_v6_init_center(tp), layout=eff_layout, device=device)
+        flow_live = measure_live_box_flow(topo=tp, genome=make_v6_init_center(tp), layout=eff_layout, world_tag=world_tag, device=device)
         assert flow_live["v_front"] > 1e-4 and flow_live["v_mid"] > 1e-4 and flow_live["v_mot"] > 1e-4
         assert math.isfinite(flow_live["drain_max_h"]) and math.isfinite(flow_live["drain_max_v"]) and math.isfinite(flow_live["drain_max_p"])
         print(
@@ -3112,10 +3243,11 @@ def measure_live_box_flow(
     topo: str,
     genome: torch.Tensor,
     layout: str,
+    world_tag: str = "mirror_s_long",
     device: torch.device,
 ) -> dict[str, Any]:
     n_mid, _, _, _ = _get_topo_spec(topo)
-    s_par = build_dynamic_dev_stream("mirror_s_long", [101, 202, 303, 404], split="dev", era_len=1200, device=device)
+    s_par = build_v6_stream(world_tag, [101, 202, 303, 404], split="dev", era_len=1200, device=device)
     b_seeds = [5111, 5112, 5113, 5114]
     raw_live = genome.to(torch.float32)[None, :].repeat(4, 1)
     sb_l, pb_l = init_mac_v6_box_batch(topo=topo, raw_genomes=raw_live, birth_seeds=b_seeds, port_dim=16, action_dim=4, device=device)
@@ -3220,7 +3352,7 @@ def eval_v6_candidates(
     w_per_cand = n_reps * n_dev
     max_cands_launch = max(1, 1024 // w_per_cand)
     k_total = int(stream_dev.total_ticks)
-    mask_denom = max(1.0, float(score_mask.to(torch.float32).sum().item()))
+    ready_cnt_u = (stream_dev.ready_unit & score_mask[:, None]).to(torch.float32).sum(dim=0).clamp_min(1.0)
 
     sub_scores: list[torch.Tensor] = []
     v_tot = int(sorted_idx.numel())
@@ -3240,7 +3372,13 @@ def eval_v6_candidates(
             obs_unit=stream_dev.obs_unit, tgt_unit=stream_dev.target_unit, rdy_unit=stream_dev.ready_unit,
             score_mask=score_mask, shuffled_rewards=None, state_bufs=sb, param_bufs=pb, chunk_trials=chunk_trials,
         )
-        raw_ret = (sb["score_sum"] / mask_denom).detach().cpu().to(torch.float32)
+        raw_ret = (
+            (sb["score_sum"].reshape(k_c, n_reps, n_dev) / ready_cnt_u[None, None, :])
+            .reshape(k_c, w_per_cand)
+            .detach()
+            .cpu()
+            .to(torch.float32)
+        )
         safe_ret = torch.nan_to_num(raw_ret, nan=-1e6, posinf=-1e6, neginf=-1e6)
         sub_scores.append(safe_ret.reshape(k_c, w_per_cand).mean(dim=-1))
 
@@ -3276,11 +3414,11 @@ def train_v6_shade(
     pop[0].copy_(center_init)
     phenos = v6_genome_to_phenotype_vec(pop)
 
-    val_stream = build_dynamic_dev_stream(world_tag, VAL_DEV_SEEDS, split="dev", era_len=era_len, device=device)
+    val_stream = build_v6_stream(world_tag, VAL_DEV_SEEDS, split="dev", era_len=era_len, device=device)
     score_mask = v2.build_late_score_mask(val_stream.total_ticks, val_stream.world_ref.era_bounds, device=device)
 
     seeds_0 = dynamic_dev_seeds(train_seed, 0, n_dev)
-    stream_0 = build_dynamic_dev_stream(world_tag, seeds_0, split="dev", era_len=era_len, device=device)
+    stream_0 = build_v6_stream(world_tag, seeds_0, split="dev", era_len=era_len, device=device)
     b_seeds_0 = [6_000 + int(train_seed) * 100]
     scores = eval_v6_candidates(
         topo=topo, cand_vecs=pop, birth_seeds_reps=b_seeds_0, stream_dev=stream_0, score_mask=score_mask,
@@ -3313,7 +3451,12 @@ def train_v6_shade(
 
     if state_out is not None and state_out.is_file():
         st = torch.load(state_out, map_location="cpu", weights_only=False)
-        if st.get("arm") == V6_NAME and st.get("topo") == topo and int(st.get("train_seed", -1)) == int(train_seed):
+        if (
+            st.get("arm") == V6_NAME
+            and st.get("topo") == topo
+            and st.get("world_tag", "mirror_s_long") == world_tag
+            and int(st.get("train_seed", -1)) == int(train_seed)
+        ):
             pop = st["pop"].clone()
             phenos = v6_genome_to_phenotype_vec(pop)
             ema_scores = st["ema_scores"].clone()
@@ -3334,7 +3477,7 @@ def train_v6_shade(
             print(f"\nResumed [{V6_NAME}:{topo} s{train_seed}] from gen {start_gen - 1}/{evo_gens}", flush=True)
 
     print(
-        f"\n=== V6 SHADE [{V6_NAME}:{topo} | seed={train_seed} | layout={eff_layout}] (gens={evo_gens}, pop={n_pop}, N_mid={n_mid}, K={k_syn}, gpu={torch.cuda.get_device_name(0)}) ===",
+        f"\n=== V6 SHADE [{V6_NAME}:{topo} | world={world_tag} | seed={train_seed} | layout={eff_layout}] (gens={evo_gens}, pop={n_pop}, N_mid={n_mid}, K={k_syn}, gpu={torch.cuda.get_device_name(0)}) ===",
         flush=True,
     )
 
@@ -3345,7 +3488,7 @@ def train_v6_shade(
             compat_thresh=compat_thresh, rng=rng, block_slices=V6_BLOCKS,
         )
         w_seeds_g = dynamic_dev_seeds(train_seed, gen_idx, n_dev)
-        stream_g = build_dynamic_dev_stream(world_tag, w_seeds_g, split="dev", era_len=era_len, device=device)
+        stream_g = build_v6_stream(world_tag, w_seeds_g, split="dev", era_len=era_len, device=device)
         b_seeds_g = [6_000 + int(train_seed) * 100 + gen_idx * 17]
         joint_cands = torch.cat([pop, offspring], dim=0)
         joint_scores = eval_v6_candidates(
@@ -3400,7 +3543,7 @@ def train_v6_shade(
                 tmp_p = state_out.with_suffix(".tmp")
                 torch.save(
                     {
-                        "arm": V6_NAME, "topo": topo, "train_seed": int(train_seed), "n_pop": int(n_pop),
+                        "arm": V6_NAME, "topo": topo, "world_tag": world_tag, "train_seed": int(train_seed), "n_pop": int(n_pop),
                         "evo_gens": int(evo_gens), "last_gen": gen_idx, "layout": eff_layout,
                         "pop": pop, "ema_scores": ema_scores, "p_scores": p_scores, "species": species,
                         "compat_thresh": compat_thresh, "archive": archive, "mem_f": mem_f, "mem_cr": mem_cr,
@@ -3433,6 +3576,7 @@ def train_v6_shade(
     return selected, {
         "arm": V6_NAME,
         "topo": topo,
+        "world_tag": world_tag,
         "train_seed": int(train_seed),
         "evo_gens": int(evo_gens),
         "layout": eff_layout,
@@ -3456,6 +3600,7 @@ def run_v6_probe(
     *,
     topo: str = "all",
     layout: str = "auto",
+    world_tag: str = "mirror_s_long",
     probe_gens: int = 15,
     probe_seed: int = 0,
     out_json: Path | None = None,
@@ -3464,23 +3609,23 @@ def run_v6_probe(
     torch.backends.cudnn.allow_tf32 = False
     topos = ALL_V6_TOPOS if topo == "all" else (topo,)
     gpu_name = torch.cuda.get_device_name(0)
-    print(f"=== V6 3-WAY IO-FLOW PROBE (GPU={gpu_name}, gens={probe_gens}, seed={probe_seed}) ===", flush=True)
+    print(f"=== V6 3-WAY IO-FLOW PROBE (GPU={gpu_name}, world={world_tag}, gens={probe_gens}, seed={probe_seed}) ===", flush=True)
 
-    probe_res: dict[str, Any] = {"gpu": gpu_name, "probe_gens": int(probe_gens), "topos": {}}
+    probe_res: dict[str, Any] = {"gpu": gpu_name, "world_tag": world_tag, "probe_gens": int(probe_gens), "topos": {}}
     for tp in topos:
         n_mid, k_syn, _, _ = _get_topo_spec(tp)
         eff_layout = ("v6_192_legacy" if layout == "v6_192_legacy" else "v6_192_fast") if k_syn == 32 else _resolve_v6_768_layout(layout, device)
         c0 = make_v6_init_center(tp)
         sb0, pb0 = init_mac_v6_box_batch(topo=tp, raw_genomes=c0[None, :], birth_seeds=[6000 * 31], port_dim=16, action_dim=4, device=device)
         gstats = _compute_graph_stats(pb0["syn_nb_uT"][0].transpose(0, 1), 16, n_mid, 4)
-        init_flow = measure_live_box_flow(topo=tp, genome=c0, layout=eff_layout, device=device)
+        init_flow = measure_live_box_flow(topo=tp, genome=c0, layout=eff_layout, world_tag=world_tag, device=device)
 
         sel_g, tlog = train_v6_shade(
-            topo=tp, world_tag="mirror_s_long", train_seed=probe_seed, evo_gens=probe_gens,
+            topo=tp, world_tag=world_tag, train_seed=probe_seed, evo_gens=probe_gens,
             n_pop=96, n_dev=4, chunk_trials=1200, max_d_ticks=96, era_len=1200,
             layout=eff_layout, device=device, state_out=None, log_every=5,
         )
-        evolved_flow = measure_live_box_flow(topo=tp, genome=sel_g, layout=eff_layout, device=device)
+        evolved_flow = measure_live_box_flow(topo=tp, genome=sel_g, layout=eff_layout, world_tag=world_tag, device=device)
         dec_sel = format_decoded_v6_genome(sel_g)
         probe_res["topos"][tp] = {
             "n_mid": n_mid,
@@ -3518,6 +3663,36 @@ def run_v6_probe(
 # Full Blind Evaluation & Causal Diagnostics
 # ---------------------------------------------------------------------------
 
+@torch.no_grad()
+def _capture_steady_v6_fields(
+    *,
+    topo: str,
+    genome: torch.Tensor,
+    stream: Any,
+    train_seed: int,
+    layout: str,
+    device: torch.device,
+    k_snap: int = 100,
+) -> dict[str, torch.Tensor]:
+    b_snap = min(4, int(stream.b_unit))
+    k_run = max(1, min(int(k_snap), int(stream.total_ticks)))
+    g_batch = genome.to(device=device, dtype=torch.float32)[None, :].expand(b_snap, V6_DIM).contiguous()
+    b_seeds = [90_000 + int(train_seed) * 100 + w for w in range(b_snap)]
+    sb, pb = init_mac_v6_box_batch(
+        topo=topo, raw_genomes=g_batch, birth_seeds=b_seeds,
+        port_dim=int(stream.port_dim), action_dim=int(stream.action_dim), device=device,
+    )
+    run_mac_v6_rollout_cuda(
+        b_size=b_snap, k_start=0, k_end=k_run, plastic=True, omit_sensory=False, layout=layout,
+        r_hit=stream.r_hit, r_miss=stream.r_miss, r_off=stream.r_off,
+        obs_unit=stream.obs_unit[:k_run, :b_snap].contiguous(),
+        tgt_unit=stream.target_unit[:k_run, :b_snap].contiguous(),
+        rdy_unit=stream.ready_unit[:k_run, :b_snap].contiguous(),
+        score_mask=None, shuffled_rewards=None, state_bufs=sb, param_bufs=pb, chunk_trials=k_run,
+    )
+    return {fk: sb[fk].mean(dim=0).detach().cpu() for fk in ("grid_p", "grid_vx", "grid_vy", "grid_vz")}
+
+
 def eval_v6_on_stream(
     *,
     topo: str,
@@ -3532,6 +3707,7 @@ def eval_v6_on_stream(
     frozen_fluid: bool = False,
     frozen_fields: dict[str, torch.Tensor] | None = None,
     shuffled_rewards: torch.Tensor | None = None,
+    omit_cue1: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, float]], torch.Tensor]:
     n_mid, _, _, _ = _get_topo_spec(topo)
     n_eval = int(stream.b_unit)
@@ -3550,6 +3726,11 @@ def eval_v6_on_stream(
         for fk in ("grid_p", "grid_vx", "grid_vy", "grid_vz"):
             sb[fk].copy_(frozen_fields[fk].to(device)[None, :].expand(b_eval, MAC_CELLS))
 
+    eff_obs = stream.obs_unit
+    phase_u = getattr(stream, "phase_unit", None)
+    if omit_cue1 and phase_u is not None:
+        eff_obs = torch.where(phase_u[:, :, None] == PHASE_CUE1, torch.zeros_like(eff_obs), eff_obs).contiguous()
+
     rec_rew = torch.zeros((k_total, b_eval), dtype=torch.float32, device=device)
     rec_cm = torch.zeros((k_total, b_eval), dtype=torch.bool, device=device)
     rec_ht = torch.zeros((k_total, b_eval), dtype=torch.bool, device=device)
@@ -3558,7 +3739,7 @@ def eval_v6_on_stream(
         b_size=b_eval, k_start=0, k_end=k_total, plastic=plastic, omit_sensory=False,
         frozen_fluid=frozen_fluid, layout=layout,
         r_hit=stream.r_hit, r_miss=stream.r_miss, r_off=stream.r_off,
-        obs_unit=stream.obs_unit, tgt_unit=stream.target_unit, rdy_unit=stream.ready_unit,
+        obs_unit=eff_obs, tgt_unit=stream.target_unit, rdy_unit=stream.ready_unit,
         score_mask=score_mask, shuffled_rewards=shuffled_rewards, state_bufs=sb, param_bufs=pb,
         rec_rew=rec_rew, rec_cm=rec_cm, rec_ht=rec_ht, chunk_trials=chunk_trials,
     )
@@ -3569,17 +3750,35 @@ def eval_v6_on_stream(
     tail300 = max(1, era_l // 4)
     tail100 = 100
     ht_f = rec_ht.float()
+    cm_f = rec_cm.float()
+
+    def _masked_acc(lo: int, hi: int, idxs: list[int]) -> float:
+        num = float((ht_f[lo:hi, idxs] * cm_f[lo:hi, idxs]).sum().item())
+        den = float(cm_f[lo:hi, idxs].sum().item())
+        return num / den if den > 0.0 else 0.0
+
+    def _first8_acc(ri: int) -> float:
+        c_idx = torch.nonzero(rec_cm[b2:b3, ri], as_tuple=False).squeeze(-1)[:8]
+        return float(ht_f[b2:b3, ri][c_idx].mean().item()) if c_idx.numel() > 0 else 0.0
+
     per_world: list[dict[str, float]] = []
     for wi in range(n_eval):
         rep_idxs = [r * n_eval + wi for r in range(n_reps)]
-        row_d = {m: float(np.mean([float(rows[ri][m]) for ri in rep_idxs])) for m in PROBE_METRICS}
-        e2_late = float(ht_f[max(b2, b3 - tail100) : b3, rep_idxs].mean().item())
+        row_d: dict[str, float] = {}
+        for m in PROBE_METRICS:
+            if all(m in rows[ri] for ri in rep_idxs):
+                row_d[m] = float(np.mean([float(rows[ri][m]) for ri in rep_idxs]))
+            elif m == "revisit_first8_acc":
+                row_d[m] = float(np.mean([_first8_acc(ri) for ri in rep_idxs]))
+            else:
+                raise KeyError(f"Metric {m!r} missing from world metrics")
+        e2_late = _masked_acc(max(b2, b3 - tail100), b3, rep_idxs)
         l3_300 = float(
             np.mean(
                 [
-                    float(ht_f[max(b0, b1 - tail300) : b1, rep_idxs].mean().item()),
-                    float(ht_f[max(b1, b2 - tail300) : b2, rep_idxs].mean().item()),
-                    float(ht_f[max(b2, b3 - tail300) : b3, rep_idxs].mean().item()),
+                    _masked_acc(max(b0, b1 - tail300), b1, rep_idxs),
+                    _masked_acc(max(b1, b2 - tail300), b2, rep_idxs),
+                    _masked_acc(max(b2, b3 - tail300), b3, rep_idxs),
                 ]
             )
         )
@@ -3599,6 +3798,7 @@ def eval_v6_on_stream(
 def evaluate_all_v6_runs(
     *,
     topo: str,
+    world_tag: str = "mirror_s_long",
     runs_dir: Path,
     out_json: Path,
     chunk_trials: int = 1200,
@@ -3612,26 +3812,26 @@ def evaluate_all_v6_runs(
     t0 = time.perf_counter()
     n_mid, k_syn, _, _ = _get_topo_spec(topo)
     eff_layout = ("v6_192_legacy" if layout == "v6_192_legacy" else "v6_192_fast") if k_syn == 32 else _resolve_v6_768_layout(layout, device)
+    w_suf = "" if world_tag == "mirror_s_long" else f"_{world_tag}"
     if eval_seeds is None:
         found: list[int] = []
-        for p in runs_dir.glob(f"ioflow_{topo}_s*.pt"):
-            m = re.fullmatch(rf"ioflow_{re.escape(topo)}_s(\d+)", p.stem)
+        for p in runs_dir.glob(f"ioflow_{topo}{w_suf}_s*.pt"):
+            m = re.fullmatch(rf"ioflow_{re.escape(topo)}{re.escape(w_suf)}_s(\d+)", p.stem)
             if m:
                 found.append(int(m.group(1)))
         seeds_list = sorted(found) if found else [0, 1, 2]
     else:
         seeds_list = [int(x) for x in eval_seeds]
 
-    world_tag = "mirror_s_long"
-    eval_1200 = build_dynamic_dev_stream(world_tag, EVAL_WORLD_SEEDS, split="eval", era_len=1200, device=device)
-    eval_2400 = build_dynamic_dev_stream(world_tag, EVAL_WORLD_SEEDS, split="eval", era_len=2400, device=device)
+    eval_1200 = build_v6_stream(world_tag, EVAL_WORLD_SEEDS, split="eval", era_len=1200, device=device)
+    eval_2400 = build_v6_stream(world_tag, EVAL_WORLD_SEEDS, split="eval", era_len=2400, device=device)
     per_seed_res: dict[str, Any] = {}
     pw12_by_seed: list[list[dict[str, float]]] = []
     pw24_by_seed: list[list[dict[str, float]]] = []
     evo_gens_obs = 160
 
     for s in seeds_list:
-        ck_path = runs_dir / f"ioflow_{topo}_s{s}.pt"
+        ck_path = runs_dir / f"ioflow_{topo}{w_suf}_s{s}.pt"
         if not ck_path.is_file():
             raise FileNotFoundError(f"Missing trained V6 checkpoint: {ck_path}")
         tr_data = torch.load(ck_path, map_location="cpu", weights_only=False)
@@ -3639,7 +3839,7 @@ def evaluate_all_v6_runs(
         tlog = tr_data["tlog"]
         evo_gens_obs = int(tlog.get("evo_gens", evo_gens_obs))
 
-        print(f"\n=== EVALUATING [{V6_NAME}:{topo} | seed={s} | layout={eff_layout}] ===", flush=True)
+        print(f"\n=== EVALUATING [{V6_NAME}:{topo} | world={world_tag} | seed={s} | layout={eff_layout}] ===", flush=True)
         ev12, pw12, rew12 = eval_v6_on_stream(
             topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
             chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, device=device, plastic=True,
@@ -3653,13 +3853,20 @@ def evaluate_all_v6_runs(
             chunk_trials=chunk_trials, n_reps=2, layout=eff_layout, device=device, plastic=False,
         )
         perm_gen = torch.Generator(device="cpu").manual_seed(800_000 + s)
-        t_perm = torch.randperm(eval_1200.total_ticks, generator=perm_gen).to(device)
-        shuf_r = rew12[:, : 2 * int(eval_1200.b_unit)][t_perm].contiguous()
+        n_eval = int(eval_1200.b_unit)
+        shuf_r = rew12[:, : 2 * n_eval].clone()
+        for wi in range(n_eval):
+            rdy_idx = torch.nonzero(eval_1200.ready_unit[:, wi], as_tuple=False).squeeze(-1)
+            if rdy_idx.numel() > 1:
+                for rep in range(2):
+                    col = rep * n_eval + wi
+                    p_r = torch.randperm(rdy_idx.numel(), generator=perm_gen).to(device)
+                    shuf_r[rdy_idx, col] = shuf_r[rdy_idx[p_r], col]
         shuf12, _, _ = eval_v6_on_stream(
             topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
             chunk_trials=chunk_trials, n_reps=2, layout=eff_layout, device=device, plastic=True, shuffled_rewards=shuf_r,
         )
-        flow_diag = measure_live_box_flow(topo=topo, genome=g_champ, layout=eff_layout, device=device)
+        flow_diag = measure_live_box_flow(topo=topo, genome=g_champ, layout=eff_layout, world_tag=world_tag, device=device)
 
         mech_ab: dict[str, Any] = {}
         for ktag, idxs in (
@@ -3681,6 +3888,34 @@ def evaluate_all_v6_runs(
                     [pw["late3_mean_acc_300"] for pw in pw12],
                 ),
             }
+        if world_tag == "mirror_a":
+            steady_fields = _capture_steady_v6_fields(
+                topo=topo, genome=g_champ, stream=eval_1200, train_seed=s, layout=eff_layout, device=device
+            )
+            frz12, pw_frz12, _ = eval_v6_on_stream(
+                topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
+                chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, device=device,
+                plastic=True, frozen_fluid=True, frozen_fields=steady_fields,
+            )
+            mech_ab["frozen_fluid_1200"] = {
+                "summary": frz12,
+                "delta_vs_full": _paired_comparison(
+                    [pw["late3_mean_acc_300"] for pw in pw_frz12],
+                    [pw["late3_mean_acc_300"] for pw in pw12],
+                ),
+            }
+            oc1_12, pw_oc1_12, _ = eval_v6_on_stream(
+                topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
+                chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, device=device,
+                plastic=True, omit_cue1=True,
+            )
+            mech_ab["omit_cue1_1200"] = {
+                "summary": oc1_12,
+                "delta_vs_full": _paired_comparison(
+                    [pw["late3_mean_acc_300"] for pw in pw_oc1_12],
+                    [pw["late3_mean_acc_300"] for pw in pw12],
+                ),
+            }
 
         per_seed_res[str(s)] = {
             "train_log": tlog,
@@ -3694,10 +3929,15 @@ def evaluate_all_v6_runs(
         }
         pw12_by_seed.append(pw12)
         pw24_by_seed.append(pw24)
+        extra_str = ""
+        if "omit_cue1_1200" in mech_ab:
+            extra_str += f" | omitC1={mech_ab['omit_cue1_1200']['delta_vs_full']['diff_mean']:+.4f}"
+        if "frozen_fluid_1200" in mech_ab:
+            extra_str += f" | frz={mech_ab['frozen_fluid_1200']['delta_vs_full']['diff_mean']:+.4f}"
         print(
             f"  [{V6_NAME}:{topo} s{s}] EVAL-1200={ev12['late3_mean_acc_300']['mean']:.4f} | EVAL-2400={ev24['late3_mean_acc_300']['mean']:.4f} "
             f"| zIO={mech_ab['zero_io_only_1200']['delta_vs_full']['diff_mean']:+.4f} "
-            f"| zAll={mech_ab['zero_all_forcing_1200']['delta_vs_full']['diff_mean']:+.4f}",
+            f"| zAll={mech_ab['zero_all_forcing_1200']['delta_vs_full']['diff_mean']:+.4f}{extra_str}",
             flush=True,
         )
 
@@ -3719,6 +3959,7 @@ def evaluate_all_v6_runs(
         "config": {
             "arm_name": V6_NAME,
             "topo": topo,
+            "world_tag": world_tag,
             "dim": V6_DIM,
             "n_mid": n_mid,
             "k_syn": k_syn,
@@ -3745,6 +3986,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", type=str, required=True, choices=["preflight", "probe", "train", "eval"])
     parser.add_argument("--topo", type=str, default="all", choices=["all", *ALL_V6_TOPOS])
+    parser.add_argument("--world", type=str, default="mirror_s_long", choices=["mirror_s_long", "mirror_a"])
     parser.add_argument("--layout", type=str, default="auto", choices=["auto", *v5.ALL_V5_LAYOUTS])
     parser.add_argument("--train-seed", type=int, default=0)
     parser.add_argument("--evo-gens", type=int, default=160)
@@ -3754,6 +3996,7 @@ def main() -> None:
     parser.add_argument("--era-len", type=int, default=1200)
     parser.add_argument("--eval-reps", type=int, default=4)
     parser.add_argument("--eval-seeds", type=str, default="auto")
+    parser.add_argument("--chunk-trials", type=int, default=0, help="Override CUDA kernel chunk_trials (0 = platform default)")
     parser.add_argument("--runs-dir", type=str, default=str(DATA_DIR / "ioflow_v6_runs"))
     parser.add_argument("--out-json", type=str, default=None)
     args = parser.parse_args()
@@ -3762,45 +4005,47 @@ def main() -> None:
     assert device.type == "cuda", "CUDA device required"
 
     if args.mode == "preflight":
-        preflight_verify(device, topo=args.topo, layout=args.layout)
+        preflight_verify(device, topo=args.topo, layout=args.layout, world_tag=args.world)
         print("V6 preflight passed cleanly.", flush=True)
         return
 
+    w_suf = "" if args.world == "mirror_s_long" else f"_{args.world}"
+
     if args.mode == "probe":
-        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / "v6_ioflow_probe.json")
+        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"v6_ioflow{w_suf}_probe.json")
         run_v6_probe(
-            device, topo=args.topo, layout=args.layout,
+            device, topo=args.topo, layout=args.layout, world_tag=args.world,
             probe_gens=args.probe_gens, probe_seed=args.train_seed, out_json=out_j,
         )
         return
 
     assert args.topo != "all", "--topo must specify a concrete topology for train/eval"
 
-    eff_chunk_cli = int(args.era_len) * 3 if sys.platform != "win32" else 1200
+    eff_chunk_cli = int(args.chunk_trials) if int(args.chunk_trials) > 0 else (int(args.era_len) * 3 if sys.platform != "win32" else 1200)
 
     if args.mode == "train":
         runs_dir = Path(args.runs_dir)
         runs_dir.mkdir(parents=True, exist_ok=True)
-        ckpt_path = runs_dir / f"ioflow_{args.topo}_s{args.train_seed}.pt"
-        state_path = runs_dir / f"ioflow_{args.topo}_s{args.train_seed}_gen{args.evo_gens}_state.pt"
+        ckpt_path = runs_dir / f"ioflow_{args.topo}{w_suf}_s{args.train_seed}.pt"
+        state_path = runs_dir / f"ioflow_{args.topo}{w_suf}_s{args.train_seed}_gen{args.evo_gens}_state.pt"
         g_champ, tlog = train_v6_shade(
-            topo=args.topo, world_tag="mirror_s_long", train_seed=args.train_seed,
+            topo=args.topo, world_tag=args.world, train_seed=args.train_seed,
             evo_gens=args.evo_gens, n_pop=args.n_pop, n_dev=args.n_dev,
             chunk_trials=eff_chunk_cli, max_d_ticks=96, era_len=args.era_len,
             layout=args.layout, device=device, state_out=state_path,
         )
         tmp_c = ckpt_path.with_suffix(".tmp")
-        torch.save({"arm": V6_NAME, "topo": args.topo, "train_seed": int(args.train_seed), "genome": g_champ, "tlog": tlog}, tmp_c)
+        torch.save({"arm": V6_NAME, "topo": args.topo, "world_tag": args.world, "train_seed": int(args.train_seed), "genome": g_champ, "tlog": tlog}, tmp_c)
         os.replace(tmp_c, ckpt_path)
         print(f"Saved trained V6 checkpoint to {ckpt_path} and resume state to {state_path}", flush=True)
         return
 
     if args.mode == "eval":
-        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"ns_mac_v6_{args.topo}_results.json")
+        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"ns_mac_v6_{args.topo}{w_suf}_results.json")
         es_arg = str(args.eval_seeds).strip()
         eval_seeds_parsed = None if es_arg.lower() == "auto" else [int(x.strip()) for x in es_arg.split(",") if x.strip()]
         evaluate_all_v6_runs(
-            topo=args.topo, runs_dir=Path(args.runs_dir), out_json=out_j,
+            topo=args.topo, world_tag=args.world, runs_dir=Path(args.runs_dir), out_json=out_j,
             chunk_trials=eff_chunk_cli, eval_reps=args.eval_reps, layout=args.layout,
             eval_seeds=eval_seeds_parsed, device=device,
         )

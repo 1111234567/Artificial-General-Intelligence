@@ -170,7 +170,7 @@
 
 ## 四、复现命令与离线单测验证
 
-1. **运行离线 CPU 单元测试（校验 8 JSON 完整性、3 HTML 与统一 18 模型载荷、`mac_ns_interface` 六变体统一执行/双置换与渲染器、解码不变式、V4 封闭盒几何与壁面零速）**：
+1. **运行离线 CPU 单元测试（共 `8` 项，校验 8 JSON 完整性、3 HTML 与统一 18 模型载荷、`mac_ns_interface` 六变体统一执行/双置换与渲染器、解码不变式、V4 封闭盒几何与壁面零速，以及 Mirror A 流与 `box768_k8_local_g16` 纯局部连通重抽）**：
    ```powershell
    .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent/tests/test_mac_ns_fluid.py
    ```
@@ -193,9 +193,12 @@
    .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v4_box --mode train --train-seed 0
    .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v4_box --mode eval
 
-   # V5 (768/K=8) 与 V6 (虚空源汇 8^3 / 16^3) 预检与评测
+   # V5 (768/K=8) 与 V6 (虚空源汇 8^3 / 16^3 及 Mirror A) 预检、训练与评测
    .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v5_box768 --mode preflight
    .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_ioflow --mode preflight --topo box192_k32
    .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_ioflow --mode eval --topo box192_k32
    .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_grid16 --mode preflight --no-bench
+   .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_grid16 --mode preflight --topo box768_k8_local_g16 --world mirror_a --no-bench
+   .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_grid16 --mode train --topo box768_k8_local_g16 --world mirror_a --train-seed 0 --chunk-trials 10
+   .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_grid16 --mode eval --topo box768_k8_local_g16 --world mirror_a --eval-seeds 0 --chunk-trials 10
    ```

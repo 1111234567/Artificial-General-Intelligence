@@ -16,6 +16,9 @@ from experiments.genomic_agent import mac_ns_interface as iface
 from experiments.genomic_agent import mac_ns_v2_abc as v2
 from experiments.genomic_agent import mac_ns_v3_neuforce as v3
 from experiments.genomic_agent import mac_ns_v4_box as v4
+from experiments.genomic_agent import mac_ns_v6_grid16 as g16
+from experiments.genomic_agent import mac_ns_v6_ioflow as v6
+from experiments.genomic_agent.litmus_worlds import PHASE_CUE1, PHASE_READY
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EV_DIR = REPO_ROOT / "docs" / "evidence" / "mac-ns-fluid-v1"
@@ -444,3 +447,38 @@ def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
     assert "<html" in html_out.lower() and '"schema_version":"mac_ns_flow_v2"' in html_out
     assert all(k in html_out for k in ("SYN_BOX", "SYN_PER", "SYN_DYE"))
     assert np.isfinite(float(len(html_out)))
+
+
+def test_v6_mirror_a_stream_and_local_g16_resampling() -> None:
+    """Verify CPU Mirror A sparse-ready stream and pure-local 16^3 K=8 reachability resampling."""
+    cpu = torch.device("cpu")
+    st = v6.build_v6_stream("mirror_a", [101, 202], split="dev", era_len=60, device=cpu)
+    assert st.world_tag == "mirror_a"
+    assert st.total_ticks == 180
+    assert tuple(st.obs_unit.shape) == (180, 2, 16)
+    assert torch.isfinite(st.obs_unit).all()
+    ready_cnt = int(st.ready_unit.sum().item())
+    assert 0 < ready_cnt < 180 * 2
+    assert st.phase_unit is not None
+    assert bool((st.phase_unit == PHASE_CUE1).any().item())
+    assert bool((st.phase_unit == PHASE_READY).any().item())
+
+    center = v6.make_v6_init_center("box768_k8_local")
+    raw_genomes = center[None, :].repeat(2, 1)
+    _, pb = g16.init_mac_v6_g16_batch(
+        topo="box768_k8_local_g16",
+        raw_genomes=raw_genomes,
+        birth_seeds=[5201, 5202],
+        port_dim=16,
+        action_dim=4,
+        device=cpu,
+    )
+    assert int(pb["k_syn"]) == 8
+    assert int(pb["s_to_m_shortcuts"]) == 0
+    assert tuple(pb["syn_nb_uT"].shape) == (2, 8, 772)
+    for ui in range(2):
+        gs = v6._compute_graph_stats(pb["syn_nb_uT"][ui].transpose(0, 1), 16, 768, 4)
+        assert gs["s_to_m_shortcuts"] == 0
+        assert gs["s_out_min"] >= 1
+        assert gs["unreachable_pairs"] == 0
+        assert gs["sm_hops_min"] >= 6

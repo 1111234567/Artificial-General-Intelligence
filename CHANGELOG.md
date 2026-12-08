@@ -4,6 +4,16 @@
 
 > 倒序，只追加。历史变更记录在这里；设计推演过程不进本文件。
 
+## 2026-12-08 — V6 接入 Mirror A 时序异或流、纯局部 768/K=8 16³ 连通重抽与仓库整理
+
+- **V6 双核接入 `mirror_a` 稀疏流与纯局部 16³ 连通保障（[mac_ns_v6_ioflow.py](experiments/genomic_agent/mac_ns_v6_ioflow.py) · [mac_ns_v6_grid16.py](experiments/genomic_agent/mac_ns_v6_grid16.py)）**：
+  - 为两套 V6 核扩展 `--world mirror_a`（`TemporalXORDistractorWorld`，`P=16, A=4, era_lengths=(1200,1200,1200), delay_choices=(1,2)`）、基于实际可提交拍数的稀疏 `ready_unit` 归一化、`omit_cue1_1200 / frozen_fluid_1200` 因果消融、以及适配 Windows WDDM `2s` 超时红线的 `--chunk-trials` 分块参数；
+  - 为 `16×16×16` 内核新增纯局部 `K=8` 拓扑 `box768_k8_local_g16`（`0 B` 寄存器溢出），实行 `64` 次确定性断链重抽（严保 `s_to_m_shortcuts=0`、`s_out_min>=1`、`unreachable_pairs=0`）。
+- **如实记录 `K=32` Mirror A 探索对照与转向 `768/K=8/16³`**：
+  - 在本机 RTX 4060 Ti 上完成的探索性 `K=32` Mirror A 对照（`box192_k32` 3 种子 `Eval 1200 late3_300=0.4890 ± 0.0069`、`box768_k32_local_g16` 种子 0 `0.4885`）全员塌缩至 `D=1` 且 `omit_cue1_1200` 变化接近 `0`（仅依赖奖惩把 4 动作缩成 2 选 1 盲猜，未跨干扰期记忆 `CUE1`），进一步确认 `K=32` 突触步长（中位 `2.14h–2.58h`）与网格尺度严重错配；该批探索输出仅保留在本机 gitignored `data/mac-ns-fluid/ioflow_v6_runs/` 中，不晋级正式证据，研究转入纯局部 `768/K=8/16³` Mirror A 实测。
+- **测试、导航与五层文档同步**：
+  - 在 [test_mac_ns_fluid.py](experiments/genomic_agent/tests/test_mac_ns_fluid.py) 新增纯 CPU 单测 `test_v6_mirror_a_stream_and_local_g16_resampling`（全仓活跃单测增至 `60` 项）；补全 [README.md](README.md) 与 [docs/README.md](docs/README.md) 对 [labs/](labs/README.md) 入门实验的导航入口，并同步更新 [docs/design.md](docs/design.md)、[experiments/genomic_agent/README.md](experiments/genomic_agent/README.md)、[experiments/genomic_agent/tests/README.md](experiments/genomic_agent/tests/README.md) 与 [mac-ns-fluid-v1 复现指南](docs/evidence/mac-ns-fluid-v1/README.md)。
+
 ## 2026-12-07 — V5/V6 虚空源汇封闭盒（8³ / 16³）、18 模型统一 3D 看板与 V6 收敛深度诊断
 
 - **V5 高密度探索与 V6 S/M 虚空源汇封闭盒（[mac_ns_v5_box768.py](experiments/genomic_agent/mac_ns_v5_box768.py) · [mac_ns_v6_ioflow.py](experiments/genomic_agent/mac_ns_v6_ioflow.py) · [mac_ns_v6_grid16.py](experiments/genomic_agent/mac_ns_v6_grid16.py)）**：
