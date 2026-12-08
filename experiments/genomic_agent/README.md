@@ -11,9 +11,10 @@
   - `mac_ns_v3_neuforce.py`：在 Arm A 上彻底移除感官壁压力源（`S_p=0`、删除 `c_in`），恢复激活 $h^+$ 与抑制 $h^-$ 神经元通过 `P2G` 注入流体三维体力（`c_f_pos, c_f_neg, j_sat` 共 25D），首次证实真双向流体因果耦合（冻结流场/撤力后三种子齐垮塌）。
   - `mac_ns_v4_box.py`：在 V3 基础上对 `[0, 1]^3` 六壁边界实施纯净单因子替换（三轴混杂 `DST-I / DCT-II` 频谱投影强制六面法向零速、清零 `(0,0,0)` 常风模态与欧氏有界 `K_SYN=32`），根除 `y/z` 周期均匀直流风（RTX 4060 Ti 全 `5` 核 `0B spill`, `4.276 M ticks/s`），并已完成 3 种子完整盲测与策略分裂诊断。
   - `mac_ns_v5_box768.py`：将闭盒体积密度扩展至 `N_mid=768, K_SYN=8`（探索高分辨率封闭盒，3 种子冷启动停在 `val≈-0.49`）。
-  - `mac_ns_v6_ioflow.py` / `mac_ns_v6_grid16.py`：在保留刚壁封闭盒与中层体力的前提下，于 `S(x=0)/M(x=1)` 端加入 4 个无界连续性体积源/汇基因（29D），覆盖 `8³ (192/K=32, 768/K=8)` 与 `16×16×16` 动态 SMEM（`512` 线程/块、`0B spill`）NVRTC 核；现已支持 `--world mirror_a` 跨干扰期时序异或流、稀疏 `ready_unit` 归一化、Windows 防 TDR `--chunk-trials`、`omit_cue1 / frozen_fluid` 因果消融及 `box768_k8_local_g16` 纯局部 8-NN 64 次断链自动重抽（零直连全连通）；`box192_k32` 已完成 `mirror_s_long` 3 种子 × 160 代盲测及 `zero_io/zero_mid` 因果拆解与收敛深度诊断（见 [v6_convergence_depth.html](../../docs/evidence/mac-ns-fluid-v1/v6_convergence_depth.html)）。
-  - `mac_ns_v7_pure.py`：剔除 11 类稳态与尺度补丁的 14D 纯净五核心非对称 16³ MAC NS 实现（`768/K=8/16³` 严格 Chorin 投影、`max(0, tanh(a*z))`、半波 `max(0, v·u)`、1 阶局部可塑性与严格唯一正值胜出读出），含 4 动作完全平衡 `BalancedTemporalJoint4World`（`mirror_a4`）。
-  - `tests/test_mac_ns_fluid.py`：8 项纯 CPU 离线回归单测（`8` 份证据 JSON 与 `3` 份 HTML 完整性、`23` 模型统一载荷检验、`mac_ns_interface` 八变体统一执行/双置换与离线看板渲染、23/24/36/25/29/14D 解码、`v4` 封闭盒几何与壁面零速度/`zero_forcing`、V2/V3/V4/V6 `(S+M)` 双置换与因果开关、Mirror A 稀疏流与 `box768_k8_local_g16` 纯局部连通重抽）。
+  - `mac_ns_v6_ioflow.py` / `mac_ns_v6_grid16.py`：在保留刚壁封闭盒与中层体力的前提下，于 `S(x=0)/M(x=1)` 端加入 4 个无界连续性体积源/汇基因（29D），覆盖 `8³ (192/K=32, 768/K=8)` 与 `16×16×16` 动态 SMEM（`512` 线程/块、`0B spill`）NVRTC 核；现已扩展 `--world mirror_a / mirror_a4`、`--input-mode {clamped,pulse}` 单拍脉冲模式、`omit_cue1 / frozen_fluid` 因果消融，以及 `mac_ns_v6_grid16.py` 中向量化 GPU `scatter_add_` P2G CSR / bitcast G2P 建表与 `box768_k8_local_g16` 纯局部 8-NN 64 次断链重抽。
+  - `mac_ns_v7_pure.py`：剔除 11 类稳态与尺度补丁的纯净五核心 16³ MAC NS（`768/K=8/16³` Chorin 投影、`max(0, tanh)`、半波 `max(0, v·u)`、1 阶局部可塑性与唯一正值胜出读出），集成平衡 4 动作 `BalancedTemporalJoint4World`（`mirror_a4`）与 `--input-mode {clamped,pulse}`；同步实现 `V7-Leaky`（15D，纯泄漏膜电位 + 实时解耦资格迹 $\lambda_e = \lambda_{e,\text{tick}} / D$）与 `V7-Leaky-MultiNuclei`（51D，`6×6×6=216` 固定间距立方背景点阵 + `G=3` 封闭盒高斯核团 + 7 项逐神经元特性原空间 RBF 平滑凸插值）。
+  - `mac_ns_v7_kernel_sm89.py` / `mac_ns_v7_kernel_sm120.py`：硬件架构分卡纯 FP32 优化 NVRTC 后端（精确 2-切片 `(ix=0,15)` `q_io` 投影、无 bank 冲突 `PAD_X=272 / PAD_FIELD=4356`、片上平流、`PER_NEURON_PARAMS` L1 `__ldg` 打包、`0B spill`；`sm89` 针对 RTX 4060 Ti WDDM TDR 分块调优，`sm120` 针对 188-SM RTX PRO 6000 全周期 `chunk_trials=3600` + 3 种子并行波次调度）。
+  - `tests/test_mac_ns_fluid.py`：9 项纯 CPU 离线回归单测（`8` 份证据 JSON 与 `3` 份 HTML 完整性、`23` 模型统一载荷检验、`mac_ns_interface` 八变体统一执行/双置换与离线看板渲染、V2/V3/V4/V6/V7 解码不变式、`v4` 封闭盒几何与壁面零速度/`zero_forcing`、V2/V3/V4/V6 `(S+M)` 双置换与因果开关、Mirror A 稀疏流与 `box768_k8_local_g16` 纯局部连通重抽，以及 V7 51D 多核团 `6³` 格点、反射边界、核-背景 `0.0` 退化与 CPU 双端等变验证）。
 - **`2026-12-05` 极简非对称 3D 层流矢量场与 18D Speciated SHADE 前序套件（`laminar-fluid-18d-v1`，证据报告见 [laminar-fluid-18d-v1](../../docs/evidence/laminar-fluid-18d-v1/README.md)）**：
   - `laminar_fluid_kernel.py`：彻底砍除标量密度 `rho`、质量守恒平流、压力梯度 `c_p`、对称流体图 `fl_nb` 与 `0.05` 截断，重构 `TPN=4` sub-warp 寄存器常驻 NVRTC 内核（`3D_Laminar_{Pl,NP}_{Fast,Diag}` 在 `sm_89` 与 `sm_120` 均达 `regs=72, 0B spill`, `dual_perm_max_diff=0.0`, `s_to_m_shortcuts=0`），实现有向层流黏性混合、无界带符号正/抑双驱动与流速门控可塑性。
   - `highres_fluid_genetics.py`：18D 3 物理连锁块正交参数化、Speciated SHADE（`n_pop=48`, `evo_gens=80`, `era_len=2400`）、动态重抽 `dev` + 静态 `VAL_DEV_SEEDS` 选冠、双轨盲测（`3×2400` 与 `3×1200`）与 `scripts.scheduler` 双卡 LPT 动态工作窃取。
@@ -53,7 +54,7 @@
 ## 常用运行命令
 
 ```powershell
-# 运行 genomic_agent 全套离线单测（7 套共 48 项）
+# 运行 genomic_agent 全套离线单测（7 套共 49 项）
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent
 
 # 用统一接口生成 23 模型统一 3D 交互看板
@@ -61,6 +62,8 @@
 
 # 运行 2026-12-06–08 MAC Navier-Stokes V2–V7 预检、训练与评测（CUDA）
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v7_pure --mode preflight --world mirror_a4
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v7_pure --mode preflight --world mirror_a4 --input-mode pulse --mem-mode leaky --spatial-mode uniform --gpu-profile sm89 --no-bench
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v7_pure --mode preflight --world mirror_a4 --input-mode pulse --mem-mode leaky --spatial-mode multinuclei --gpu-profile sm89
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_ioflow --mode preflight --topo box192_k32
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_grid16 --mode preflight --topo box768_k8_local_g16 --world mirror_a --no-bench
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_grid16 --mode train --topo box768_k8_local_g16 --world mirror_a --train-seed 0 --chunk-trials 10

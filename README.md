@@ -11,12 +11,12 @@
 
 ## 我们在追什么，现在走到哪一步
 
-早期我们做过手写局部规则与高维生物拟真基因组（`self-evolving-v1~v6`、`genomic-agent-v1/v2`），在 `2026-12-02` 全面清理 `8` 项隐性拐杖（同时将 `v3` 阶段 1.5 标为历史作废归档）后，主线截至 `2026-12-08` 已将全部 **`22` 个独立实验的完整数学公式、全维基因解码表、实测与复现命令** 按 `5` 阶段整理至 [`docs/experiments/`](docs/experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md)，对应的 **13 套冻结 JSON / HTML 证据档案** 保存在 [docs/evidence/](docs/evidence/README.md)（全部缩写/符号/变量完整定义见 [术语与符号字典](docs/graph-parameter-terms.md)）：
+早期我们做过手写局部规则与高维生物拟真基因组（`self-evolving-v1~v6`、`genomic-agent-v1/v2`），在 `2026-12-02` 全面清理 `8` 项隐性拐杖（同时将 `v3` 阶段 1.5 标为历史作废归档）后，主线截至 `2026-12-08` 已将全部 **`23` 个独立实验的完整数学公式、全维基因解码表、实测与复现命令** 按 `5` 阶段整理至 [`docs/experiments/`](docs/experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md)，对应的 **13 套冻结 JSON / HTML 证据档案** 保存在 [docs/evidence/](docs/evidence/README.md)（全部缩写/符号/变量完整定义见 [术语与符号字典](docs/graph-parameter-terms.md)）：
 
 | 阶段与定位 | 做了什么与实测边界 | 入口 |
 |---|---|---|
-| **当前唯一纯净设计** | 五词极简范式、七条死规矩、拐杖清零台账与**无读出统一空间组织 + 高分辨率无界/层流/8×8×8 MAC NS 稀疏流场**数学定义（不含实验跑分表） | [**docs/design.md**](docs/design.md) · [**术语符号总表**](docs/graph-parameter-terms.md) |
-| **最新前沿：`mac-ns-fluid-v1` (V0–V7)** | **V0–V6** 验证了 `8^3` / `16^3` 交错网格 NS 从开环到闭环体力（V3）、封闭盒分化（V4）、`192/K=32` 虚空源汇（V6, `Eval 2400 late3=0.59848`），随后在 `16^3 / mirror_a` 审计中查实 V6 `D=1` 暗自激（`theta=2.939e-41 -> 1.0`, `omit_sensory 0.4646..0.5250`）与 `1` 号按钮作弊；**V7 Pure-NS（`2026-12-08`）** 彻底清空 11 类隐性补丁并收敛为 **14D 纯五核心方程** + 严格平衡 4 动作世界 `mirror_a4`，已完成 `seed=0` `160` 代 RTX 4060 Ti 实测：`omitSens = 0.0000` 与 `frozen -11.48 pp / zero_mid -5.13 pp` 证实真流体因果与绝对零暗自激，但 `EVAL 1200/2400 = 0.24075 / 0.24621`（`omit_cue1 -0.78 pp`）尚未解出跨延迟异或记忆 | [**V7 Pure-NS 文档**](docs/experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md) · [V6 16³ 审计](docs/experiments/05-mac-navier-stokes/mac-ns-v6-grid16-mirror-a-audit.md) · [V0–V6 分代文档](docs/README.md) · [3D/深度看板](docs/evidence/mac-ns-fluid-v1/README.md) |
+| **当前唯一纯净设计** | 五词极简范式、七条死规矩、拐杖清零台账与**无读出统一空间组织 + 高分辨率无界/层流/交错网格 MAC NS + V7 膜记忆/多核团分化**数学定义（不含实验跑分表） | [**docs/design.md**](docs/design.md) · [**术语符号总表**](docs/graph-parameter-terms.md) |
+| **最新前沿：`mac-ns-fluid-v1` (V0–V7)** | **V0–V6** 验证了 `8^3` / `16^3` NS 闭环与源汇并在 `mirror_a` 审出 `D=1` FP32 非正规数暗自激与 `2/4` 动作作弊；**V7 Pure-NS（14D）**在平衡 `mirror_a4` 完成 `clamped s0`（`EVAL-1200=0.24075`, `omitSens=0.0`）与 **`pulse` 3 种子盲测**（PRO 6000 `EVAL-1200=0.23108`, V6 对照 `0.2522/0.2484`）；**V7-Leaky（15D 膜记忆+实时解耦）**在 PRO 6000 完成 3 种子盲测（死电机降到 `0.39%–1.57%`、`EVAL-1200 commit=0.24710`，仍受困于无对比学习律塌回 `D=1`）；**V7-Leaky-MultiNuclei（51D `6³` 固定点阵+$G=3$ 高斯核团）** 与 **`sm89/sm120` 分卡内核**已完成全 `4` 组 `0B spill` 预检待扩跑 | [**V7 Pure-NS 文档**](docs/experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md) · [**V7-Leaky / 多核团文档**](docs/experiments/05-mac-navier-stokes/mac-ns-v7-leaky-multinuclei.md) · [V6 16³ 审计](docs/experiments/05-mac-navier-stokes/mac-ns-v6-grid16-mirror-a-audit.md) · [V0–V6 文档](docs/README.md) |
 | **减法层流基准：`laminar-fluid-18d-v1`** | 在 `highres-fluid-v1` 基础上彻底砍除 `rho / fl_nb / c_p / 0.05` 截断，重构 `TPN=4` 寄存器常驻 NVRTC 内核（双卡 `0B spill`, `dual_perm=0.0`, `s_to_m=0`）+ 正交 **18D 三块基因组**（无界带符号正/抑双驱动、`beta_neg`、解耦 `mu_visc / lam_c / lam_e / lam_th`、动态 `D_b`）+ **Speciated SHADE** + 动态 `dev` + `era_len=2400`，双卡 LPT（`1475.66 s, balance=0.8799`）彻底消除 `mirror_b4` 种子分化：`mirror_b4` 盲测 **`0.31211`（`-0.37578`，对齐 `3×1200` `0.28585 > 0.26166`）**、`mirror_s_long` 达 **`0.42378`（`-0.15244`，`s0` E2 峰 `0.5187`；对齐 `3×1200` `0.37680 > 0.32733`）**，主口径均超越稠密直连 `true-step-act-wb-v1` 且五项因果控制全过；同时三维度诊断精确锁定沿深度 $x > 0.6$（含 `motor` 层）因半波衰减与 `O(h⁴)` 马太效应导致流速和学习归零的**深度断流坍缩** | [laminar-fluid-18d-v1 证据报告](docs/evidence/laminar-fluid-18d-v1/README.md) · [实验总索引](docs/experiments.md) · [主线代码](experiments/genomic_agent/README.md) |
 | **前序流场对照：`highres-fluid-v1`** | NVRTC v2 八核 `0B spill`、$N_{\text{mid}}=192, K_{\text{SYN}}=32, K_{\text{FL}}=32$、`s_to_m_shortcuts=0`、**全自然域映射（零上下界）且时间步深 $D_b \ge 1$ 交由基因演化**，经双卡并行盲测（`EVAL n=20`）：`3D_Fluid_Matched`（`20D`，$D=[18..54]$）在 `mirror_s_long`（`-0.34534 / 0.32733`）压倒 `2D_Fluid_HighRes`（`-0.39745`, `p_holm=1.2e-5`）与 `2D_NoFluid_HighRes`（`-0.40700`），且**成为 `mirror_b4` 前序唯一破随机线臂**（`-0.47668 / 0.26166`, `p_holm=2e-5`）并通过控制；同时证实 `2D_Fluid_EvolvedNoise` 纯有害（`-0.49900`）与 `56D MultiNuclei` 常量输出过拟合 | [highres-fluid-v1 证据报告](docs/evidence/highres-fluid-v1/README.md) · [实验总索引](docs/experiments.md) · [主线代码](experiments/genomic_agent/README.md) |
 | **反传与稠密对照：`minimal-flow-toy-v1` & `true-step-act-wb-v1`** | ① `minimal-flow-toy-v1`（`222.68 s`）证实无先验下仅靠三方程质量守恒流场潮汐 5 臂停在随机线（`0.240–0.252`），`BPTTBoot`（`0.315–0.343`）则暴露源于 `r0` 初权记忆（`no_plasticity` 仍达 `0.494`）；② `true-step-act-wb-v1`（`1295.29 s`）测出稠密全连无自环 `act(W h + b)` 在 `mirror_s_long`（`0.40834`）与 `mirror_b4`（`0.30004`）上界，但 `freeze_middle` 对照无损甚至反超（`p=0.0103`），证明 `S->M` 直连会让学习缩回表层读出 | [**minimal-flow-toy-v1**](docs/evidence/minimal-flow-toy-v1/README.md) · [**true-step-act-wb-v1**](docs/evidence/true-step-act-wb-v1/README.md) |
@@ -42,7 +42,7 @@
 
 | 你想看什么 | 入口 |
 |---|---|
-| **核心设计与分阶段实验文档** | [核心活文档 `docs/design.md`](docs/design.md) · [**22 份分阶段实验公式文档总目录**](docs/README.md) · [实验总索引 `experiments.md`](docs/experiments.md) |
+| **核心设计与分阶段实验文档** | [核心活文档 `docs/design.md`](docs/design.md) · [**23 份分阶段实验公式文档总目录**](docs/README.md) · [实验总索引 `experiments.md`](docs/experiments.md) |
 | **活跃实验代码包** | [实验代码目录](experiments/README.md) · [基因发育 `genomic_agent`](experiments/genomic_agent/README.md) · [外部持续学习基准 `continual_benchmark`](experiments/continual_benchmark/README.md) |
 | **入门小实验（纯 CPU）** | [labs 入门实验索引](labs/README.md)（[lab01_reservoir](labs/lab01_reservoir/README.md) · [lab02_recurrent](labs/lab02_recurrent/README.md)） |
 | **冻结 JSON/HTML 证据档案库** | [冻结证据清单目录 `docs/evidence/`](docs/evidence/README.md) · [参考文献核验](docs/reference.md) · [图模型参数术语](docs/graph-parameter-terms.md) · [变更记录](CHANGELOG.md) |
@@ -52,7 +52,7 @@
 
 ## 本机查看与校验
 
-在仓库根目录运行以下命令，分别校验全仓文档链接、运行全套活跃单元测试（9 组共 60 项离线/快速校验），或通过调度器查看工作模式：
+在仓库根目录运行以下命令，分别校验全仓文档链接、运行全套活跃单元测试（9 组共 61 项离线/快速校验），或通过调度器查看工作模式：
 
 ```powershell
 .\.venv\Scripts\python.exe -B scripts/check_docs.py --verbose

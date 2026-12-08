@@ -57,6 +57,7 @@ REQUIRED = (
     "docs/experiments/05-mac-navier-stokes/mac-ns-v6-ioflow-192.md",
     "docs/experiments/05-mac-navier-stokes/mac-ns-v6-grid16-mirror-a-audit.md",
     "docs/experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md",
+    "docs/experiments/05-mac-navier-stokes/mac-ns-v7-leaky-multinuclei.md",
     "experiments/README.md",
     "experiments/genomic_agent/README.md",
     "experiments/continual_benchmark/README.md",

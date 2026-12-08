@@ -1,6 +1,6 @@
 # 图模型的参数、缩写、数学符号与代码变量总定义表
 
-> 本文档为全仓统一的术语与符号辞典（更新于 `2026-12-07`），对设计主文档 [design.md](design.md)、实验总索引 [experiments.md](experiments.md)、各期正式证据报告 [evidence/](evidence/README.md) 以及实验代码中出现的**全部缩写、数学符号、代码变量、测试世界、实验臂、诊断与统计指标**作出唯一精确定义（涵盖 `true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1`、`laminar-fluid-18d-v1` 与 **`mac-ns-fluid-v1`**）。
+> 本文档为全仓统一的术语与符号辞典（更新于 `2026-12-08`），对设计主文档 [design.md](design.md)、实验总索引 [experiments.md](experiments.md)、各期正式证据报告 [evidence/](evidence/README.md) 以及实验代码中出现的**全部缩写、数学符号、代码变量、测试世界、实验臂、诊断与统计指标**作出唯一精确定义（涵盖 `true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1`、`laminar-fluid-18d-v1` 与 **`mac-ns-fluid-v1` V0–V7**）。
 
 本文档采用项目基本约定：**图模型中的“成年参数”指全部偏置、接线和权重**；在基因发育路线中，必须把**演化优化的压缩发育基因组参数**与**按 `birth_seed` 重抽生成的成年突触槽位**严格分开计数。对固定节点集合的早期图，记为 $P = (b, M, W)$：
 
@@ -92,7 +92,7 @@
 | `TF32` | TensorFloat-32（19 位尾数截断张量核心格式） | Ampere 及以上 GPU 默认加速格式；在本项目所有内核及 `PyTorch` 等价校验中强制关闭，防止矩阵求和顺序或低尾数精度破坏双端排列精确等变。 |
 | `CUDA` / `NVRTC` | Compute Unified Device Architecture / NVIDIA Runtime Compilation | NVIDIA GPU 并行计算平台 / 运行时 C++ 编译接口。本项目核心步核与全周期融合滚动核均通过 `ctypes` 直接驱动 `nvrtc` + `nvcuda.dll`，零外部 `cupy`/`triton` 依赖。 |
 | `CUBIN` / `PTX` | CUDA Binary / Parallel Thread Execution | `nvrtc` 编译生成的目标 GPU 原生机器码（`sm_89` 等按 SHA-256 原子缓存于 `data/*/nvrtc_cache/`）与中间虚拟指令集回退。 |
-| `SM` (`sm_89` / `sm_120`) | Streaming Multiprocessor（流式多处理器架构代号） | 本机卡 `RTX 4060 Ti` 对应架构 `sm_89`，局域网副机 `RTX 5070 Ti` 对应 `sm_120`。 |
+| `SM` (`sm_89` / `sm_120` / `gpu_profile`) | Streaming Multiprocessor（流式多处理器架构与 V7 分卡内核配置） | 本机卡 `RTX 4060 Ti` 对应架构 `sm_89`（`mac_ns_v7_kernel_sm89.py`，34 SM、优选 `512` 线程/块及 WDDM 防 TDR 分块）；`RTX 5070 Ti` / `RTX PRO 6000` 对应架构 `sm_120`（`mac_ns_v7_kernel_sm120.py`，优选 `384` 线程/块与全周期 `chunk_trials=3600`）；CLI 通过 `--gpu-profile {auto,legacy,sm89,sm120}` 自动或显式分派。 |
 | `L2` | Level-2 Cache（GPU 二级高速缓存） | 本机 4060 Ti 拥有 32 MB L2 缓存；`spatial_local_rollout_fused_kernel` 与 `readout_free_rollout_fused_kernel` 将神经元状态与 32 位稀疏掩码常驻寄存器，权阵以 `(B, V, N)` 合并转置布局驻留 L2，实现高吞吐。 |
 | `ULP` / `FMA` | Unit in the Last Place / Fused Multiply-Add | 浮点最小尾数单位误差 / 融合乘加指令；多步混沌系统下极微小的 `1-ULP` FMA 排程差异即可在长时间尺度下放大（需靠全合并等价校验与固定 1-chunk vs 3-chunk 确认）。 |
 | `PCG` / `U32_MASK` | Permuted Congruential Generator / 32 位无符号整型掩码 | 用确定性无偏哈希 `rademacher_hash_pytorch` 与 CUDA 端精确同步的 `PCG32` 位混洗原语生成 `±1` 无偏随机微扰（`U32_MASK = 0xFFFFFFFF`），保证 PyTorch 参考与 NVRTC 内核逐拍比特级一致。 |
@@ -114,6 +114,7 @@
 |---|---|---|
 | `MixedHorizon / MultiScale` (`Exp 1 / Exp 2`) | 早先基准世界 (`P=12, A=5, T=765 / 840`) | `v1/v2` 与 `minimal-graph-v1` 使用的混合延迟与多时代世界（包含 `PROBE -> ECHO -> COMMIT` 规则探查与 `(1,2,4)` 步空白等待窗）。因单帧 `CUE` 线性高维可分且等待期无扰动，被 `NoRec_8_diag` 打平，促使升级为下述“照妖镜世界家族”。 |
 | `mirror_a` (`TemporalXORDistractorWorld`) | 照妖镜 A（时序异或 + 等幅分心世界） | 默认配置：`port_dim=12, action_dim=4, era_lengths=(720, 720, 720), delay_choices=(1, 2), T=2160`。单回合结构为 `CUE1`（端口 `0..1` 反对称 `±1`）-> `d ∈ {1,2}` 拍等能量反对称分心干扰（端口 `2..3` `±1`）-> `CUE2`（**复用同组**端口 `0..1`）-> `READY`（端口 `4..5` 提交受当前时代规则映射的 $c_1 \cdot c_2$）。迫使节点真循环整合历史态；注：该初版每时代仅使用 4 动作中的 2 个（导致 `omit_sensory` 盲排除上限可达 `~0.45`）。 |
+| `mirror_a4` (`BalancedTemporalJoint4World`) | 照妖镜 A4（均衡 4 动作联合线索时序记忆世界） | V7 在 `mac_ns_v7_pure.py` 对 `mirror_a` 的均衡修复版：`port_dim=16, action_dim=4, era_lengths=(1200,1200,1200), delay_choices=(1,2), noise_std=0.02`。每个试次跨 4 相位分类 $\text{cls}_t = 2\mathbb{I}(c_{1,t}>0)+\mathbb{I}(c_{2,t}>0)\in\{0,1,2,3\}$，四动作先验严格各占 $25\%$；$S_4$ 的 24 个四元双射按逆序奇偶严格对分 `DEV_PERMS_4`（偶群 $A_4$）与 `EVAL_PERMS_4`（奇陪集 $S_4\setminus A_4$），Era 1 固定抽取同池全错排并配合唯一正值最大胜出读出，彻底堵死 2/4 动作与平手白嫖。 |
 | `mirror_b` (`SubspaceDriftWorld`) | 照妖镜 B（高维噪海漂移子空间世界） | 默认配置：`port_dim=16, action_dim=4, era_lengths=(600, 600, 600), task_mode="xor2_4act", T=1800`。16 个输入通道中每时代仅有 2 个未知有效通道携带 `xor` 信号，其余 14 个通道填充等幅 `±1` Rademacher 随机噪点，随 `r0 -> r1 -> r0` 漂移切换；同样每时代仅映射 2/4 动作（`omit_sensory ~0.48`）。 |
 | `mirror_s` / `mirror_s_long` (`StructuredRevisitWorld`) | 照妖镜 S（4 动作严格非线性结构回访世界） | `mirror_s`: `port_dim=16, action_dim=4, era_lengths=(360, 360, 360), T=1080`；`mirror_s_long`: `era_lengths=(1200, 1200, 1200), T=3600`。严格均衡使用全部 4 个离散动作并跨时代实施 4 动作错排反转（`r0 -> r1 -> r0`），使线性脊回归天花板压至 `0.31`、`omit_sensory` 严格封死为 `0.2500`，而 `frozen_ro64_tanh` 仍高达 `0.9995`。 |
 | `mirror_b4` (`RotatingSubspace4ClassWorld`) | 照妖镜 B4（4 类高噪漂移双异或世界） | 最新核心难关：`port_dim=16, action_dim=4, era_lengths=(1200, 1200, 1200), T=3600, noise_std=0.05`。每时代仅有 **3 个活跃信号端口**构成非线性双异或（4 分类），**13/16** 端口全为等幅随机干扰且 4 动作完全均衡，使线性 `0.244`、固定随机特征 `frozen_ro64_tanh` 仅有 **`0.3555`**、且 `omit_sensory` 严格为 **`0.2500`**——成为检验无反传内部去噪与特征筛选的真正试金石。 |
@@ -148,6 +149,7 @@
 | `mac_v4_box` | `mac-ns-fluid-v1` (`mac_ns_v4_box.py`) | `25` | V4 六壁刚性封闭盒 `[0, 1]^3`：在 V3 基础上仅做单因子拓扑边界改造（`DST-I / DCT-II` 混杂谱投影强制六面法向零速、清零 `(0,0,0)` 速度直流模式与欧氏有界 `K_SYN=32`），根除环面均匀常风，3 种子已全量完成盲测与因果剖析（与 V2/V3/V6 共享统一 `mac_ns_interface.py` 与 `mac_ns_dashboard.py`）。 |
 | `mac_v5_box768` | `mac-ns-fluid-v1` (`mac_ns_v5_box768.py`) | `25` | V5 高密度封闭盒（`N_mid=768, K_SYN=8` 小世界/局部拓扑），探索提升闭盒体积占用与深度的前导模块（3 种子均冷启动退化）。 |
 | `mac_v6_ioflow` / `mac_v6_ioflow_g16` | `mac-ns-fluid-v1` (`mac_ns_v6_ioflow.py` / `mac_ns_v6_grid16.py`) | `29` | V6 虚空源汇封闭盒（8×8×8 与 16×16×16 MAC）：在保留 V4 刚壁封闭盒与中层神经体力的同时，于 `S(x=0)` 与 `M(x=1)` 端口加入 4 个连续性体积源/汇基因 `c_io_s/m_{pos,neg}`，使闭盒在不破坏守恒壁面的前提下形成净源汇贯通压差。 |
+| `mac_v7_pure` / `mac_v7_leaky` / `mac_v7_leaky_mn` | `mac-ns-fluid-v1` (`mac_ns_v7_pure.py`) | `14 / 15 / 51` | V7 纯净五核心 16³ MAC NS 系列（`box768_k8_local_g16`）：`14D` 无补丁极简基线（严格 Chorin 投影、半波点积门控、零偏置 $\max(0,\tanh)$、单位方向中层体力、1 阶局部可塑性与唯一正值最大胜出读出）；`15D V7-Leaky` 增配纯泄漏膜电位 $\lambda_u$ 与实时解耦资格迹 $\lambda_e=\lambda_{e,\text{tick}}/D$；`51D MultiNuclei` 引入 `6³=216` 固定点阵背景 + `G=3` 封闭盒反射高斯核团 + 7 项逐神经元特性 RBF 插值。 |
 
 ---
 
@@ -237,6 +239,7 @@
 | `g_mat` / `g_{uv}`, `M_tr` / `V_sq`, $\beta_1, \beta_2$, `inv_bc1` / `inv_bc2`, $\varepsilon$ (`ADAPT_EPS`) | 局域元可塑性自适应一二阶统计量 | 边局部梯度驱动 $g_{uv} = \text{mod}_u \cdot e_{uv}$；一阶动量态 `M_tr` / $M_{uv}$（仅 `v2` 带 $\beta_1 \in [0, 0.95]$）、二阶累积均方态 `V_sq` / $V_{uv}$（`v2` $\beta_2 \in [0.50, 0.995]$、`readout-free` $\beta_2 \in [0.80, 0.998]$），偏差修正系数 `inv_bc1 / inv_bc2` $= 1 / \max(1 - \beta_{1,2}^t,\; 10^{-6})$，分母稳定项 $\varepsilon = 10^{-4}$ (`readout-free`) 或 `ADAPT_EPS = 1e-5` (`v2`)，执行逐边自定标步长（无动量仅用 RMS 称 `Edge-RMS`）。 |
 | `grid_vx/vy/vz`, `grid_p`, `grid_dp/dm`, `MAC (8×8×8)`, `P2G / G2P`, `DST-I / DCT-II` | `mac-ns-fluid-v1` 交错网格流场与频谱投影算子 | 8×8×8 交错网格（Staggered Marker-and-Cell）三维速度面与单元压强场、`C+ / C-` 双极被动化学染色场；三线性颗粒网格双向插值 `P2G / G2P`；混合正弦-余弦正交频谱不可压零散度投影（V1–V3 为 `DST-I_x × DCT-II_{y,z}` 半周期域；V4 封闭盒为三轴 `DST-I / DCT-II` 强制六壁法向零速度 `wall0 = 0.0` 并切除速度 `(0,0,0)` 常风模态）。 |
 | `h_bar / lam_hbar`, `c_in / c_sgn`, `j_sat`, `gamma_p`, `v_sat / v_sat_pl`, `beta_flow_pl`, `c_io_s_{pos,neg} / c_io_m_{pos,neg}`, `w_pl_d{p,m} / w_u_d{p,m} / b_pl_dye` | `mac-ns-fluid-v1` 基因与耦合参数 | `h_bar / lam_hbar`：节点慢滑平均去直流状态与试次衰减率；`c_in / c_sgn`：V2 开环感官壁绝对/有符号泵压权重；`j_sat`：V3–V6 神经元局部因果通量 $\vec{j}_i$ 驱动流体的非线性饱和尺度；`gamma_p`：流场压强自衰系数 `(1-gamma_p) p`；`v_sat / v_sat_pl / beta_flow_pl`：前向定向束流速度饱和、可塑性速度门控饱和及流速门控/直连混比；`c_io_s_{pos,neg} / c_io_m_{pos,neg}`：V6 4 个无界 `S(x=0)/M(x=1)` 体积流源/汇基因（`q_S`、`q_M`）；`w_*_dp/dm / b_pl_dye`：Arm C 被动染料对膜电位与可塑性的调制权偏置。 |
+| `input_mode` (`clamped / pulse`), `mem_mode` (`none / leaky`), `spatial_mode` (`uniform / multinuclei`), `lam_e_tick`, `n_p4_b / n_p2_b` | `V7` 脉冲、膜记忆与多核团扩展参数 | `input_mode`：每外拍微步 $\tau\ge 1$ 维持（`clamped`）还是清零仅留 $\tau=0$ 脉冲（`pulse`）；`mem_mode="leaky"`：启用纯泄漏膜电位 $u_i^+=(1-\lambda_{u,i})u_i + z_i$ 与实时解耦资格迹率 $\lambda_e=\lambda_{e,\text{tick}}/D$；`spatial_mode="multinuclei"`：启用 `6×6×6` 背景点阵 + `G=3` 封闭盒高斯核团（`51D`）并通过全局 L1 只读张量 `n_p4_b / n_p2_b` 向核函数提供 7 项逐神经元特性（不占用动态 SMEM）。 |
 
 ---
 

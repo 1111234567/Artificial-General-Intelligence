@@ -4,6 +4,16 @@
 
 > 倒序，只追加。历史变更记录在这里；设计推演过程不进本文件。
 
+## 2026-12-08 — V7 单拍脉冲 3 种子实测、V7-Leaky 15D / 多核团 51D 架构、sm89/sm120 分卡内核与文档完善
+
+- **平衡 `mirror_a4` + 单拍脉冲（`--input-mode pulse`）实测归档（[mac-ns-v7-pure-ns.md](docs/experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md)）**：
+  - 在 V7 14D 纯五核心与 V6 `box192_k32 / box192_k8_local` 上落地 `BalancedTemporalJoint4World`（`mirror_a4`）与 `--input-mode {clamped,pulse}`（仅 $\tau=0$ 注入单拍脉冲）；
+  - RTX PRO 6000 上完成 V7-base 14D `pulse` 3 种子 × 160 代全套盲测（`EVAL-1200 commit_acc = 0.23108 ± 0.00867`, `EVAL-2400 = 0.23640 ± 0.00755`, `omit_sensory = 0.0000`），同台 RTX 4060 Ti 完成 V6 `k32 / k8` 脉冲对照（`0.25222 / 0.24843`，消融全无显著变化）。证实无膜记忆下连续经过 `11.5` 跳半波点乘导致信号衰减、准确率锁死 `0.25*(1-dead_motor)` 且第 160 代种群 `97.9%–100%` 塌回 `D=1`。
+- **V7-Leaky（15D）与 MultiNuclei（51D `6×6×6` 点阵 + `G=3` 高斯核团）扩展与分卡 `sm89/sm120` NVRTC 引擎（[mac_ns_v7_pure.py](experiments/genomic_agent/mac_ns_v7_pure.py) · [mac_ns_v7_kernel_sm89.py](experiments/genomic_agent/mac_ns_v7_kernel_sm89.py) · [mac_ns_v7_kernel_sm120.py](experiments/genomic_agent/mac_ns_v7_kernel_sm120.py) · [mac-ns-v7-leaky-multinuclei.md](docs/experiments/05-mac-navier-stokes/mac-ns-v7-leaky-multinuclei.md)）**：
+  - 为 `mem_mode="leaky"` 增加零稳态阈值的纯泄漏膜电位 $u_i^+ = (1-\lambda_{u,i})u_i + z_i$ 并将资格迹改为外拍时间解耦 $\lambda_e = \lambda_{e,\text{tick}}/D$；于 RTX PRO 6000 完成 `mirror_a4 + pulse` 3 种子 × 160 代盲测（死电机由 `3.96%–11.38%` 降至 `0.39%–1.57%`、`EVAL-1200 commit_acc = 0.24710 ± 0.00323`，仍因无对比局部学习律坍回 `D=1 / dt=0 / zMid=0`，`omit_cue1` 无差异）；
+  - 为 `spatial_mode="multinuclei"` 构建 `6×6×6 = 216` 确定性立方背景格点 + `552` 前景 `G=3` 封闭盒高斯核团，并经原空间高斯 RBF 平滑凸插值全 `7` 项逐神经元参数至 L1 `__ldg` 缓冲 `n_p4_b / n_p2_b`（51D，核-背景一致时严格 `0.0` 退化等价）；
+  - 独立拆分 `sm_89`（4060 Ti `bt=512`, `3.23x` 流加速、`1.154x` rollout 提速）与 `sm_120`（PRO 6000 `bt=384`, 全周期启动）零漂移 2-切片谱投影引擎，向量化 `mac_ns_v6_grid16.py` GPU `scatter_add_` P2G/G2P 建表；新增第 9 项离线单测 `test_v7_leaky_multinuclei_geometry_and_degeneracy`，全套 `4` 组 RTX 4060 Ti 预检全过（全核 `0B spill`、`long40 8.15e-10`、`dual_perm = 0.0`），并新建第 23 份独立实验文档与同步全仓五层文档体系。
+
 ## 2026-12-08 — V6 接入 Mirror A 时序异或流、纯局部 768/K=8 16³ 连通重抽与仓库整理
 
 - **V6 双核接入 `mirror_a` 稀疏流与纯局部 16³ 连通保障（[mac_ns_v6_ioflow.py](experiments/genomic_agent/mac_ns_v6_ioflow.py) · [mac_ns_v6_grid16.py](experiments/genomic_agent/mac_ns_v6_grid16.py)）**：

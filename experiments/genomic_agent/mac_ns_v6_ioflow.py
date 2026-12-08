@@ -85,14 +85,23 @@ V6_DIM: int = 29
 V6_BLOCKS: tuple[slice, slice, slice] = (slice(0, 7), slice(7, 13), slice(13, 29))
 V6_NAME: str = "mac_v6_ioflow"
 
-ALL_V6_TOPOS: tuple[str, ...] = ("box192_k32", "box768_k8_local", "box768_k8_sw")
+ALL_V6_TOPOS: tuple[str, ...] = ("box192_k32", "box192_k8_local", "box768_k8_local", "box768_k8_sw")
+ALL_INPUT_MODES: tuple[str, ...] = ("clamped", "pulse")
 TOPO_SPECS: dict[str, tuple[int, int, float, float]] = {
     # topo -> (n_mid, k_syn, init_d_ticks, init_l_syn)
     "box192_k32": (192, 32, 20.0, 0.45),
+    "box192_k8_local": (192, 8, 20.0, 0.30),
     "box768_k8_local": (768, 8, 24.0, 0.18),
     "box768_k8_sw": (768, 8, 24.0, 0.45),
     "box768_k32_local": (768, 32, 24.0, 0.25),
 }
+
+
+def _normalize_input_mode(input_mode: str) -> str:
+    im = str(input_mode)
+    if im not in ALL_INPUT_MODES:
+        raise ValueError(f"Unknown input_mode={input_mode!r}, expected one of {ALL_INPUT_MODES}")
+    return im
 
 _V6_KERNEL_CACHE: dict[tuple[Any, ...], tuple[ctypes.CDLL, ctypes.c_void_p, dict[str, Any]]] = {}
 _BOX6_GEOM_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
@@ -132,7 +141,13 @@ def build_v6_stream(
     era_len: int | None = None,
     device: torch.device,
 ) -> Any:
-    """Build dense `_DynamicStream` for Mirror S/B4 or exact CPU-precomputed `_V6Stream` for Mirror A."""
+    """Build dense `_DynamicStream` for Mirror S/B4, `_V6Stream` for Mirror A, or balanced `mirror_a4`."""
+    if str(world_tag) == "mirror_a4":
+        from experiments.genomic_agent.mac_ns_v7_pure import build_v7_stream
+
+        return build_v7_stream(
+            "mirror_a4", world_seeds, split=split, reward_offset=float(reward_offset), era_len=era_len, device=device
+        )
     if str(world_tag) != "mirror_a":
         return build_dynamic_dev_stream(
             world_tag, world_seeds, split=split, reward_offset=float(reward_offset), era_len=era_len, device=device
@@ -428,10 +443,10 @@ def _build_v6_syn_geometry(
     d2_ts = (d_ts * d_ts).sum(dim=-1)
     ti = torch.arange(n_tis, dtype=torch.long, device=dev)
     d2_ts[:, ti, port_dim + ti] = float("inf")
-    if topo in ("box768_k8_local", "box768_k32_local"):
+    if topo in ("box192_k8_local", "box768_k8_local", "box768_k32_local"):
         d2_ts[:, n_mid:, :port_dim] = float("inf")
 
-    if topo in ("box192_k32", "box768_k8_local", "box768_k32_local"):
+    if topo in ("box192_k32", "box192_k8_local", "box768_k8_local", "box768_k32_local"):
         syn_d2_u, syn_nb_raw = torch.topk(d2_ts, k_syn, dim=-1, largest=False, sorted=True)
     else:
         assert topo == "box768_k8_sw" and k_syn == 8
@@ -520,7 +535,7 @@ def pack_v6_coalesced_buffers(sb: dict[str, Any], pb: dict[str, Any]) -> None:
         pb["g2p_f4_u"] = v5._build_g2p_precomp_f4(pos_tis_u)
         return
 
-    assert n_mid == 768 and k_syn == 8
+    assert n_mid in (192, 768) and k_syn == 8
     ux_s16 = v2._to_s16_unit(pb["syn_ux_uT"])
     uy_s16 = v2._to_s16_unit(pb["syn_uy_uT"])
     uz_s16 = v2._to_s16_unit(pb["syn_uz_uT"])
@@ -538,12 +553,13 @@ def pack_v6_coalesced_buffers(sb: dict[str, Any], pb: dict[str, Any]) -> None:
     pos_mid_u = pb["pos_src_u"][:, p_dim : p_dim + n_mid, :]
     pos_tis_u = pb["pos_src_u"][:, p_dim:, :]
     pb["p2g_csr_off_u"], pb["p2g_csr_n_u"], pb["p2g_csr_w_u"] = v5._build_p2g_csr_tables(pos_mid_u)
-    (
-        pb["p2g_sell_meta_u"],
-        pb["p2g_sell_n_u"],
-        pb["p2g_sell_w_u"],
-        pb["p2g_sell_stride"],
-    ) = v5._build_p2g_sell32_tables(pb["p2g_csr_off_u"], pb["p2g_csr_n_u"], pb["p2g_csr_w_u"])
+    if n_mid == 768:
+        (
+            pb["p2g_sell_meta_u"],
+            pb["p2g_sell_n_u"],
+            pb["p2g_sell_w_u"],
+            pb["p2g_sell_stride"],
+        ) = v5._build_p2g_sell32_tables(pb["p2g_csr_off_u"], pb["p2g_csr_n_u"], pb["p2g_csr_w_u"])
     # G2P velocity sampling still covers all n_tis nodes (mid + motor)
     pb["g2p_f4_u"] = v5._build_g2p_precomp_f4(pos_tis_u)
 
@@ -554,7 +570,7 @@ def pack_v6_coalesced_buffers(sb: dict[str, Any], pb: dict[str, Any]) -> None:
 
     sb["ce_mL"] = sb["ce_mat_T"][:, :, :n_mid, :].contiguous()
     sb["ce_aL"] = sb["ce_mat_T"][:, :, n_mid:, :].permute(0, 2, 1, 3).contiguous()
-    sb["_last_w_layout"] = "split"
+    sb["_last_w_layout"] = "interleaved" if n_mid == 192 else "split"
 
 
 def sync_v6_W_T_from_L(sb: dict[str, Any], pb: dict[str, Any]) -> None:
@@ -603,48 +619,89 @@ def init_mac_v6_box_batch(
             _BOX6_GEOM_CACHE.move_to_end(ckey)
 
     if uncached_seeds:
-        pos_mid_new_l, zw_new_l, sw_scores_l = [], [], []
-        for sk in uncached_seeds:
-            g = torch.Generator(device="cpu").manual_seed(sk)
-            pos_mid_new_l.append(torch.rand((n_m, 3), generator=g, dtype=torch.float32))
-            zw_new_l.append(torch.randn((n_tis, k_syn), generator=g, dtype=torch.float32))
-            if topo == "box768_k8_sw":
-                sw_scores_l.append(torch.rand((n_tis, n_src), generator=g, dtype=torch.float32))
-        pos_mid_cpu_u = torch.stack(pos_mid_new_l, dim=0)
-        zw_cpu_u = torch.stack(zw_new_l, dim=0)
-        sw_cpu_u = torch.stack(sw_scores_l, dim=0) if sw_scores_l else None
+        if topo == "box192_k8_local":
+            ps_1 = default_sensory_coords(p_dim, 3, cpu_dev)[None, :, :].contiguous()
+            pm_1 = default_motor_coords(a_dim, 3, cpu_dev)[None, :, :].contiguous()
+            for sk in uncached_seeds:
+                ckey = (topo, p_dim, n_m, a_dim, sk)
+                accepted = None
+                for attempt in range(64):
+                    eff_seed = sk if attempt == 0 else (sk + attempt * 1_000_003)
+                    g = torch.Generator(device="cpu").manual_seed(eff_seed)
+                    pos_mid_1 = torch.rand((1, n_m, 3), generator=g, dtype=torch.float32)
+                    zw_1 = torch.randn((n_tis, k_syn), generator=g, dtype=torch.float32)
+                    syn_nb_1u, syn_d2_1u, syn_u_1u = _build_v6_syn_geometry(
+                        topo=topo,
+                        pos_s_u=ps_1,
+                        pos_mid_u=pos_mid_1,
+                        pos_m_u=pm_1,
+                        port_dim=p_dim,
+                        n_mid=n_m,
+                        action_dim=a_dim,
+                        long_range_scores_u=None,
+                    )
+                    syn_nb_1 = syn_nb_1u[0].contiguous()
+                    sc_1 = int((syn_nb_1[n_m:, :] < p_dim).sum().item())
+                    gs = _compute_graph_stats(syn_nb_1, p_dim, n_m, a_dim)
+                    if sc_1 == 0 and int(gs["s_out_min"]) >= 1 and int(gs["unreachable_pairs"]) == 0:
+                        accepted = {
+                            "pos_mid": pos_mid_1[0].contiguous(),
+                            "zw": zw_1.contiguous(),
+                            "syn_nb": syn_nb_1,
+                            "syn_d2": syn_d2_1u[0].contiguous(),
+                            "syn_u": syn_u_1u[0].contiguous(),
+                            "sc": sc_1,
+                        }
+                        break
+                if accepted is None:
+                    raise RuntimeError(f"Failed to sample reachable {topo} graph in 64 attempts (seed={sk})")
+                _BOX6_GEOM_CACHE[ckey] = accepted
+                _BOX6_GEOM_CACHE.move_to_end(ckey)
+                while len(_BOX6_GEOM_CACHE) > MAX_BOX6_GEOM_CACHE:
+                    _BOX6_GEOM_CACHE.popitem(last=False)
+        else:
+            pos_mid_new_l, zw_new_l, sw_scores_l = [], [], []
+            for sk in uncached_seeds:
+                g = torch.Generator(device="cpu").manual_seed(sk)
+                pos_mid_new_l.append(torch.rand((n_m, 3), generator=g, dtype=torch.float32))
+                zw_new_l.append(torch.randn((n_tis, k_syn), generator=g, dtype=torch.float32))
+                if topo == "box768_k8_sw":
+                    sw_scores_l.append(torch.rand((n_tis, n_src), generator=g, dtype=torch.float32))
+            pos_mid_cpu_u = torch.stack(pos_mid_new_l, dim=0)
+            zw_cpu_u = torch.stack(zw_new_l, dim=0)
+            sw_cpu_u = torch.stack(sw_scores_l, dim=0) if sw_scores_l else None
 
-        ps_cpu = default_sensory_coords(p_dim, 3, cpu_dev)
-        pm_cpu = default_motor_coords(a_dim, 3, cpu_dev)
-        pos_s_cpu = ps_cpu[None, :, :].expand(len(uncached_seeds), p_dim, 3).contiguous()
-        pos_m_cpu = pm_cpu[None, :, :].expand(len(uncached_seeds), a_dim, 3).contiguous()
+            ps_cpu = default_sensory_coords(p_dim, 3, cpu_dev)
+            pm_cpu = default_motor_coords(a_dim, 3, cpu_dev)
+            pos_s_cpu = ps_cpu[None, :, :].expand(len(uncached_seeds), p_dim, 3).contiguous()
+            pos_m_cpu = pm_cpu[None, :, :].expand(len(uncached_seeds), a_dim, 3).contiguous()
 
-        syn_nb_cpu, syn_d2_cpu, syn_u_cpu = _build_v6_syn_geometry(
-            topo=topo,
-            pos_s_u=pos_s_cpu,
-            pos_mid_u=pos_mid_cpu_u,
-            pos_m_u=pos_m_cpu,
-            port_dim=p_dim,
-            n_mid=n_m,
-            action_dim=a_dim,
-            long_range_scores_u=sw_cpu_u,
-        )
-        for idx_u, sk in enumerate(uncached_seeds):
-            ckey = (topo, p_dim, n_m, a_dim, sk)
-            syn_nb_1 = syn_nb_cpu[idx_u].contiguous()
-            sc_1 = int((syn_nb_1[n_m:, :] < p_dim).sum().item())
-            assert sc_1 == 0, f"Unexpected S->M shortcut ({topo}, seed={sk}): {sc_1}"
-            _BOX6_GEOM_CACHE[ckey] = {
-                "pos_mid": pos_mid_cpu_u[idx_u].contiguous(),
-                "zw": zw_cpu_u[idx_u].contiguous(),
-                "syn_nb": syn_nb_1,
-                "syn_d2": syn_d2_cpu[idx_u].contiguous(),
-                "syn_u": syn_u_cpu[idx_u].contiguous(),
-                "sc": sc_1,
-            }
-            _BOX6_GEOM_CACHE.move_to_end(ckey)
-            while len(_BOX6_GEOM_CACHE) > MAX_BOX6_GEOM_CACHE:
-                _BOX6_GEOM_CACHE.popitem(last=False)
+            syn_nb_cpu, syn_d2_cpu, syn_u_cpu = _build_v6_syn_geometry(
+                topo=topo,
+                pos_s_u=pos_s_cpu,
+                pos_mid_u=pos_mid_cpu_u,
+                pos_m_u=pos_m_cpu,
+                port_dim=p_dim,
+                n_mid=n_m,
+                action_dim=a_dim,
+                long_range_scores_u=sw_cpu_u,
+            )
+            for idx_u, sk in enumerate(uncached_seeds):
+                ckey = (topo, p_dim, n_m, a_dim, sk)
+                syn_nb_1 = syn_nb_cpu[idx_u].contiguous()
+                sc_1 = int((syn_nb_1[n_m:, :] < p_dim).sum().item())
+                assert sc_1 == 0, f"Unexpected S->M shortcut ({topo}, seed={sk}): {sc_1}"
+                _BOX6_GEOM_CACHE[ckey] = {
+                    "pos_mid": pos_mid_cpu_u[idx_u].contiguous(),
+                    "zw": zw_cpu_u[idx_u].contiguous(),
+                    "syn_nb": syn_nb_1,
+                    "syn_d2": syn_d2_cpu[idx_u].contiguous(),
+                    "syn_u": syn_u_cpu[idx_u].contiguous(),
+                    "sc": sc_1,
+                }
+                _BOX6_GEOM_CACHE.move_to_end(ckey)
+                while len(_BOX6_GEOM_CACHE) > MAX_BOX6_GEOM_CACHE:
+                    _BOX6_GEOM_CACHE.popitem(last=False)
 
     ps_base = default_sensory_coords(p_dim, 3, device)
     pm_base = default_motor_coords(a_dim, 3, device)
@@ -819,6 +876,12 @@ def _patch_v6_768_source(cfg: dict[str, Any]) -> str:
     src = v5._build_v5_csr_source(**cfg)
     src = _must_replace(
         src,
+        "#define PLASTIC __PLASTIC__",
+        "#define PLASTIC __PLASTIC__\n#define INPUT_PULSE __PULSE__",
+        "768_pulse_def",
+    )
+    src = _must_replace(
+        src,
         "mac_v5_box768_chunk(\n",
         "mac_v6_768_chunk(\n",
         "768_fn_name",
@@ -944,11 +1007,29 @@ def _patch_v6_768_source(cfg: dict[str, Any]) -> str:
         "                        } else { dct2_fwd(r); }",
         "768_zfwd_plain",
     )
+    src = _must_replace(
+        src,
+        "        #pragma unroll 1\n        for (int tau = 0; tau < sh_dticks; ++tau) {",
+        "        #pragma unroll 1\n        for (int tau = 0; tau < sh_dticks; ++tau) {\n"
+        "#if INPUT_PULSE\n"
+        "            if (tau == 1) {\n"
+        "                if (tid < p_dim) { sh_h[tid] = 0.0f; sh_io_q[tid] = 0.0f; }\n"
+        "                __syncthreads();\n"
+        "            }\n"
+        "#endif",
+        "768_pulse_loop",
+    )
     return src
 
 
 def _patch_v6_192_source(min_blks: int) -> str:
     src = v4._build_v4_cuda_source()
+    src = _must_replace(
+        src,
+        "#define PLASTIC __PLASTIC__",
+        "#define PLASTIC __PLASTIC__\n#define INPUT_PULSE __PULSE__",
+        "192_pulse_def",
+    )
     src = _must_replace(
         src,
         "#define MIN_BLKS ((COLLECT_DIAG || FROZEN_FLUID) ? 1 : 2)",
@@ -1041,11 +1122,29 @@ def _patch_v6_192_source(min_blks: int) -> str:
         "                    sh_p_grid[c] = (1.0f - sh_gp) * sh_p_grid[c] + io_qp;",
         "192_p_inject",
     )
+    src = _must_replace(
+        src,
+        "        #pragma unroll 1\n        for (int tau = 0; tau < sh_dticks; ++tau) {",
+        "        #pragma unroll 1\n        for (int tau = 0; tau < sh_dticks; ++tau) {\n"
+        "#if INPUT_PULSE\n"
+        "            if (tau == 1) {\n"
+        "                if (tid < p_dim) { sh_h[0][tid] = 0.0f; sh_h[1][tid] = 0.0f; sh_io_q[tid] = 0.0f; }\n"
+        "                __syncthreads();\n"
+        "            }\n"
+        "#endif",
+        "192_pulse_loop",
+    )
     return src
 
 
-def _build_v6_192_fast_source(min_blks: int, eh_regs: int = 8) -> str:
-    """Zero-atomic CSR + fused StepB/X + zb G2P multi-block kernel (`256t`, `192/K=32`)."""
+def _build_v6_192_fast_source(min_blks: int, eh_regs: int = 8, k_syn: int = 32) -> str:
+    """Zero-atomic CSR + fused StepB/X + zb G2P multi-block kernel (`256t`, `192/K=32` or `192/K=8`)."""
+    k_s = int(k_syn)
+    if k_s not in (8, 32):
+        raise ValueError(f"Unsupported k_syn={k_syn} for 192-node fast kernel")
+    edges_per_t = 8 if k_s == 8 else 16
+    mid_stride = 192 if k_s == 8 else 384
+    fn_name = "mac_v6_192_k8_fast_chunk" if k_s == 8 else "mac_v6_192_fast_chunk"
     spec_consts = "\n".join(
         [
             v2._format_c_1d(v2._SPEC_NP["lam_n"], "c_lam_N"),
@@ -1057,9 +1156,11 @@ def _build_v6_192_fast_source(min_blks: int, eh_regs: int = 8) -> str:
 #define PLASTIC __PLASTIC__
 #define COLLECT_DIAG __DIAG__
 #define FROZEN_FLUID __FROZEN__
-#define EDGES_PER_T 16
+#define INPUT_PULSE __PULSE__
+#define K_SYN {k_s}
+#define EDGES_PER_T {edges_per_t}
 #define BLOCK_THREADS 256
-#define MID_STRIDE 384
+#define MID_STRIDE {mid_stride}
 #define MIN_BLKS ((COLLECT_DIAG || FROZEN_FLUID) ? 1 : {int(min_blks)})
 #define MAX_TIS 196
 #define MAX_MID 192
@@ -1329,6 +1430,189 @@ __device__ __forceinline__ void dst1_sym(float r[8]) {
     r[7] = t0 - sp;
 }
 
+#if K_SYN == 8
+__device__ __forceinline__ float step_a1_mid_k8_256(
+    int b, int i, int n_mid, int n_tis, int g_eb, int b_eb,
+    float calpha, float vsat2,
+    float lam_u, float lam_th, float eta_th, float h_target, float lam_hb,
+    const float* sh_h, const float* sh_vel_x, const float* sh_vel_y, const float* sh_vel_z,
+    const short4* __restrict__ syn_u4_mL, float2* __restrict__ wk_mL,
+    float* __restrict__ g_u, float* __restrict__ g_theta, float* __restrict__ g_hbar
+#if PLASTIC
+    , float2* __restrict__ ce_mL, float lam_c, float lam_e
+#endif
+#if !FROZEN_FLUID
+    , float* sh_nfx, float* sh_nfy, float* sh_nfz, float* sh_nfd
+    , float cfpos, float cfneg, float jsat2
+#endif
+) {
+    float a2_sum = 0.0f, syn_raw = 0.0f;
+#if !FROZEN_FLUID
+    float jx_raw = 0.0f, jy_raw = 0.0f, jz_raw = 0.0f;
+#endif
+#if PLASTIC
+    float eh_r[K_SYN];
+#endif
+    float vx_o = sh_vel_x[i], vy_o = sh_vel_y[i], vz_o = sh_vel_z[i];
+    float sc_v = rsqrtf(vx_o * vx_o + vy_o * vy_o + vz_o * vz_o + vsat2) * (calpha * INV_S16);
+    float vhx = vx_o * sc_v, vhy = vy_o * sc_v, vhz = vz_o * sc_v;
+    float max_dot = 0.0f;
+    if (fabsf(calpha) > 25.0f) {
+        max_dot = -1e30f;
+        #pragma unroll
+        for (int r = 0; r < K_SYN; ++r) {
+            short4 u4 = __ldg(&syn_u4_mL[g_eb + r * n_mid + i]);
+            max_dot = fmaxf(max_dot, vhx * (float)u4.x + vhy * (float)u4.y + vhz * (float)u4.z);
+        }
+    }
+    #pragma unroll
+    for (int r = 0; r < K_SYN; ++r) {
+        int off = r * n_mid + i;
+        short4 u4 = __ldg(&syn_u4_mL[g_eb + off]);
+        float2 wk = wk_mL[b_eb + off];
+        float e_r = __expf((vhx * (float)u4.x + vhy * (float)u4.y + vhz * (float)u4.z) - max_dot);
+        float eh = e_r * sh_h[(int)u4.w];
+#if PLASTIC
+        eh_r[r] = eh;
+#endif
+        float ke = wk.y * e_r;
+        a2_sum += ke * ke;
+        float wke = wk.y * wk.x * eh;
+        syn_raw += wke;
+#if !FROZEN_FLUID
+        jx_raw += wke * (float)u4.x;
+        jy_raw += wke * (float)u4.y;
+        jz_raw += wke * (float)u4.z;
+#endif
+    }
+    float inv_anorm = rsqrtf(fmaxf(a2_sum, (fabsf(calpha) > 25.0f) ? 1e-12f : 1e-34f));
+    int bt = b * n_tis + i;
+    float u_i = (1.0f - lam_u) * g_u[bt] + lam_u * (syn_raw * inv_anorm);
+    float th_i = g_theta[bt];
+    float tu_i = fast_tanhf(u_i + th_i);
+    float hp_i = fmaxf(tu_i, 0.0f);
+    float hb_i = g_hbar[bt];
+    g_u[bt] = u_i;
+    g_theta[bt] = (1.0f - lam_th) * th_i + eta_th * (h_target - hp_i);
+    g_hbar[bt] = (1.0f - lam_hb) * hb_i + lam_hb * hp_i;
+#if !FROZEN_FLUID
+    float hn_i = fmaxf(-tu_i, 0.0f);
+    float push_i = (cfpos > 0.0f ? cfpos * hp_i : 0.0f) + (cfneg > 0.0f ? cfneg * hn_i : 0.0f);
+    float fd_n   = (cfpos < 0.0f ? -cfpos * hp_i : 0.0f) + (cfneg < 0.0f ? -cfneg * hn_i : 0.0f);
+    float fx_n = 0.0f, fy_n = 0.0f, fz_n = 0.0f;
+    if (push_i > 0.0f) {
+        float sc_j = inv_anorm * INV_S16;
+        float jx = jx_raw * sc_j, jy = jy_raw * sc_j, jz = jz_raw * sc_j;
+        float fs = push_i * rsqrtf(jx * jx + jy * jy + jz * jz + jsat2);
+        fx_n = jx * fs; fy_n = jy * fs; fz_n = jz * fs;
+    }
+    sh_nfx[i] = fx_n;
+    sh_nfy[i] = fy_n;
+    sh_nfz[i] = fz_n;
+    sh_nfd[i] = fd_n;
+#endif
+#if PLASTIC
+    float s_trace_i = hp_i - hb_i;
+    float om_lc = 1.0f - lam_c, sc_q = lam_c * s_trace_i * inv_anorm, om_le = 1.0f - lam_e;
+    #pragma unroll
+    for (int r = 0; r < K_SYN; ++r) {
+        int bi = b_eb + r * n_mid + i;
+        float2 ce = ce_mL[bi];
+        float cx = om_lc * ce.x + sc_q * eh_r[r];
+        float cy = om_le * ce.y + lam_e * cx;
+        ce_mL[bi] = make_float2(cx, cy);
+    }
+#endif
+    return hp_i;
+}
+
+__device__ __forceinline__ float step_a2_motor_k8_256(
+    int b, int mtid, int n_mid, int n_tis, int g0_c, int p_dim, int a_dim,
+    float calpha, float vsat2,
+    float lam_u, float lam_th, float eta_th, float h_target, float lam_hb,
+    const float* sh_h, const float* sh_vel_x, const float* sh_vel_y, const float* sh_vel_z,
+    const float* sh_mw, float* sh_u_eff_m,
+    const short4* __restrict__ syn_u4_aL, const float* __restrict__ k_syn_aL,
+    float* __restrict__ g_u, float* __restrict__ g_theta, float* __restrict__ g_hbar
+#if PLASTIC
+    , float* sh_mcx, float* sh_mcy, float lam_c, float lam_e
+#endif
+#if !FROZEN_FLUID
+    , float* sh_io_q, float cio_mp, float cio_mn
+#endif
+) {
+    int am_i = mtid >> 3, l8 = mtid & 7, ni = n_mid + am_i;
+    float vx_m = sh_vel_x[ni], vy_m = sh_vel_y[ni], vz_m = sh_vel_z[ni];
+    float sc_m = rsqrtf(vx_m * vx_m + vy_m * vy_m + vz_m * vz_m + vsat2) * (calpha * INV_S16);
+    short4 u4 = __ldg(&syn_u4_aL[g0_c * (a_dim * K_SYN) + mtid]);
+    float ks = __ldg(&k_syn_aL[b * (a_dim * K_SYN) + mtid]);
+    float dot_a = (vx_m * (float)u4.x + vy_m * (float)u4.y + vz_m * (float)u4.z) * sc_m;
+    float md = dot_a;
+    #pragma unroll
+    for (int ow = 4; ow > 0; ow >>= 1) md = fmaxf(md, __shfl_xor_sync(0xffffffffu, md, ow));
+    float e_r = __expf(dot_a - md);
+    float eh = e_r * sh_h[(int)u4.w];
+    float ke = ks * e_r;
+    float a2m = ke * ke;
+    float srm = ks * sh_mw[mtid] * eh;
+    #pragma unroll
+    for (int ow = 4; ow > 0; ow >>= 1) {
+        a2m += __shfl_xor_sync(0xffffffffu, a2m, ow);
+        srm += __shfl_xor_sync(0xffffffffu, srm, ow);
+    }
+    float inv_m = rsqrtf(fmaxf(a2m, 1e-12f));
+    int bt = b * n_tis + ni;
+    float um = (1.0f - lam_u) * g_u[bt] + lam_u * (srm * inv_m);
+    float thm = g_theta[bt], uem = um + thm, tum = fast_tanhf(uem);
+    float hpm = fmaxf(tum, 0.0f), hbm = g_hbar[bt];
+    if (l8 == 0) {
+        g_u[bt] = um;
+        g_theta[bt] = (1.0f - lam_th) * thm + eta_th * (h_target - hpm);
+        g_hbar[bt] = (1.0f - lam_hb) * hbm + lam_hb * hpm;
+        sh_u_eff_m[am_i] = uem;
+#if !FROZEN_FLUID
+        float hnm = fmaxf(-tum, 0.0f);
+        sh_io_q[p_dim + am_i] = cio_mp * hpm + cio_mn * hnm;
+#endif
+    }
+#if PLASTIC
+    float cx = (1.0f - lam_c) * sh_mcx[mtid] + (lam_c * (hpm - hbm) * inv_m) * eh;
+    float cy = (1.0f - lam_e) * sh_mcy[mtid] + lam_e * cx;
+    sh_mcx[mtid] = cx;
+    sh_mcy[mtid] = cy;
+#endif
+    return hpm;
+}
+
+#if PLASTIC
+__device__ __forceinline__ float plastic_mid_k8_256(
+    int i, int n_mid, int b_eb_p, float dl, float bfpl_c, float ew_c, float p_ws, float vspl2_c,
+    const float* sh_vel_x, const float* sh_vel_y, const float* sh_vel_z,
+    float2* __restrict__ wk_mL, const float2* __restrict__ ce_mL
+) {
+    float vx = sh_vel_x[i], vy = sh_vel_y[i], vz = sh_vel_z[i];
+    float v2 = vx * vx + vy * vy + vz * vz;
+    float g_flow = (1.0f - bfpl_c) + bfpl_c * (sqrtf(v2) * rsqrtf(v2 + vspl2_c));
+    float ew_eff = ew_c * g_flow;
+    float lmw = 0.0f;
+    #pragma unroll
+    for (int r = 0; r < K_SYN; ++r) {
+        int bi = b_eb_p + r * n_mid + i;
+        float d_rew = dl * ce_mL[bi].y;
+        float exp_g = __expf(-(ew_eff * fabsf(d_rew)));
+        float sgn = (d_rew > 0.0f) ? 1.0f : ((d_rew < 0.0f) ? -1.0f : 0.0f);
+        float2 wk = wk_mL[bi];
+        float w_new = wk.x * exp_g + p_ws * sgn * (1.0f - exp_g);
+        wk.x = w_new;
+        wk_mL[bi] = wk;
+#if COLLECT_DIAG
+        lmw = fmaxf(lmw, fabsf(w_new));
+#endif
+    }
+    return lmw;
+}
+#endif
+#else
 __device__ __forceinline__ float step_a1_mid_256(
     int b, int tid, int t_idx, int n_tis, int g_eb, int b_eb,
     float calpha, float vsat2,
@@ -1531,9 +1815,10 @@ __device__ __forceinline__ float plastic_mid_256(
     return lmw;
 }
 #endif
+#endif
 """
     kernel = r"""
-extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192_fast_chunk(
+extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) __V6_192_FN_NAME__(
     int k_start,
     int k_end,
     int B,
@@ -1628,10 +1913,10 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192
     __shared__ float sh_vel_y[MAX_TIS];
     __shared__ float sh_vel_z[MAX_TIS];
     __shared__ float sh_u_eff_m[MAX_A];
-    __shared__ float sh_mw[MAX_A * 32];
+    __shared__ float sh_mw[MAX_A * K_SYN];
 #if PLASTIC
-    __shared__ float sh_mcx[MAX_A * 32];
-    __shared__ float sh_mcy[MAX_A * 32];
+    __shared__ float sh_mcx[MAX_A * K_SYN];
+    __shared__ float sh_mcy[MAX_A * K_SYN];
 #endif
 
     __shared__ float sh_fields[4 * FLD_STRIDE];
@@ -1736,8 +2021,8 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192
         sh_vy[c] = (iy >= 1) ? g_grid_vy[bg] : 0.0f;
         sh_vz[c] = (iz >= 1) ? g_grid_vz[bg] : 0.0f;
     }
-    if (tid < a_dim * 32) {
-        int ai = b * (a_dim * 32) + tid;
+    if (tid < a_dim * K_SYN) {
+        int ai = b * (a_dim * K_SYN) + tid;
         sh_mw[tid] = W_aL[ai];
 #if PLASTIC
         float2 ce = ce_aL[ai];
@@ -1757,6 +2042,54 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192
 
         #pragma unroll 1
         for (int tau = 0; tau < sh_dticks; ++tau) {
+#if INPUT_PULSE
+            if (tau == 1) {
+                if (tid < p_dim) {
+                    sh_h[tid] = 0.0f;
+                    sh_io_q[tid] = 0.0f;
+                }
+                __syncthreads();
+            }
+#endif
+#if K_SYN == 8
+            float hp_local = 0.0f;
+            if (tid < n_mid) {
+                hp_local = step_a1_mid_k8_256(
+                    b, tid, n_mid, n_tis, sh_g_ebase, sh_b_ebase,
+                    sh_calpha, sh_vsat2, sh_lam_u, sh_lam_th, sh_eta_th, sh_h_target, sh_lam_hb,
+                    sh_h, sh_vel_x, sh_vel_y, sh_vel_z,
+                    syn_u4_mL, wk_mL, g_u, g_theta, g_hbar
+#if PLASTIC
+                    , ce_mL, sh_lam_c, sh_lam_e
+#endif
+#if !FROZEN_FLUID
+                    , sh_nfx, sh_nfy, sh_nfz, sh_nfd
+                    , sh_cfpos, sh_cfneg, sh_jsat2
+#endif
+                );
+            } else if (tid < n_mid + a_dim * K_SYN) {
+                hp_local = step_a2_motor_k8_256(
+                    b, tid - n_mid, n_mid, n_tis, sh_g, p_dim, a_dim,
+                    sh_calpha, sh_vsat2, sh_lam_u, sh_lam_th, sh_eta_th, sh_h_target, sh_lam_hb,
+                    sh_h, sh_vel_x, sh_vel_y, sh_vel_z, sh_mw, sh_u_eff_m,
+                    syn_u4_aL, k_syn_aL, g_u, g_theta, g_hbar
+#if PLASTIC
+                    , sh_mcx, sh_mcy, sh_lam_c, sh_lam_e
+#endif
+#if !FROZEN_FLUID
+                    , sh_io_q, sh_cio_mp, sh_cio_mn
+#endif
+                );
+            }
+            __syncthreads();
+
+            if (tid < n_mid) {
+                sh_h[p_dim + tid] = hp_local;
+            } else if (tid < n_mid + a_dim * K_SYN) {
+                int mtid = tid - n_mid;
+                if ((mtid & 7) == 0) sh_h[p_dim + n_mid + (mtid >> 3)] = hp_local;
+            }
+#else
             // --- Warp-aligned sequential Pass 0 + Pass 1 Step A1/A2 (256 threads = 100% active) ---
             float hp_mid0 = step_a1_mid_256(
                 b, tid, tid, n_tis, sh_g_ebase, sh_b_ebase,
@@ -1808,6 +2141,7 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192
             } else {
                 if (((tid - 128) & 31) == 0) sh_h[p_dim + n_mid + ((tid - 128) >> 5)] = hp_pass1;
             }
+#endif
 
 #if FROZEN_FLUID
             if (tau == sh_dticks - 1 && tid == 0) {
@@ -2087,6 +2421,30 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192
                 if (dl != 0.0f) {
                     int b_eb_p = sh_b_ebase;
                     float bfpl_c = sh_bfpl, ew_c = sh_eta_w, p_ws = sh_w_scale, vspl2_c = sh_vsatpl2;
+#if K_SYN == 8
+                    float local_mw = 0.0f;
+                    if (tid < n_mid) {
+                        local_mw = plastic_mid_k8_256(
+                            tid, n_mid, b_eb_p, dl, bfpl_c, ew_c, p_ws, vspl2_c,
+                            sh_vel_x, sh_vel_y, sh_vel_z, wk_mL, ce_mL
+                        );
+                    } else if (tid < n_mid + a_dim * K_SYN) {
+                        int mtid = tid - n_mid;
+                        int ni = n_mid + (mtid >> 3);
+                        float vx = sh_vel_x[ni], vy = sh_vel_y[ni], vz = sh_vel_z[ni];
+                        float v2 = vx * vx + vy * vy + vz * vz;
+                        float g_flow = (1.0f - bfpl_c) + bfpl_c * (sqrtf(v2) * rsqrtf(v2 + vspl2_c));
+                        float ew_eff = ew_c * g_flow;
+                        float d_rew = dl * sh_mcy[mtid];
+                        float exp_g = __expf(-(ew_eff * fabsf(d_rew)));
+                        float sgn = (d_rew > 0.0f) ? 1.0f : ((d_rew < 0.0f) ? -1.0f : 0.0f);
+                        float w_new = sh_mw[mtid] * exp_g + p_ws * sgn * (1.0f - exp_g);
+                        sh_mw[mtid] = w_new;
+#if COLLECT_DIAG
+                        local_mw = fabsf(w_new);
+#endif
+                    }
+#else
                     float mw0 = plastic_mid_256(
                         tid, b_eb_p, dl, bfpl_c, ew_c, p_ws, vspl2_c,
                         sh_vel_x, sh_vel_y, sh_vel_z, wk_mL, ce_mL
@@ -2113,8 +2471,9 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192
                         mw1 = fabsf(w_new);
 #endif
                     }
-#if COLLECT_DIAG
                     float local_mw = fmaxf(mw0, mw1);
+#endif
+#if COLLECT_DIAG
                     for (int off_w = 16; off_w > 0; off_w >>= 1) local_mw = fmaxf(local_mw, __shfl_down_sync(0xffffffffu, local_mw, off_w));
                     if ((tid & 31) == 0) sh_wmax[tid >> 5] = local_mw;
                     __syncthreads();
@@ -2125,14 +2484,15 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192
                     }
 #endif
                 }
+                __syncthreads();
             }
 #endif
         }
     }
 
 #if PLASTIC
-    if (tid < a_dim * 32) {
-        int ai = b * (a_dim * 32) + tid;
+    if (tid < a_dim * K_SYN) {
+        int ai = b * (a_dim * K_SYN) + tid;
         W_aL[ai] = sh_mw[tid];
         ce_aL[ai] = make_float2(sh_mcx[tid], sh_mcy[tid]);
     }
@@ -2165,7 +2525,12 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v6_192
     }
 }
 """
-    return spec_consts + "\n" + defs + "\n" + helpers + "\n" + kernel
+    return (spec_consts + "\n" + defs + "\n" + helpers + "\n" + kernel).replace("__V6_192_FN_NAME__", fn_name)
+
+
+def _build_v6_192_k8_fast_source(min_blks: int) -> str:
+    """Zero-atomic CSR + fused StepB/X + zb G2P multi-block kernel (`256t`, `192/K=8`)."""
+    return _build_v6_192_fast_source(min_blks, eh_regs=8, k_syn=8)
 
 
 def _compile_v6_source(
@@ -2175,6 +2540,7 @@ def _compile_v6_source(
     pl: int,
     dg: int,
     fr: int,
+    pu: int = 0,
     maj: int,
     min_: int,
     block_threads: int,
@@ -2189,10 +2555,11 @@ def _compile_v6_source(
         src_template.replace("__PLASTIC__", str(pl))
         .replace("__DIAG__", str(dg))
         .replace("__FROZEN__", str(fr))
+        .replace("__PULSE__", str(pu))
     )
     cuda_ver = str(torch.version.cuda or "unknown")
     digest = hashlib.sha256(
-        f"ns_mac_v6_ioflow|{tag}|{nvrtc_name}|{cuda_ver}|sm_{maj}{min_}|pl={pl}|dg={dg}|fr={fr}|{src}".encode("utf-8")
+        f"ns_mac_v6_ioflow|{tag}|{nvrtc_name}|{cuda_ver}|sm_{maj}{min_}|pl={pl}|dg={dg}|fr={fr}|pu={pu}|{src}".encode("utf-8")
     ).hexdigest()[:32]
     cache_dir = Path(tempfile.gettempdir()) / "agi_nvrtc_cache"
     raw_bytes: bytes | None = None
@@ -2277,6 +2644,15 @@ def _resolve_v6_768_layout(layout: str, device: torch.device) -> str:
     return v5.resolve_v5_layout(layout, device)
 
 
+def _resolve_v6_layout(topo: str, layout: str, device: torch.device) -> str:
+    n_mid, k_syn, _, _ = _get_topo_spec(topo)
+    if n_mid == 192 and k_syn == 32:
+        return "v6_192_legacy" if layout == "v6_192_legacy" else "v6_192_fast"
+    if n_mid == 192 and k_syn == 8:
+        return "v6_192_k8_fast"
+    return _resolve_v6_768_layout(layout, device)
+
+
 def _get_v6_kernel(
     *,
     topo: str,
@@ -2284,16 +2660,19 @@ def _get_v6_kernel(
     plastic: bool,
     collect_diag: bool,
     frozen_fluid: bool,
+    input_mode: str = "clamped",
     device: torch.device,
     allow_fallback: bool = True,
 ) -> tuple[ctypes.CDLL, ctypes.c_void_p, dict[str, Any]]:
-    _, k_syn, _, _ = _get_topo_spec(topo)
-    eff_layout = ("v6_192_legacy" if layout == "v6_192_legacy" else "v6_192_fast") if k_syn == 32 else _resolve_v6_768_layout(layout, device)
+    n_mid, k_syn, _, _ = _get_topo_spec(topo)
+    im_norm = _normalize_input_mode(input_mode)
+    eff_layout = _resolve_v6_layout(topo, layout, device)
     dev_idx = 0 if device.index is None else int(device.index)
     props = torch.cuda.get_device_properties(dev_idx)
     maj, min_ = int(props.major), int(props.minor)
     pl, dg, fr = int(bool(plastic)), int(bool(collect_diag)), int(bool(frozen_fluid))
-    key = (maj, min_, k_syn, eff_layout, pl, dg, fr)
+    pu = 1 if im_norm == "pulse" else 0
+    key = (maj, min_, n_mid, k_syn, eff_layout, pl, dg, fr, pu)
 
     nvrtc, nvcuda, nvrtc_name = _init_nvrtc()
     nvcuda.cuFuncSetAttribute.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
@@ -2309,14 +2688,14 @@ def _get_v6_kernel(
         _, fn, attrs = _V6_KERNEL_CACHE[key]
         return nvcuda, fn, attrs
 
-    if k_syn == 32:
+    if n_mid == 192 and k_syn == 32:
         if eff_layout == "v6_192_legacy":
             min_blks = 2 if (maj, min_) < (12, 0) else 1
             src_t = _patch_v6_192_source(min_blks)
             mod, fn, attrs = _compile_v6_source(
                 src_template=src_t,
                 fn_name="mac_v6_192_chunk",
-                pl=pl, dg=dg, fr=fr, maj=maj, min_=min_, block_threads=384,
+                pl=pl, dg=dg, fr=fr, pu=pu, maj=maj, min_=min_, block_threads=384,
                 tag=f"v6_192_mb{min_blks}", props=props, nvrtc=nvrtc, nvcuda=nvcuda, nvrtc_name=nvrtc_name,
                 allow_spill_probe=allow_fallback,
             )
@@ -2325,7 +2704,7 @@ def _get_v6_kernel(
                 mod, fn, attrs = _compile_v6_source(
                     src_template=src_t,
                     fn_name="mac_v6_192_chunk",
-                    pl=pl, dg=dg, fr=fr, maj=maj, min_=min_, block_threads=384,
+                    pl=pl, dg=dg, fr=fr, pu=pu, maj=maj, min_=min_, block_threads=384,
                     tag="v6_192_mb1", props=props, nvrtc=nvrtc, nvcuda=nvcuda, nvrtc_name=nvrtc_name,
                     allow_spill_probe=False,
                 )
@@ -2335,17 +2714,35 @@ def _get_v6_kernel(
             mod = fn = attrs = None
             for idx_mb, mb_try in enumerate(try_blks):
                 is_last = idx_mb == len(try_blks) - 1
-                src_t = _build_v6_192_fast_source(mb_try)
+                src_t = _build_v6_192_fast_source(mb_try, k_syn=32)
                 mod, fn, attrs = _compile_v6_source(
                     src_template=src_t,
                     fn_name="mac_v6_192_fast_chunk",
-                    pl=pl, dg=dg, fr=fr, maj=maj, min_=min_, block_threads=256,
+                    pl=pl, dg=dg, fr=fr, pu=pu, maj=maj, min_=min_, block_threads=256,
                     tag=f"v6_192_fast256_mb{mb_try}", props=props, nvrtc=nvrtc, nvcuda=nvcuda, nvrtc_name=nvrtc_name,
                     allow_spill_probe=not is_last,
                 )
                 if attrs["local_spill_bytes"] == 0 and (attrs["active_blks_per_sm"] >= mb_try or is_last):
                     break
             assert mod is not None and fn is not None and attrs is not None
+        uses_reg_w = 0
+    elif n_mid == 192 and k_syn == 8:
+        try_blks = (4, 3, 2, 1)
+        mod = fn = attrs = None
+        for idx_mb, mb_try in enumerate(try_blks):
+            is_last = idx_mb == len(try_blks) - 1
+            src_t = _build_v6_192_k8_fast_source(mb_try)
+            mod, fn, attrs = _compile_v6_source(
+                src_template=src_t,
+                fn_name="mac_v6_192_k8_fast_chunk",
+                pl=pl, dg=dg, fr=fr, pu=pu, maj=maj, min_=min_, block_threads=256,
+                tag=f"v6_192_k8_fast256_mb{mb_try}", props=props, nvrtc=nvrtc, nvcuda=nvcuda, nvrtc_name=nvrtc_name,
+                allow_spill_probe=not is_last,
+            )
+            if attrs["local_spill_bytes"] == 0 and (attrs["active_blks_per_sm"] >= mb_try or is_last):
+                break
+        assert mod is not None and fn is not None and attrs is not None
+        assert attrs["local_spill_bytes"] == 0, f"Register spill in V6 192/K=8: {attrs}"
         uses_reg_w = 0
     else:
         bt, mb, uses_reg_w_b, _, tag = v5._layout_params(eff_layout, maj, min_)
@@ -2377,7 +2774,7 @@ def _get_v6_kernel(
         mod, fn, attrs = _compile_v6_source(
             src_template=_patch_v6_768_source(cfg),
             fn_name="mac_v6_768_chunk",
-            pl=pl, dg=dg, fr=fr, maj=maj, min_=min_, block_threads=bt,
+            pl=pl, dg=dg, fr=fr, pu=pu, maj=maj, min_=min_, block_threads=bt,
             tag=tag, props=props, nvrtc=nvrtc, nvcuda=nvcuda, nvrtc_name=nvrtc_name,
             allow_spill_probe=allow_fallback,
         )
@@ -2389,7 +2786,7 @@ def _get_v6_kernel(
             mod, fn, attrs = _compile_v6_source(
                 src_template=_patch_v6_768_source(cfg),
                 fn_name="mac_v6_768_chunk",
-                pl=pl, dg=dg, fr=fr, maj=maj, min_=min_, block_threads=bt,
+                pl=pl, dg=dg, fr=fr, pu=pu, maj=maj, min_=min_, block_threads=bt,
                 tag=f"{tag}_fb", props=props, nvrtc=nvrtc, nvcuda=nvcuda, nvrtc_name=nvrtc_name,
                 allow_spill_probe=False,
             )
@@ -2398,6 +2795,7 @@ def _get_v6_kernel(
     attrs["layout"] = eff_layout
     attrs["uses_reg_w"] = int(uses_reg_w)
     attrs["k_syn"] = int(k_syn)
+    attrs["input_mode"] = im_norm
     _V6_KERNEL_CACHE[key] = (mod, fn, attrs)
     return nvcuda, fn, attrs
 
@@ -2412,6 +2810,7 @@ def run_mac_v6_rollout_cuda(
     omit_sensory: bool,
     frozen_fluid: bool = False,
     layout: str = "auto",
+    input_mode: str = "clamped",
     r_hit: float,
     r_miss: float,
     r_off: float,
@@ -2438,14 +2837,24 @@ def run_mac_v6_rollout_cuda(
     n_src = int(param_bufs["n_src"])
     p_dim = int(param_bufs["port_dim"])
     a_dim = int(param_bufs["action_dim"])
+    im_norm = _normalize_input_mode(input_mode)
 
     collect_diag = (diag_acc is not None) or (diag_max_w is not None)
     nvcuda, fn, attrs = _get_v6_kernel(
-        topo=topo, layout=layout, plastic=plastic, collect_diag=collect_diag, frozen_fluid=frozen_fluid, device=dev
+        topo=topo,
+        layout=layout,
+        plastic=plastic,
+        collect_diag=collect_diag,
+        frozen_fluid=frozen_fluid,
+        input_mode=im_norm,
+        device=dev,
     )
-    if k_syn == 8:
+    is_v6_768 = (n_mid == 768 and k_syn == 8)
+    if is_v6_768:
         target_w_layout = "split" if int(attrs["uses_reg_w"]) == 1 else "interleaved"
         v5._ensure_w_layout_synced(state_bufs, target_w_layout)
+    elif n_mid == 192 and k_syn == 8:
+        v5._ensure_w_layout_synced(state_bufs, "interleaved")
     block_threads = int(attrs["block_threads"])
 
     d_ticks_t = param_bufs["d_ticks"].to(device=dev, dtype=torch.int32).reshape(b_size).contiguous()
@@ -2505,7 +2914,7 @@ def run_mac_v6_rollout_cuda(
             ctypes.c_void_p(pos_src_c.data_ptr()),
             ctypes.c_void_p(param_bufs["syn_u4_mL"].data_ptr()),
         ]
-        if k_syn == 8:
+        if is_v6_768:
             c_args.extend([
                 ctypes.c_void_p(param_bufs["k_mL"].data_ptr()),
                 ctypes.c_void_p(state_bufs["W_mL"].data_ptr()),
@@ -2562,7 +2971,7 @@ def run_mac_v6_rollout_cuda(
             ctypes.c_void_p(diag_acc_ptr),
             ctypes.c_void_p(diag_mw_ptr),
         ])
-        if k_syn == 8:
+        if is_v6_768:
             c_args.extend([
                 ctypes.c_void_p(param_bufs["p2g_csr_off_u"].data_ptr()),
                 ctypes.c_void_p(param_bufs["p2g_csr_n_u"].data_ptr()),
@@ -2592,8 +3001,10 @@ def run_mac_v6_rollout_cuda(
         kparams = (ctypes.c_void_p * len(c_args))(*(ctypes.addressof(a) for a in c_args))
         rc = nvcuda.cuLaunchKernel(fn, b_size, 1, 1, block_threads, 1, 1, 0, stream, kparams, None)
         assert rc == 0, f"cuLaunchKernel failed with code {rc} (topo={topo}, layout={attrs['layout']})"
-    if k_syn == 8:
+    if is_v6_768:
         state_bufs["_last_w_layout"] = "split" if int(attrs["uses_reg_w"]) == 1 else "interleaved"
+    elif n_mid == 192 and k_syn == 8:
+        state_bufs["_last_w_layout"] = "interleaved"
     return attrs
 
 
@@ -2749,6 +3160,7 @@ def run_mac_v6_rollout_torch(
     plastic: bool,
     omit_sensory: bool,
     frozen_fluid: bool = False,
+    input_mode: str = "clamped",
     r_hit: float,
     r_miss: float,
     r_off: float,
@@ -2766,6 +3178,7 @@ def run_mac_v6_rollout_torch(
     diag_max_w: torch.Tensor | None = None,
     quantize_u_s16: bool = True,
 ) -> None:
+    im_norm = _normalize_input_mode(input_mode)
     dev = state_bufs["h"].device
     p_dim = int(param_bufs["port_dim"])
     n_mid = int(param_bufs["n_mid"])
@@ -2904,7 +3317,9 @@ def run_mac_v6_rollout_torch(
             act4 = active_b[:, None, None, None]
             is_commit_b = tau == (d_ticks_t - 1)
 
-            src = torch.cat([x_k, h], dim=1)
+            x_tau = x_k if (im_norm == "clamped" or tau == 0) else torch.zeros_like(x_k)
+            q_s_tau = q_s if (im_norm == "clamped" or tau == 0) else torch.zeros_like(q_s)
+            src = torch.cat([x_tau, h], dim=1)
             src_nb = src[b_idx, syn_nb]
             vh = vel * torch.rsqrt((vel * vel).sum(dim=-1, keepdim=True) + vsat2)
             dot_a = c_alpha * (vh[:, :, None, :] * u_ji).sum(dim=-1)
@@ -2950,7 +3365,7 @@ def run_mac_v6_rollout_torch(
                 fc_d.scatter_add_(1, flat_idx, (p2g_w_mid * damp_m[..., None]).reshape(b_size, -1))
 
                 q_m = cio_mp * hp[:, n_mid:] + cio_mn * hn[:, n_mid:]
-                io_q = torch.cat([q_s, q_m], dim=1)
+                io_q = torch.cat([q_s_tau, q_m], dim=1)
                 q_port_flat = torch.where(io_port_b >= 0, io_w_b * io_q.gather(1, safe_io_pid), 0.0)
 
                 p_n, vx_n, vy_n, vz_n = mac_v6_step_torch(
@@ -3051,10 +3466,16 @@ def run_mac_v6_rollout_torch(
 # ---------------------------------------------------------------------------
 
 def preflight_verify(
-    device: torch.device, *, topo: str = "all", layout: str = "auto", world_tag: str = "mirror_s_long"
+    device: torch.device,
+    *,
+    topo: str = "all",
+    layout: str = "auto",
+    world_tag: str = "mirror_s_long",
+    input_mode: str = "clamped",
 ) -> dict[str, Any]:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
+    im_norm = _normalize_input_mode(input_mode)
     topos = ALL_V6_TOPOS if topo == "all" else (topo,)
     all_res: dict[str, Any] = {}
 
@@ -3088,13 +3509,17 @@ def preflight_verify(
 
     for tp in topos:
         n_mid, k_syn, _, _ = _get_topo_spec(tp)
-        eff_layout = ("v6_192_legacy" if layout == "v6_192_legacy" else "v6_192_fast") if k_syn == 32 else _resolve_v6_768_layout(layout, device)
-        print(f"\n=== PREFLIGHT V6 ({tp} {n_mid}/K={k_syn}/8^3, layout={eff_layout}, GPU={torch.cuda.get_device_name(0)}) ===", flush=True)
+        eff_layout = _resolve_v6_layout(tp, layout, device)
+        print(
+            f"\n=== PREFLIGHT V6 ({tp} {n_mid}/K={k_syn}/8^3, layout={eff_layout}, input={im_norm}, world={world_tag}, GPU={torch.cuda.get_device_name(0)}) ===",
+            flush=True,
+        )
 
         var_attrs: dict[str, Any] = {}
         for pl_k, dg_k, fr_k in ((True, False, False), (True, False, True), (True, True, False), (False, False, False), (False, True, False)):
             _, _, ka = _get_v6_kernel(
-                topo=tp, layout=eff_layout, plastic=pl_k, collect_diag=dg_k, frozen_fluid=fr_k, device=device, allow_fallback=False
+                topo=tp, layout=eff_layout, plastic=pl_k, collect_diag=dg_k, frozen_fluid=fr_k,
+                input_mode=im_norm, device=device, allow_fallback=False,
             )
             tag = f"pl{int(pl_k)}_dg{int(dg_k)}_fr{int(fr_k)}"
             var_attrs[tag] = ka
@@ -3137,7 +3562,8 @@ def preflight_verify(
             dmw_t = torch.zeros_like(dmw_c)
 
             run_mac_v6_rollout_cuda(
-                b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, layout=eff_layout,
+                b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False,
+                layout=eff_layout, input_mode=im_norm,
                 r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
                 obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par,
                 shuffled_rewards=None, state_bufs=sb_c, param_bufs=pb_c,
@@ -3145,6 +3571,7 @@ def preflight_verify(
             )
             run_mac_v6_rollout_torch(
                 b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False,
+                input_mode=im_norm,
                 r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
                 obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par,
                 shuffled_rewards=None, state_bufs=sb_t, param_bufs=pb_t,
@@ -3175,6 +3602,14 @@ def preflight_verify(
             parity_out[rtag] = {"hit": s_hit, "w": s_w, "vel": s_vel, "gp": s_gp, "gv": s_gv, "wall_zero": w_zero}
             print(f"  parity [{rtag:7s}]: hit={s_hit}, w={s_w:.2e}, vel={s_vel:.2e}, gp={s_gp:.2e}, gv={s_gv:.2e}, wall0={w_zero:.1e} PASS", flush=True)
 
+        gs_p = _compute_graph_stats(pb_c["syn_nb_uT"][0].transpose(0, 1), 16, n_mid, 4)
+        assert int(gs_p["unreachable_pairs"]) == 0 and int(gs_p["s_out_min"]) >= 1 and int(gs_p["s_to_m_shortcuts"]) == 0, gs_p
+        print(
+            f"  topology [{tp}]: hops={gs_p['sm_hops_min']}/{gs_p['sm_hops_med']}/{gs_p['sm_hops_max']}, "
+            f"s_out={gs_p['s_out_min']}-{gs_p['s_out_max']}, unreach={gs_p['unreachable_pairs']}, sc={gs_p['s_to_m_shortcuts']} PASS",
+            flush=True,
+        )
+
         # (S + M) Permutation Equivariance
         rng = torch.Generator(device="cpu").manual_seed(20261207)
         raw_eq = _make_regime([1.5, -1.5, 2.2, 0.8], [-1.0, 1.2, -0.6, -1.4], io_mix)
@@ -3186,13 +3621,13 @@ def preflight_verify(
         rh_a = torch.zeros((k_par, b_par), dtype=torch.bool, device=device)
         rh_b = torch.zeros_like(rh_a)
         run_mac_v6_rollout_cuda(
-            b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, layout=eff_layout,
+            b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, layout=eff_layout, input_mode=im_norm,
             r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
             obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
             state_bufs=sb_a, param_bufs=pb_a, rec_ht=rh_a, chunk_trials=8,
         )
         run_mac_v6_rollout_cuda(
-            b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, layout=eff_layout,
+            b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, layout=eff_layout, input_mode=im_norm,
             r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
             obs_unit=obs_par[:, :, pp].contiguous(), tgt_unit=inv_ap[tgt_par.long()].to(torch.int32).contiguous(),
             rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
@@ -3214,7 +3649,7 @@ def preflight_verify(
             raw_zero[:, zi] = 0.0
         sb_z, pb_z = init_mac_v6_box_batch(topo=tp, raw_genomes=raw_zero, birth_seeds=b_seeds, port_dim=16, action_dim=4, device=device)
         run_mac_v6_rollout_cuda(
-            b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, layout=eff_layout,
+            b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, layout=eff_layout, input_mode=im_norm,
             r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
             obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
             state_bufs=sb_z, param_bufs=pb_z, chunk_trials=8,
@@ -3224,7 +3659,9 @@ def preflight_verify(
         print(f"  zero_forcing_null: max(|grid, vel|) = {z_max:.1e} PASS", flush=True)
 
         # Live 20-tick 3D flow + temporal stability + 40-tick silent drain
-        flow_live = measure_live_box_flow(topo=tp, genome=make_v6_init_center(tp), layout=eff_layout, world_tag=world_tag, device=device)
+        flow_live = measure_live_box_flow(
+            topo=tp, genome=make_v6_init_center(tp), layout=eff_layout, world_tag=world_tag, input_mode=im_norm, device=device
+        )
         assert flow_live["v_front"] > 1e-4 and flow_live["v_mid"] > 1e-4 and flow_live["v_mot"] > 1e-4
         assert math.isfinite(flow_live["drain_max_h"]) and math.isfinite(flow_live["drain_max_v"]) and math.isfinite(flow_live["drain_max_p"])
         print(
@@ -3244,9 +3681,11 @@ def measure_live_box_flow(
     genome: torch.Tensor,
     layout: str,
     world_tag: str = "mirror_s_long",
+    input_mode: str = "clamped",
     device: torch.device,
 ) -> dict[str, Any]:
     n_mid, _, _, _ = _get_topo_spec(topo)
+    im_norm = _normalize_input_mode(input_mode)
     s_par = build_v6_stream(world_tag, [101, 202, 303, 404], split="dev", era_len=1200, device=device)
     b_seeds = [5111, 5112, 5113, 5114]
     raw_live = genome.to(torch.float32)[None, :].repeat(4, 1)
@@ -3254,7 +3693,7 @@ def measure_live_box_flow(
     vxs, vys, vzs, vels, vx_t_means = [], [], [], [], []
     for k_t in range(20):
         run_mac_v6_rollout_cuda(
-            b_size=4, k_start=k_t, k_end=k_t + 1, plastic=True, omit_sensory=False, layout=layout,
+            b_size=4, k_start=k_t, k_end=k_t + 1, plastic=True, omit_sensory=False, layout=layout, input_mode=im_norm,
             r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
             obs_unit=s_par.obs_unit[:20], tgt_unit=s_par.target_unit[:20], rdy_unit=s_par.ready_unit[:20],
             score_mask=None, shuffled_rewards=None, state_bufs=sb_l, param_bufs=pb_l, chunk_trials=1,
@@ -3284,7 +3723,7 @@ def measure_live_box_flow(
     tgt_sil = s_par.target_unit[:40, :4].contiguous()
     rdy_sil = torch.zeros((40, 4), dtype=torch.uint8, device=device)
     run_mac_v6_rollout_cuda(
-        b_size=4, k_start=0, k_end=40, plastic=False, omit_sensory=True, layout=layout,
+        b_size=4, k_start=0, k_end=40, plastic=False, omit_sensory=True, layout=layout, input_mode=im_norm,
         r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
         obs_unit=obs_sil, tgt_unit=tgt_sil, rdy_unit=rdy_sil, score_mask=None, shuffled_rewards=None,
         state_bufs=sb_l, param_bufs=pb_l, chunk_trials=40,
@@ -3326,8 +3765,10 @@ def eval_v6_candidates(
     chunk_trials: int,
     max_d_ticks: int,
     layout: str,
+    input_mode: str = "clamped",
     device: torch.device,
 ) -> torch.Tensor:
+    im_norm = _normalize_input_mode(input_mode)
     n_dev = int(stream_dev.b_unit)
     n_reps = len(birth_seeds_reps)
     c_tot = int(cand_vecs.shape[0])
@@ -3367,7 +3808,7 @@ def eval_v6_candidates(
             port_dim=int(stream_dev.port_dim), action_dim=int(stream_dev.action_dim), device=device,
         )
         run_mac_v6_rollout_cuda(
-            b_size=b_tot, k_start=0, k_end=k_total, plastic=True, omit_sensory=False, layout=layout,
+            b_size=b_tot, k_start=0, k_end=k_total, plastic=True, omit_sensory=False, layout=layout, input_mode=im_norm,
             r_hit=stream_dev.r_hit, r_miss=stream_dev.r_miss, r_off=stream_dev.r_off,
             obs_unit=stream_dev.obs_unit, tgt_unit=stream_dev.target_unit, rdy_unit=stream_dev.ready_unit,
             score_mask=score_mask, shuffled_rewards=None, state_bufs=sb, param_bufs=pb, chunk_trials=chunk_trials,
@@ -3398,6 +3839,7 @@ def train_v6_shade(
     max_d_ticks: int = 96,
     era_len: int = 1200,
     layout: str = "auto",
+    input_mode: str = "clamped",
     device: torch.device,
     state_out: Path | None = None,
     log_every: int = 10,
@@ -3405,7 +3847,8 @@ def train_v6_shade(
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     n_mid, k_syn, _, _ = _get_topo_spec(topo)
-    eff_layout = ("v6_192_legacy" if layout == "v6_192_legacy" else "v6_192_fast") if k_syn == 32 else _resolve_v6_768_layout(layout, device)
+    im_norm = _normalize_input_mode(input_mode)
+    eff_layout = _resolve_v6_layout(topo, layout, device)
     center_init = make_v6_init_center(topo)
     rng = torch.Generator(device="cpu").manual_seed(31_000 + int(train_seed) * 131 + 17)
     t_start = time.perf_counter()
@@ -3422,7 +3865,7 @@ def train_v6_shade(
     b_seeds_0 = [6_000 + int(train_seed) * 100]
     scores = eval_v6_candidates(
         topo=topo, cand_vecs=pop, birth_seeds_reps=b_seeds_0, stream_dev=stream_0, score_mask=score_mask,
-        chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, layout=eff_layout, device=device,
+        chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, layout=eff_layout, input_mode=im_norm, device=device,
     )
     ema_scores = scores.clone()
     p_scores = scores.clone()
@@ -3455,6 +3898,7 @@ def train_v6_shade(
             st.get("arm") == V6_NAME
             and st.get("topo") == topo
             and st.get("world_tag", "mirror_s_long") == world_tag
+            and st.get("input_mode", "clamped") == im_norm
             and int(st.get("train_seed", -1)) == int(train_seed)
         ):
             pop = st["pop"].clone()
@@ -3477,7 +3921,7 @@ def train_v6_shade(
             print(f"\nResumed [{V6_NAME}:{topo} s{train_seed}] from gen {start_gen - 1}/{evo_gens}", flush=True)
 
     print(
-        f"\n=== V6 SHADE [{V6_NAME}:{topo} | world={world_tag} | seed={train_seed} | layout={eff_layout}] (gens={evo_gens}, pop={n_pop}, N_mid={n_mid}, K={k_syn}, gpu={torch.cuda.get_device_name(0)}) ===",
+        f"\n=== V6 SHADE [{V6_NAME}:{topo} | world={world_tag} | input={im_norm} | seed={train_seed} | layout={eff_layout}] (gens={evo_gens}, pop={n_pop}, N_mid={n_mid}, K={k_syn}, gpu={torch.cuda.get_device_name(0)}) ===",
         flush=True,
     )
 
@@ -3493,7 +3937,7 @@ def train_v6_shade(
         joint_cands = torch.cat([pop, offspring], dim=0)
         joint_scores = eval_v6_candidates(
             topo=topo, cand_vecs=joint_cands, birth_seeds_reps=b_seeds_g, stream_dev=stream_g, score_mask=score_mask,
-            chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, layout=eff_layout, device=device,
+            chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, layout=eff_layout, input_mode=im_norm, device=device,
         )
         p_scores = joint_scores[:n_pop]
         o_scores = joint_scores[n_pop:]
@@ -3543,7 +3987,8 @@ def train_v6_shade(
                 tmp_p = state_out.with_suffix(".tmp")
                 torch.save(
                     {
-                        "arm": V6_NAME, "topo": topo, "world_tag": world_tag, "train_seed": int(train_seed), "n_pop": int(n_pop),
+                        "arm": V6_NAME, "topo": topo, "world_tag": world_tag, "input_mode": im_norm,
+                        "train_seed": int(train_seed), "n_pop": int(n_pop),
                         "evo_gens": int(evo_gens), "last_gen": gen_idx, "layout": eff_layout,
                         "pop": pop, "ema_scores": ema_scores, "p_scores": p_scores, "species": species,
                         "compat_thresh": compat_thresh, "archive": archive, "mem_f": mem_f, "mem_cr": mem_cr,
@@ -3566,7 +4011,7 @@ def train_v6_shade(
     val_b_seeds = [8_000 + int(train_seed) * 100 + r * 101 for r in range(2)]
     val_scores = eval_v6_candidates(
         topo=topo, cand_vecs=cand_stack, birth_seeds_reps=val_b_seeds, stream_dev=val_stream, score_mask=score_mask,
-        chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, layout=eff_layout, device=device,
+        chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, layout=eff_layout, input_mode=im_norm, device=device,
     )
     win_idx = int(torch.argmax(val_scores).item())
     selected = cand_stack[win_idx].detach().cpu()
@@ -3577,6 +4022,7 @@ def train_v6_shade(
         "arm": V6_NAME,
         "topo": topo,
         "world_tag": world_tag,
+        "input_mode": im_norm,
         "train_seed": int(train_seed),
         "evo_gens": int(evo_gens),
         "layout": eff_layout,
@@ -3601,31 +4047,33 @@ def run_v6_probe(
     topo: str = "all",
     layout: str = "auto",
     world_tag: str = "mirror_s_long",
+    input_mode: str = "clamped",
     probe_gens: int = 15,
     probe_seed: int = 0,
     out_json: Path | None = None,
 ) -> dict[str, Any]:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
+    im_norm = _normalize_input_mode(input_mode)
     topos = ALL_V6_TOPOS if topo == "all" else (topo,)
     gpu_name = torch.cuda.get_device_name(0)
-    print(f"=== V6 3-WAY IO-FLOW PROBE (GPU={gpu_name}, world={world_tag}, gens={probe_gens}, seed={probe_seed}) ===", flush=True)
+    print(f"=== V6 IO-FLOW PROBE (GPU={gpu_name}, world={world_tag}, input={im_norm}, gens={probe_gens}, seed={probe_seed}) ===", flush=True)
 
-    probe_res: dict[str, Any] = {"gpu": gpu_name, "world_tag": world_tag, "probe_gens": int(probe_gens), "topos": {}}
+    probe_res: dict[str, Any] = {"gpu": gpu_name, "world_tag": world_tag, "input_mode": im_norm, "probe_gens": int(probe_gens), "topos": {}}
     for tp in topos:
         n_mid, k_syn, _, _ = _get_topo_spec(tp)
-        eff_layout = ("v6_192_legacy" if layout == "v6_192_legacy" else "v6_192_fast") if k_syn == 32 else _resolve_v6_768_layout(layout, device)
+        eff_layout = _resolve_v6_layout(tp, layout, device)
         c0 = make_v6_init_center(tp)
         sb0, pb0 = init_mac_v6_box_batch(topo=tp, raw_genomes=c0[None, :], birth_seeds=[6000 * 31], port_dim=16, action_dim=4, device=device)
         gstats = _compute_graph_stats(pb0["syn_nb_uT"][0].transpose(0, 1), 16, n_mid, 4)
-        init_flow = measure_live_box_flow(topo=tp, genome=c0, layout=eff_layout, world_tag=world_tag, device=device)
+        init_flow = measure_live_box_flow(topo=tp, genome=c0, layout=eff_layout, world_tag=world_tag, input_mode=im_norm, device=device)
 
         sel_g, tlog = train_v6_shade(
             topo=tp, world_tag=world_tag, train_seed=probe_seed, evo_gens=probe_gens,
             n_pop=96, n_dev=4, chunk_trials=1200, max_d_ticks=96, era_len=1200,
-            layout=eff_layout, device=device, state_out=None, log_every=5,
+            layout=eff_layout, input_mode=im_norm, device=device, state_out=None, log_every=5,
         )
-        evolved_flow = measure_live_box_flow(topo=tp, genome=sel_g, layout=eff_layout, world_tag=world_tag, device=device)
+        evolved_flow = measure_live_box_flow(topo=tp, genome=sel_g, layout=eff_layout, world_tag=world_tag, input_mode=im_norm, device=device)
         dec_sel = format_decoded_v6_genome(sel_g)
         probe_res["topos"][tp] = {
             "n_mid": n_mid,
@@ -3671,9 +4119,11 @@ def _capture_steady_v6_fields(
     stream: Any,
     train_seed: int,
     layout: str,
+    input_mode: str = "clamped",
     device: torch.device,
     k_snap: int = 100,
 ) -> dict[str, torch.Tensor]:
+    im_norm = _normalize_input_mode(input_mode)
     b_snap = min(4, int(stream.b_unit))
     k_run = max(1, min(int(k_snap), int(stream.total_ticks)))
     g_batch = genome.to(device=device, dtype=torch.float32)[None, :].expand(b_snap, V6_DIM).contiguous()
@@ -3683,7 +4133,7 @@ def _capture_steady_v6_fields(
         port_dim=int(stream.port_dim), action_dim=int(stream.action_dim), device=device,
     )
     run_mac_v6_rollout_cuda(
-        b_size=b_snap, k_start=0, k_end=k_run, plastic=True, omit_sensory=False, layout=layout,
+        b_size=b_snap, k_start=0, k_end=k_run, plastic=True, omit_sensory=False, layout=layout, input_mode=im_norm,
         r_hit=stream.r_hit, r_miss=stream.r_miss, r_off=stream.r_off,
         obs_unit=stream.obs_unit[:k_run, :b_snap].contiguous(),
         tgt_unit=stream.target_unit[:k_run, :b_snap].contiguous(),
@@ -3702,13 +4152,16 @@ def eval_v6_on_stream(
     chunk_trials: int = 1200,
     n_reps: int = 4,
     layout: str = "auto",
+    input_mode: str = "clamped",
     device: torch.device,
     plastic: bool = True,
     frozen_fluid: bool = False,
     frozen_fields: dict[str, torch.Tensor] | None = None,
     shuffled_rewards: torch.Tensor | None = None,
+    omit_sensory: bool = False,
     omit_cue1: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, float]], torch.Tensor]:
+    im_norm = _normalize_input_mode(input_mode)
     n_mid, _, _, _ = _get_topo_spec(topo)
     n_eval = int(stream.b_unit)
     b_eval = n_eval * n_reps
@@ -3736,8 +4189,8 @@ def eval_v6_on_stream(
     rec_ht = torch.zeros((k_total, b_eval), dtype=torch.bool, device=device)
 
     run_mac_v6_rollout_cuda(
-        b_size=b_eval, k_start=0, k_end=k_total, plastic=plastic, omit_sensory=False,
-        frozen_fluid=frozen_fluid, layout=layout,
+        b_size=b_eval, k_start=0, k_end=k_total, plastic=plastic, omit_sensory=omit_sensory,
+        frozen_fluid=frozen_fluid, layout=layout, input_mode=im_norm,
         r_hit=stream.r_hit, r_miss=stream.r_miss, r_off=stream.r_off,
         obs_unit=eff_obs, tgt_unit=stream.target_unit, rdy_unit=stream.ready_unit,
         score_mask=score_mask, shuffled_rewards=shuffled_rewards, state_bufs=sb, param_bufs=pb,
@@ -3804,6 +4257,7 @@ def evaluate_all_v6_runs(
     chunk_trials: int = 1200,
     eval_reps: int = 4,
     layout: str = "auto",
+    input_mode: str = "clamped",
     eval_seeds: tuple[int, ...] | list[int] | None = None,
     device: torch.device,
 ) -> dict[str, Any]:
@@ -3811,12 +4265,14 @@ def evaluate_all_v6_runs(
     torch.backends.cudnn.allow_tf32 = False
     t0 = time.perf_counter()
     n_mid, k_syn, _, _ = _get_topo_spec(topo)
-    eff_layout = ("v6_192_legacy" if layout == "v6_192_legacy" else "v6_192_fast") if k_syn == 32 else _resolve_v6_768_layout(layout, device)
+    im_norm = _normalize_input_mode(input_mode)
+    eff_layout = _resolve_v6_layout(topo, layout, device)
     w_suf = "" if world_tag == "mirror_s_long" else f"_{world_tag}"
+    im_suf = "" if im_norm == "clamped" else f"_{im_norm}"
     if eval_seeds is None:
         found: list[int] = []
-        for p in runs_dir.glob(f"ioflow_{topo}{w_suf}_s*.pt"):
-            m = re.fullmatch(rf"ioflow_{re.escape(topo)}{re.escape(w_suf)}_s(\d+)", p.stem)
+        for p in runs_dir.glob(f"ioflow_{topo}{w_suf}{im_suf}_s*.pt"):
+            m = re.fullmatch(rf"ioflow_{re.escape(topo)}{re.escape(w_suf)}{re.escape(im_suf)}_s(\d+)", p.stem)
             if m:
                 found.append(int(m.group(1)))
         seeds_list = sorted(found) if found else [0, 1, 2]
@@ -3831,7 +4287,7 @@ def evaluate_all_v6_runs(
     evo_gens_obs = 160
 
     for s in seeds_list:
-        ck_path = runs_dir / f"ioflow_{topo}{w_suf}_s{s}.pt"
+        ck_path = runs_dir / f"ioflow_{topo}{w_suf}{im_suf}_s{s}.pt"
         if not ck_path.is_file():
             raise FileNotFoundError(f"Missing trained V6 checkpoint: {ck_path}")
         tr_data = torch.load(ck_path, map_location="cpu", weights_only=False)
@@ -3839,18 +4295,18 @@ def evaluate_all_v6_runs(
         tlog = tr_data["tlog"]
         evo_gens_obs = int(tlog.get("evo_gens", evo_gens_obs))
 
-        print(f"\n=== EVALUATING [{V6_NAME}:{topo} | world={world_tag} | seed={s} | layout={eff_layout}] ===", flush=True)
+        print(f"\n=== EVALUATING [{V6_NAME}:{topo} | world={world_tag} | input={im_norm} | seed={s} | layout={eff_layout}] ===", flush=True)
         ev12, pw12, rew12 = eval_v6_on_stream(
             topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
-            chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, device=device, plastic=True,
+            chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, input_mode=im_norm, device=device, plastic=True,
         )
         ev24, pw24, _ = eval_v6_on_stream(
             topo=topo, genome=g_champ, stream=eval_2400, train_seed=s,
-            chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, device=device, plastic=True,
+            chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, input_mode=im_norm, device=device, plastic=True,
         )
         np12, _, _ = eval_v6_on_stream(
             topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
-            chunk_trials=chunk_trials, n_reps=2, layout=eff_layout, device=device, plastic=False,
+            chunk_trials=chunk_trials, n_reps=2, layout=eff_layout, input_mode=im_norm, device=device, plastic=False,
         )
         perm_gen = torch.Generator(device="cpu").manual_seed(800_000 + s)
         n_eval = int(eval_1200.b_unit)
@@ -3864,9 +4320,15 @@ def evaluate_all_v6_runs(
                     shuf_r[rdy_idx, col] = shuf_r[rdy_idx[p_r], col]
         shuf12, _, _ = eval_v6_on_stream(
             topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
-            chunk_trials=chunk_trials, n_reps=2, layout=eff_layout, device=device, plastic=True, shuffled_rewards=shuf_r,
+            chunk_trials=chunk_trials, n_reps=2, layout=eff_layout, input_mode=im_norm, device=device, plastic=True, shuffled_rewards=shuf_r,
         )
-        flow_diag = measure_live_box_flow(topo=topo, genome=g_champ, layout=eff_layout, world_tag=world_tag, device=device)
+        osens12, _, _ = eval_v6_on_stream(
+            topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
+            chunk_trials=chunk_trials, n_reps=2, layout=eff_layout, input_mode=im_norm, device=device, plastic=True, omit_sensory=True,
+        )
+        flow_diag = measure_live_box_flow(
+            topo=topo, genome=g_champ, layout=eff_layout, world_tag=world_tag, input_mode=im_norm, device=device
+        )
 
         mech_ab: dict[str, Any] = {}
         for ktag, idxs in (
@@ -3879,7 +4341,7 @@ def evaluate_all_v6_runs(
                 g_z[gi] = 0.0
             zk12, pw_zk12, _ = eval_v6_on_stream(
                 topo=topo, genome=g_z, stream=eval_1200, train_seed=s,
-                chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, device=device, plastic=True,
+                chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, input_mode=im_norm, device=device, plastic=True,
             )
             mech_ab[ktag] = {
                 "summary": zk12,
@@ -3888,13 +4350,13 @@ def evaluate_all_v6_runs(
                     [pw["late3_mean_acc_300"] for pw in pw12],
                 ),
             }
-        if world_tag == "mirror_a":
+        if world_tag in ("mirror_a", "mirror_a4"):
             steady_fields = _capture_steady_v6_fields(
-                topo=topo, genome=g_champ, stream=eval_1200, train_seed=s, layout=eff_layout, device=device
+                topo=topo, genome=g_champ, stream=eval_1200, train_seed=s, layout=eff_layout, input_mode=im_norm, device=device
             )
             frz12, pw_frz12, _ = eval_v6_on_stream(
                 topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
-                chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, device=device,
+                chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, input_mode=im_norm, device=device,
                 plastic=True, frozen_fluid=True, frozen_fields=steady_fields,
             )
             mech_ab["frozen_fluid_1200"] = {
@@ -3906,7 +4368,7 @@ def evaluate_all_v6_runs(
             }
             oc1_12, pw_oc1_12, _ = eval_v6_on_stream(
                 topo=topo, genome=g_champ, stream=eval_1200, train_seed=s,
-                chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, device=device,
+                chunk_trials=chunk_trials, n_reps=eval_reps, layout=eff_layout, input_mode=im_norm, device=device,
                 plastic=True, omit_cue1=True,
             )
             mech_ab["omit_cue1_1200"] = {
@@ -3923,7 +4385,7 @@ def evaluate_all_v6_runs(
             "decoded_genome": format_decoded_v6_genome(g_champ),
             "eval_1200": ev12,
             "eval_2400": ev24,
-            "causal_controls_1200_reps2": {"no_plasticity": np12, "shuffled_reward": shuf12},
+            "causal_controls_1200_reps2": {"no_plasticity": np12, "shuffled_reward": shuf12, "omit_sensory": osens12},
             "mechanism_ablations_1200_reps4": mech_ab,
             "live_flow_diag": flow_diag,
         }
@@ -3936,6 +4398,7 @@ def evaluate_all_v6_runs(
             extra_str += f" | frz={mech_ab['frozen_fluid_1200']['delta_vs_full']['diff_mean']:+.4f}"
         print(
             f"  [{V6_NAME}:{topo} s{s}] EVAL-1200={ev12['late3_mean_acc_300']['mean']:.4f} | EVAL-2400={ev24['late3_mean_acc_300']['mean']:.4f} "
+            f"| omitSens={osens12['late3_mean_acc_300']['mean']:.4f} "
             f"| zIO={mech_ab['zero_io_only_1200']['delta_vs_full']['diff_mean']:+.4f} "
             f"| zAll={mech_ab['zero_all_forcing_1200']['delta_vs_full']['diff_mean']:+.4f}{extra_str}",
             flush=True,
@@ -3960,6 +4423,7 @@ def evaluate_all_v6_runs(
             "arm_name": V6_NAME,
             "topo": topo,
             "world_tag": world_tag,
+            "input_mode": im_norm,
             "dim": V6_DIM,
             "n_mid": n_mid,
             "k_syn": k_syn,
@@ -3986,8 +4450,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", type=str, required=True, choices=["preflight", "probe", "train", "eval"])
     parser.add_argument("--topo", type=str, default="all", choices=["all", *ALL_V6_TOPOS])
-    parser.add_argument("--world", type=str, default="mirror_s_long", choices=["mirror_s_long", "mirror_a"])
+    parser.add_argument("--world", type=str, default="mirror_s_long", choices=["mirror_s_long", "mirror_a", "mirror_a4"])
     parser.add_argument("--layout", type=str, default="auto", choices=["auto", *v5.ALL_V5_LAYOUTS])
+    parser.add_argument("--input-mode", type=str, default="clamped", choices=list(ALL_INPUT_MODES))
     parser.add_argument("--train-seed", type=int, default=0)
     parser.add_argument("--evo-gens", type=int, default=160)
     parser.add_argument("--probe-gens", type=int, default=15)
@@ -4003,18 +4468,20 @@ def main() -> None:
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     assert device.type == "cuda", "CUDA device required"
+    im_norm = _normalize_input_mode(args.input_mode)
 
     if args.mode == "preflight":
-        preflight_verify(device, topo=args.topo, layout=args.layout, world_tag=args.world)
+        preflight_verify(device, topo=args.topo, layout=args.layout, world_tag=args.world, input_mode=im_norm)
         print("V6 preflight passed cleanly.", flush=True)
         return
 
     w_suf = "" if args.world == "mirror_s_long" else f"_{args.world}"
+    im_suf = "" if im_norm == "clamped" else f"_{im_norm}"
 
     if args.mode == "probe":
-        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"v6_ioflow{w_suf}_probe.json")
+        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"v6_ioflow{w_suf}{im_suf}_probe.json")
         run_v6_probe(
-            device, topo=args.topo, layout=args.layout, world_tag=args.world,
+            device, topo=args.topo, layout=args.layout, world_tag=args.world, input_mode=im_norm,
             probe_gens=args.probe_gens, probe_seed=args.train_seed, out_json=out_j,
         )
         return
@@ -4026,27 +4493,33 @@ def main() -> None:
     if args.mode == "train":
         runs_dir = Path(args.runs_dir)
         runs_dir.mkdir(parents=True, exist_ok=True)
-        ckpt_path = runs_dir / f"ioflow_{args.topo}{w_suf}_s{args.train_seed}.pt"
-        state_path = runs_dir / f"ioflow_{args.topo}{w_suf}_s{args.train_seed}_gen{args.evo_gens}_state.pt"
+        ckpt_path = runs_dir / f"ioflow_{args.topo}{w_suf}{im_suf}_s{args.train_seed}.pt"
+        state_path = runs_dir / f"ioflow_{args.topo}{w_suf}{im_suf}_s{args.train_seed}_gen{args.evo_gens}_state.pt"
         g_champ, tlog = train_v6_shade(
             topo=args.topo, world_tag=args.world, train_seed=args.train_seed,
             evo_gens=args.evo_gens, n_pop=args.n_pop, n_dev=args.n_dev,
             chunk_trials=eff_chunk_cli, max_d_ticks=96, era_len=args.era_len,
-            layout=args.layout, device=device, state_out=state_path,
+            layout=args.layout, input_mode=im_norm, device=device, state_out=state_path,
         )
         tmp_c = ckpt_path.with_suffix(".tmp")
-        torch.save({"arm": V6_NAME, "topo": args.topo, "world_tag": args.world, "train_seed": int(args.train_seed), "genome": g_champ, "tlog": tlog}, tmp_c)
+        torch.save(
+            {
+                "arm": V6_NAME, "topo": args.topo, "world_tag": args.world, "input_mode": im_norm,
+                "train_seed": int(args.train_seed), "genome": g_champ, "tlog": tlog,
+            },
+            tmp_c,
+        )
         os.replace(tmp_c, ckpt_path)
         print(f"Saved trained V6 checkpoint to {ckpt_path} and resume state to {state_path}", flush=True)
         return
 
     if args.mode == "eval":
-        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"ns_mac_v6_{args.topo}{w_suf}_results.json")
+        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"ns_mac_v6_{args.topo}{w_suf}{im_suf}_results.json")
         es_arg = str(args.eval_seeds).strip()
         eval_seeds_parsed = None if es_arg.lower() == "auto" else [int(x.strip()) for x in es_arg.split(",") if x.strip()]
         evaluate_all_v6_runs(
             topo=args.topo, world_tag=args.world, runs_dir=Path(args.runs_dir), out_json=out_j,
-            chunk_trials=eff_chunk_cli, eval_reps=args.eval_reps, layout=args.layout,
+            chunk_trials=eff_chunk_cli, eval_reps=args.eval_reps, layout=args.layout, input_mode=im_norm,
             eval_seeds=eval_seeds_parsed, device=device,
         )
         return

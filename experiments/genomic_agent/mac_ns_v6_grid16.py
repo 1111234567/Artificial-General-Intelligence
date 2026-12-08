@@ -208,9 +208,9 @@ def _build_p2g16_csr_tables(pos_mid_u: torch.Tensor) -> tuple[torch.Tensor, torc
     csr_w_u = torch.gather(weights, 1, order).to(torch.float32).contiguous()
 
     csr_off_u = torch.zeros((u_len, MAC_CELLS + 1), dtype=torch.int16, device=dev)
-    for ui in range(u_len):
-        cnt = torch.bincount(cells_s[ui], minlength=MAC_CELLS)
-        csr_off_u[ui, 1:] = torch.cumsum(cnt, dim=0).to(torch.int16)
+    cnt = torch.zeros((u_len, MAC_CELLS), dtype=torch.int32, device=dev)
+    cnt.scatter_add_(1, cells_s, torch.ones_like(cells_s, dtype=torch.int32))
+    csr_off_u[:, 1:] = torch.cumsum(cnt, dim=1).to(torch.int16)
     return csr_off_u.contiguous(), csr_n_u, csr_w_u
 
 
@@ -227,6 +227,9 @@ def _build_io_port_p2g16_tables(
         [pos_src_u[:, :port_dim, :], pos_src_u[:, port_dim + n_mid : port_dim + n_mid + action_dim, :]],
         dim=1,
     )
+    if u_len > 1 and bool((io_coords == io_coords[:1]).all().item()):
+        p1, w1 = _build_io_port_p2g16_tables(pos_src_u[:1], port_dim, n_mid, action_dim)
+        return p1.expand(u_len, MAC_CELLS).contiguous(), w1.expand(u_len, MAC_CELLS).contiguous()
     n_io = port_dim + action_dim
     port_id_u = torch.full((u_len, MAC_CELLS), -1, dtype=torch.int8, device="cpu")
     port_w_u = torch.zeros((u_len, MAC_CELLS), dtype=torch.float32, device="cpu")
@@ -265,28 +268,26 @@ def _build_io_port_p2g16_tables(
 
 def _build_g2p16_precomp_f4(pos_tis_u: torch.Tensor) -> torch.Tensor:
     """Precompute packed `(tx_c, ty_c, tz_c, bitcast(ijk))` float4 G2P table for 16^3."""
-    dev = pos_tis_u.device
-    pos_np = pos_tis_u.detach().cpu().numpy().astype(np.float32)
-    sx = np.clip(pos_np[..., 0] * 16.0 - 0.5, 0.0, 15.0)
-    sy = np.clip(pos_np[..., 1] * 16.0 - 0.5, 0.0, 15.0)
-    sz = np.clip(pos_np[..., 2] * 16.0 - 0.5, 0.0, 15.0)
-    ic = np.minimum(14, sx.astype(np.int32))
-    jc = np.minimum(14, sy.astype(np.int32))
-    kc = np.minimum(14, sz.astype(np.int32))
-    i_f = np.floor(sx + 0.5).astype(np.int32)
-    j_f = np.floor(sy + 0.5).astype(np.int32)
-    k_f = np.floor(sz + 0.5).astype(np.int32)
-    pk = ((1 << 29) | ic | (jc << 4) | (kc << 8) | (i_f << 12) | (j_f << 16) | (k_f << 20)).astype(np.int32)
-    f4_np = np.stack(
+    pos_f = pos_tis_u.to(dtype=torch.float32)
+    sx = torch.clamp(pos_f[..., 0] * 16.0 - 0.5, 0.0, 15.0)
+    sy = torch.clamp(pos_f[..., 1] * 16.0 - 0.5, 0.0, 15.0)
+    sz = torch.clamp(pos_f[..., 2] * 16.0 - 0.5, 0.0, 15.0)
+    ic = torch.clamp(sx.to(torch.int32), max=14)
+    jc = torch.clamp(sy.to(torch.int32), max=14)
+    kc = torch.clamp(sz.to(torch.int32), max=14)
+    i_f = torch.floor(sx + 0.5).to(torch.int32)
+    j_f = torch.floor(sy + 0.5).to(torch.int32)
+    k_f = torch.floor(sz + 0.5).to(torch.int32)
+    pk = (1 << 29) | ic | (jc << 4) | (kc << 8) | (i_f << 12) | (j_f << 16) | (k_f << 20)
+    return torch.stack(
         [
-            (sx - ic).astype(np.float32),
-            (sy - jc).astype(np.float32),
-            (sz - kc).astype(np.float32),
-            pk.view(np.float32),
+            sx - ic.to(torch.float32),
+            sy - jc.to(torch.float32),
+            sz - kc.to(torch.float32),
+            pk.view(torch.float32),
         ],
-        axis=-1,
-    )
-    return torch.from_numpy(f4_np).to(dev).contiguous()
+        dim=-1,
+    ).contiguous()
 
 
 def pack_v6_g16_coalesced_buffers(sb: dict[str, Any], pb: dict[str, Any]) -> None:

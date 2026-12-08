@@ -18,6 +18,7 @@ from experiments.genomic_agent import mac_ns_v3_neuforce as v3
 from experiments.genomic_agent import mac_ns_v4_box as v4
 from experiments.genomic_agent import mac_ns_v6_grid16 as g16
 from experiments.genomic_agent import mac_ns_v6_ioflow as v6
+from experiments.genomic_agent import mac_ns_v7_pure as v7
 from experiments.genomic_agent.litmus_worlds import PHASE_CUE1, PHASE_READY
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -530,3 +531,79 @@ def test_v6_mirror_a_stream_and_local_g16_resampling() -> None:
         assert gs["s_out_min"] >= 1
         assert gs["unreachable_pairs"] == 0
         assert gs["sm_hops_min"] >= 6
+
+
+def test_v7_leaky_multinuclei_geometry_and_degeneracy() -> None:
+    """Verify V7 51D multinuclei 6^3 lattice, reflection bounds, RBF trait modulation, and CPU dual_perm."""
+    cpu = torch.device("cpu")
+    try:
+        v7._v7_dim("none", "multinuclei")
+        raise AssertionError("Expected ValueError for mem_mode='none', spatial_mode='multinuclei'")
+    except ValueError:
+        pass
+
+    rng = torch.Generator(device="cpu").manual_seed(20261208)
+    pop = v7.sample_v7_init_population(8, mem_mode="leaky", spatial_mode="multinuclei", rng=rng)
+    assert tuple(pop.shape) == (8, 51)
+    dec = v7.decode_v7_genome(pop)
+    assert dec["nuc_mu"].shape == (8, 3, 3)
+    assert float(dec["nuc_mu"].min().item()) >= 0.099 and float(dec["nuc_mu"].max().item()) <= 0.901
+    assert float((dec["nuc_mu"][0] - dec["nuc_mu"][1]).abs().max().item()) > 0.01
+
+    # 1) Exact 0.0 degeneracy when nucleus traits match background traits
+    c_deg = v7.make_v7_init_center("leaky", "multinuclei").clone()
+    c_deg[15:18] = torch.tensor([-1.2, 0.8, -0.5])
+    c_deg[27:30] = torch.tensor([1.1, -0.9, 0.7])
+    c_deg[39:42] = torch.tensor([0.2, 0.4, -1.1])
+    sb_deg, pb_deg = v7.init_mac_v7_batch(raw_genomes=c_deg[None, :], birth_seeds=[42], device=cpu)
+    assert bool(pb_deg["per_neuron_params"]) and pb_deg["spatial_mode"] == "multinuclei"
+    pos_mid = pb_deg["pos_src_u"][0, 16:784, :]
+    assert float(pos_mid.min().item()) >= 0.0 and float(pos_mid.max().item()) <= 1.0
+    bg_expected = v7._multinuclei_bg_coords(cpu)
+    assert torch.allclose(pos_mid[:216], bg_expected, atol=1e-7)
+    d_deg = v7.decode_v7_genome(c_deg)
+    assert float((pb_deg["n_p4_b"][0, :, 0] - d_deg["a_act"]).abs().max().item()) == 0.0
+    assert float((pb_deg["n_p4_b"][0, :, 1] - d_deg["c_f"]).abs().max().item()) == 0.0
+    assert float((pb_deg["n_p4_b"][0, :, 2] - (1.0 - d_deg["lam_u"])).abs().max().item()) == 0.0
+    assert float((pb_deg["n_p4_b"][0, :, 3] - d_deg["lam_e"]).abs().max().item()) == 0.0
+    assert float((pb_deg["n_p2_b"][0, :, 0] - d_deg["eta_w"]).abs().max().item()) == 0.0
+    assert float((pb_deg["n_p2_b"][0, :, 1] - (1.0 - d_deg["lam_w"])).abs().max().item()) == 0.0
+    assert int(pb_deg["s_to_m_shortcuts"]) == 0
+    gs = v6._compute_graph_stats(pb_deg["syn_nb_uT"][0].transpose(0, 1), 16, 768, 4)
+    assert gs["s_to_m_shortcuts"] == 0 and gs["s_out_min"] >= 1 and gs["unreachable_pairs"] == 0
+
+    # 2) Differentiated nuclei modulate per-neuron traits & preserve CPU dual_perm equivariance
+    g_diff = pop[1].clone()
+    g_diff[22] = 25.0  # nuc0 c_f != bg
+    g_diff[35] = v2._logit(0.75)  # nuc1 lam_u != bg
+    g_zero = v7._zero_v7_forcing_genes(g_diff, ("c_f",))
+    for ci in (3, 22, 34, 46):
+        assert float(g_zero[ci].item()) == 0.0
+
+    sb_a, pb_a = v7.init_mac_v7_batch(raw_genomes=g_diff[None, :], birth_seeds=[77], device=cpu)
+    assert float(pb_a["n_p4_b"][0, :, 1].std().item()) > 0.1
+    assert float(pb_a["n_p4_b"][0, :, 2].std().item()) > 0.01
+
+    pp = torch.tensor([15 - i for i in range(16)], dtype=torch.long)
+    ap = torch.tensor([3, 1, 0, 2], dtype=torch.long)
+    sb_b, pb_b = v7.permute_mac_v7_state_and_params(sb_a, pb_a, port_perm=pp, action_perm=ap)
+    st_small = v7.build_v7_stream("mirror_a4", [101], split="dev", era_len=4, device=cpu)
+    k_t = 4
+    v7.run_mac_v7_rollout_torch(
+        b_size=1, k_start=0, k_end=k_t, plastic=True, omit_sensory=False, input_mode="pulse",
+        r_hit=st_small.r_hit, r_miss=st_small.r_miss, r_off=st_small.r_off,
+        obs_unit=st_small.obs_unit[:k_t], tgt_unit=st_small.target_unit[:k_t], rdy_unit=st_small.ready_unit[:k_t],
+        score_mask=None, shuffled_rewards=None, state_bufs=sb_a, param_bufs=pb_a,
+    )
+    inv_ap = torch.argsort(ap)
+    v7.run_mac_v7_rollout_torch(
+        b_size=1, k_start=0, k_end=k_t, plastic=True, omit_sensory=False, input_mode="pulse",
+        r_hit=st_small.r_hit, r_miss=st_small.r_miss, r_off=st_small.r_off,
+        obs_unit=st_small.obs_unit[:k_t, :, pp].contiguous(),
+        tgt_unit=inv_ap[st_small.target_unit[:k_t].long()].to(torch.int32).contiguous(),
+        rdy_unit=st_small.ready_unit[:k_t], score_mask=None, shuffled_rewards=None,
+        state_bufs=sb_b, param_bufs=pb_b,
+    )
+    tis_p = torch.cat([torch.arange(768, dtype=torch.long), 768 + ap], dim=0)
+    assert float((sb_a["h"][:, tis_p] - sb_b["h"]).abs().max().item()) < 1e-6
+    assert float((sb_a["W_T"][:, :, tis_p] - sb_b["W_T"]).abs().max().item()) < 1e-6

@@ -4,13 +4,14 @@
 
 V7（代号 `mac_v7_pure`，默认拓扑 `box768_k8_local_g16`）针对 V6 `mirror_a` 审计数（参见 [mac-ns-v6-grid16-mirror-a-audit.md](mac-ns-v6-grid16-mirror-a-audit.md)）暴露出的“$D=1$ FP32 非正规数暗自激 + 2/4 动作不平衡白嫖 + 11 类残留稳态/尺度补丁遮蔽真实计算”问题，对神经网络与 $16^3$ MAC Navier-Stokes 物理世界进行**彻底净化与降维重建**：将 29D 退耦减半为 **14D 无补丁极简核心**，并将测试世界升级为 4 动作完全均衡的 `mirror_a4`（`BalancedTemporalJoint4World`）。本实验聚焦的核心研究问题是：
 1. 在彻底剥离 $\theta_i$、`h_target`、$\bar{h}_i$、`lam_u`、二阶 $c_{ir}$、`l_syn` / $\hat{k}_{ir}$ 核缩放、`headroom`/`w_scale` 饱和、`v_sat`/`j_sat`/`v_sat_pl`/`beta_flow_pl` 门控与人工可压缩近似后，仅保留“**非对称有向图 + 纯正半波流向调制 + 严格 Chorin 散度投影流场 + 一阶三因子局部可塑性 + 唯一正值胜出读出**”的五核心架构，能否在绝对零暗自激（`omit_sensory=True` 下全网严格为零）与多跳纯局部连通图（`768/K=8/16^3`）上真实演化出跨干扰延迟的联合工作记忆？
-2. 本阶段状态说明：已完成 **Stage 1 全项硬件预检与 TDR 分块压测、Stage A（RTX 4060 Ti 上 `seed=0` 160 代进化训练，耗时 `2,727.2 s` / `16.67 s/gen`）以及 Stage B（`EVAL 5201..5220 × 4` 盲测与全套因果/机理消融）**。如第 5 节实测所示：**14D 纯五核心彻底清零了虚假得分（`omitSens=0.0000`, `zero_io=0.0000`）并建立了真双向流场依赖（`frozen_fluid -11.48 pp`, `p=4e-6`），但在严格无直连多跳 `mirror_a4` 跨干扰异或任务上未突破 `25%` 随机基线（`EVAL-1200 = 0.24075`, `EVAL-2400 = 0.24621`, `omit_cue1 = -0.78 pp`）**。
+2. 本阶段状态说明：已完成 `mirror_a4` 在**持续输入（`--input-mode clamped`）`seed=0` 160 代全套盲测（RTX 4060 Ti）**与**单拍脉冲输入（`--input-mode pulse`）3 种子 × 160 代全量盲测（RTX PRO 6000，含同台 V6 `box192_k32 / box192_k8_local` 脉冲对照）**。如第 5 节实测所示：**14D 纯五核心彻底清零了虚假得分（`omitSens=0.0000`）并建立了真物理流场依赖（`clamped` 下 `frozen_fluid -11.48 pp`, `p=4e-6`），但无论 `clamped` 还是 `pulse`（`EVAL-1200 commit_acc = 0.23108`, `omit_cue1` 全无显著变化），均受困于 11.5 跳前向点乘连乘衰减与无对比项三因子律，触发种群退化回 `D=1` 与无界基因漂移。** 后续带纯泄漏膜记忆（15D）与固定点阵+多高斯核团分化（51D）扩展及分卡 `sm89/sm120` 加速引擎详见姊妹文档 [mac-ns-v7-leaky-multinuclei.md](mac-ns-v7-leaky-multinuclei.md)。
 
 **源码与证据精确映射**：
-- 核心实现源码：[mac_ns_v7_pure.py](../../../experiments/genomic_agent/mac_ns_v7_pure.py)（3,461 行；含 `BalancedTemporalJoint4World`、`14D` 编解码、Chorin $16^3$ 谱投影 NVRTC/PyTorch 双路径、`preflight_verify_v7` 与 SHADE 演化）
+- 核心实现源码：[mac_ns_v7_pure.py](../../../experiments/genomic_agent/mac_ns_v7_pure.py)（4,400+ 行；含 `BalancedTemporalJoint4World`、`14D/15D/51D` 编解码、Chorin $16^3$ 谱投影与 SHADE 演化）
+- 分卡优化与对照实现：[mac_ns_v7_kernel_sm89.py](../../../experiments/genomic_agent/mac_ns_v7_kernel_sm89.py)（RTX 4060 Ti 优化 NVRTC 引擎）、[mac_ns_v7_kernel_sm120.py](../../../experiments/genomic_agent/mac_ns_v7_kernel_sm120.py)（RTX PRO 6000 调度后端）、[mac_ns_v6_grid16.py](../../../experiments/genomic_agent/mac_ns_v6_grid16.py) 与 [mac_ns_v6_ioflow.py](../../../experiments/genomic_agent/mac_ns_v6_ioflow.py)（含 `--input-mode pulse` 同台对照）
 - 统一接口与交互可视化：[mac_ns_interface.py](../../../experiments/genomic_agent/mac_ns_interface.py)（`v7_pure_768` 注册适配器）、[mac_ns_dashboard.py](../../../experiments/genomic_agent/mac_ns_dashboard.py) 与 [统一 23 模型 3D 流场看板 `flow_3d_unified.html`](../../evidence/mac-ns-fluid-v1/flow_3d_unified.html)（含 `V7_0` 16³ 实时三维涡旋、IO 源汇与半波突触活动交互快照）
-- 关联前代基准与设计总纲：[mac-ns-v6-grid16-mirror-a-audit.md](mac-ns-v6-grid16-mirror-a-audit.md)、[docs/design.md](../../design.md)、[docs/graph-parameter-terms.md](../../graph-parameter-terms.md)
-- 本地实时训练与评估产物：`data/mac-ns-fluid/pure_v7_runs/train_v7_768_k8_g16_mirror_a4.log`、`data/mac-ns-fluid/pure_v7_runs/v7_mirror_a4_s0.pt` 及 `data/mac-ns-fluid/pure_v7_runs/ns_mac_v7_mirror_a4_results.json`（均留在 `data/`，待多种子扩跑前暂不入库 `docs/evidence/`）
+- 关联前代基准与设计总纲：[mac-ns-v7-leaky-multinuclei.md](mac-ns-v7-leaky-multinuclei.md)、[mac-ns-v6-grid16-mirror-a-audit.md](mac-ns-v6-grid16-mirror-a-audit.md)、[docs/design.md](../../design.md)、[docs/graph-parameter-terms.md](../../graph-parameter-terms.md)
+- 本地实时训练与评估产物：`data/mac-ns-fluid/pure_v7_runs/ns_mac_v7_mirror_a4_results.json`（`clamped s0`）、`data/mac-ns-fluid/pulse_runs/ns_mac_v7_mirror_a4_pulse_results.json`（V7 `pulse` 3 种子）及 `ns_mac_v6_box192_{k32,k8_local}_mirror_a4_pulse_results.json`（均留在 `data/`，暂不入库 `docs/evidence/`）
 
 ---
 
@@ -50,9 +51,17 @@ $$
 W_{ir}(0) = \sigma_{w0} \cdot zw_{ir}, \qquad zw_{ir} \sim \mathcal{N}(0, 1), \qquad i \in \{0,\dots,N_{\text{tis}}-1\},\; r \in \{0,\dots,7\}
 $$
 
-### 3.2 半波流场边点积调制与零偏置非线性激活
+### 3.2 输入模式（`clamped` vs `pulse`）、半波流场边点积调制与零偏置非线性激活
 
-摒弃 $\exp(\cdot)$ 归一化注意力与自适应偏置 $\theta_i$、膜电位记忆 $\lambda_u$。在获取神经元坐标处流体速度 $\mathbf{v}_i$ 后，仅当流体真实沿突触几何方向 $\mathbf{u}_{j \to i} = \frac{\mathbf{x}_i - \mathbf{x}_j}{\|\mathbf{x}_i - \mathbf{x}_j\|_2}$ 正向流过（夹角 $\le 90^\circ$）时产生正权重门控 $g_{j \to i}$（夹角 $>90^\circ$ 严格截断为 $0$）：
+为检验多跳网络在无持续外部钳位下的波前自传播能力，新增 `--input-mode {clamped,pulse}` 开关：在第 $k$ 外拍微步 $\tau \in \{0,\dots,D-1\}$ 内，外部感官输入与端口源汇满足：
+
+$$
+\mathbf{x}_k^{(\tau)} = \begin{cases} \mathbf{x}_k, & \text{mode}=\text{clamped} \;\lor\; \tau = 0 \\ \mathbf{0}, & \text{mode}=\text{pulse} \;\land\; \tau \ge 1 \end{cases}, \qquad q_S^{(\tau)} = \begin{cases} q_S(\mathbf{x}_k), & \text{mode}=\text{clamped} \;\lor\; \tau = 0 \\ \mathbf{0}, & \text{mode}=\text{pulse} \;\land\; \tau \ge 1 \end{cases}
+$$
+
+（即在 `pulse` 模式下仅第 0 个微步注入单拍脉冲，$\tau \ge 1$ 起感官壁立即静默，信号必须依赖中间节点和流体速度在 `[0,1]^3` 内接力穿过 `9..15` 跳抵达运动壁。）
+
+同时，摒弃 $\exp(\cdot)$ 归一化注意力与自适应偏置 $\theta_i$、膜电位记忆 $\lambda_u$。在获取神经元坐标处流体速度 $\mathbf{v}_i$ 后，仅当流体真实沿突触几何方向 $\mathbf{u}_{j \to i} = \frac{\mathbf{x}_i - \mathbf{x}_j}{\|\mathbf{x}_i - \mathbf{x}_j\|_2}$ 正向流过（夹角 $\le 90^\circ$）时产生正权重门控 $g_{j \to i}$（夹角 $>90^\circ$ 严格截断为 $0$）：
 
 $$
 g_{j \to i} = \max\!\left(0,\, \mathbf{v}_i \cdot \mathbf{u}_{j \to i}\right), \qquad z_i = \sum_{r=0}^{K-1} W_{ir} \cdot g_{j_r \to i} \cdot h_{\text{nb}(i,r)}, \qquad h_i^+ = \max\!\left(0,\, \tanh(a_{\text{act}} z_i)\right)
@@ -196,6 +205,20 @@ V7 基因组缩减至 **14 维**（`V7_DIM = 14`），划分为 3 个功能连�
 2. **一阶非负 Hebb 迹 + 标量全局 RPE 的结构性信用分配瓶颈**：由于激活 $h_i^+ \ge 0$ 且半波流向门控 $g_{j\to i} \ge 0$，一阶资格迹 $e_{ir} \ge 0$ 始终非负；在需要跨 `PHASE_DIST`（$d\in\{1,2\}$）将极性互补的 $c_1, c_2 \in \{-1,+1\}$ 异或路由至 4 个输出电机的任务中（`9..15` 跳纯局部图），缺少带符号对比后项或动作空间差分信用分配，导致 `omit_cue1` 仅差 `-0.78 pp`（$p=0.052$），全网退化为微弱依赖 `cue2` 或近随机态（`24.1%–24.6%`）。
 3. **无界增益失控将 $\tanh$ 推向硬阶跃并把流体推向高 CFL 湍流**：冠军被选到 `a_act = 314.94`（将非线性压缩为硬 `0/1` 开关，丧失模拟工作记忆连续保真度）且 `dt = 0.565` 叠加 `v ~ 1.07` 引发剧烈翻滚（`curl = 12.71`）冲刷短期状态；同时 SHADE 种群末期出现 `pmax = 6.00e9` 无界漂移。
 
+### 5.4 单拍脉冲（`pulse`）3 种子全量盲测与 V6 脉冲对照（2026-12-08）
+
+为排除持续信号重复钳位驱动微步对 $11.5$ 跳接力的掩盖，在 `mirror_a4` 上强制开启单拍脉冲输入 `--input-mode pulse`（仅 $\tau=0$ 注入刺激），同时完成 **V7-base 14D 3 种子 × 160 代**（RTX PRO 6000，`eval_wall = 60.4 s`）与同台 **V6 `box192_k32` / `box192_k8_local` 各 3 种子 × 160 代**（RTX 4060 Ti，`eval_wall = 61.89 s / 91.5 s`）盲测。
+
+| 实验臂（拓扑 / 维度 / GPU） | 种子选定 $D$ | `EVAL-1200 commit_acc` (`late3_300`) | `EVAL-2400 commit_acc` (`late3_300`) | `dead_motor` (`1200`) | 因果对照 & 机制消融实测边界 |
+|---|---|---:|---:|---|---|
+| **V7-base (`768/K=8/16³`, `14D`, PRO 6000)** | `[30, 1, 1]` | **`0.23108 ± 0.00867`** (`0.23233 ± 0.01030`)<br>`[0.23749, 0.23453, 0.22122]` | `0.23640 ± 0.00755` (`0.23683 ± 0.00954`)<br>`[0.24129, 0.24021, 0.22771]` | `3.96% / 6.24% / 11.38%` | `omit_sensory = 0.0000`（`dead=100%`）；`zero_all / zero_io = 0.0000` ($p=2\times 10^{-6}$）；`zero_mid`: `s0/s1 = 0.0000` ($p=2\times 10^{-6}$)、`s2 = 0.19526` (`-2.56 pp`, $p=0.00938$)；`frozen_fluid`: `-10.73 / -9.72 / -10.66 pp`（因 `dead_motor` 升至 `47.1% / 44.1% / 54.1%`）；`omit_cue1`: `+0.15 / +0.76 / +1.09 pp`（$p=0.80/0.28/0.25$） |
+| **V6 `box192_k32` (`29D`, 4060 Ti)** | `[66, 1, 4]` | `0.25222 ± 0.00395` (`0.25536 ± 0.01194`)<br>`[0.25383, 0.24772, 0.25510]` | `0.25256 ± 0.00603` (`0.25548 ± 0.00941`) | `0.00% / 0.00% / 0.03%` | 全部 5 项机制消融（`zero_all/io/mid`、`frozen_fluid`、`omit_cue1`）相对完整版均无统计差异（$p = 0.0865\text{--}1.000$）；`rev4 = 0.2500` |
+| **V6 `box192_k8_local` (`29D`, 4060 Ti)** | `[58, 3, 59]` | `0.24843 ± 0.00210` (`0.24875 ± 0.00111`)<br>`[0.25002, 0.24922, 0.24605]` | `0.24915 ± 0.00460` (`0.24610 ± 0.00405`) | `0.00% / 8.34% / 0.00%` | 全部 5 项机制消融均无统计差异（$p = 0.210\text{--}0.993$）；稳态 `theta` 允许 `0%` 死电机但未学会工作记忆 |
+
+**`pulse` 3 种子收口剖析（揭示为何必须转向膜记忆与多核团架构）**：
+1. **准确率精确锁死在 `0.25 * (1 - dead_motor)` 随机天花板**：`s0/s1/s2` 的活跃非死动作命中率均约 $25\%$（甚至 `frozen_fluid` 跌分也完全源于死电机率升至 `44.1%–54.1%`），`omit_cue1` 差值不显著说明跨期工作记忆尚未形成。
+2. **无膜记忆下 $D \to 1$ 种群坍缩与无界参数飘移**：第 160 代种群内部 `D==1` 占比分别高达 **`100.0% (s0) / 100.0% (s1) / 97.9% (s2)`**、`eta_w == 0` 占比 **`86.5% / 100.0% / 96.9%`**、`lam_w == 0` 占比 **`100.0% / 96.9% / 100.0%`**，原始基因无界漂移至 **`pop_abs_max = 4.95e7 / 5.88e9 / 1.73e9`**（其中 `s1/s2` 冠军解码为 `D=1, dt ~ 10^8..10^15, mu_visc=nu=0`，仅 `s0` 靠独立 `VAL_DEV` 从第 7 个候选捞回 `D=30` 的有限流场个体）。因为在单拍脉冲下、不含膜电位延续时，连续经过 $11.5$ 跳强乘微小 $\max(0, \mathbf{v}_i\cdot\mathbf{u}_{j\to i})$ 导致神经脉冲迅速衰减归零，大微步 $D$ 无正向梯度可得反而徒增试次代价，直接驱动下一代升级为**带纯泄漏膜记忆 + 实时解耦资格迹（15D `V7-Leaky`）与固定点阵多核团完整分化（51D `V7-Leaky-MultiNuclei`）**（详见 [mac-ns-v7-leaky-multinuclei.md](mac-ns-v7-leaky-multinuclei.md)）。
+
 ---
 
 ## 6. 完整可复现命令与验证门禁
@@ -208,13 +231,16 @@ V7 基因组缩减至 **14 维**（`V7_DIM = 14`），划分为 3 个功能连�
 .\.venv\Scripts\python.exe -B experiments/genomic_agent/mac_ns_v7_pure.py --mode preflight --world mirror_a4
 ```
 
-### 6.2 Stage A：160 代正式演化训练与 20 世界盲测评估
+### 6.2 Stage A：160 代正式演化训练与 20 世界盲测评估（`clamped` 与 `pulse`）
 ```powershell
-# 1) RTX 4060 Ti (Windows) 默认采用 --chunk-trials 10 防 TDR（Linux 端默认自动使用 era_len*3=3600）
-.\.venv\Scripts\python.exe -B experiments/genomic_agent/mac_ns_v7_pure.py --mode train --world mirror_a4 --train-seed 0 --evo-gens 160 --n-pop 96 --era-len 1200 --chunk-trials 10 --log-every 5 --runs-dir data/mac-ns-fluid/pure_v7_runs
+# 1) 持续输入 (clamped)：RTX 4060 Ti 默认自动分块（也可显式指定 --gpu-profile sm89）
+.\.venv\Scripts\python.exe -B experiments/genomic_agent/mac_ns_v7_pure.py --mode train --world mirror_a4 --input-mode clamped --train-seed 0 --evo-gens 160 --n-pop 96 --era-len 1200 --chunk-trials 10 --log-every 5 --runs-dir data/mac-ns-fluid/pure_v7_runs
+.\.venv\Scripts\python.exe -B experiments/genomic_agent/mac_ns_v7_pure.py --mode eval --world mirror_a4 --input-mode clamped --eval-seeds 0 --eval-reps 4 --chunk-trials 10 --runs-dir data/mac-ns-fluid/pure_v7_runs --out-json data/mac-ns-fluid/pure_v7_runs/ns_mac_v7_mirror_a4_results.json
 
-# 2) 训练结束后运行冻结 20 世界 (5201..5220) 盲测与因果/机理消融
-.\.venv\Scripts\python.exe -B experiments/genomic_agent/mac_ns_v7_pure.py --mode eval --world mirror_a4 --eval-seeds 0 --eval-reps 4 --chunk-trials 10 --runs-dir data/mac-ns-fluid/pure_v7_runs --out-json data/mac-ns-fluid/pure_v7_runs/ns_mac_v7_mirror_a4_results.json
+# 2) 单拍脉冲 (pulse)：V7 14D 训练与 3 种子盲测，以及同台 V6 pulse 对照
+.\.venv\Scripts\python.exe -B experiments/genomic_agent/mac_ns_v7_pure.py --mode train --world mirror_a4 --input-mode pulse --mem-mode none --train-seed 0 --evo-gens 160 --n-pop 96 --era-len 1200 --runs-dir data/mac-ns-fluid/pulse_runs
+.\.venv\Scripts\python.exe -B experiments/genomic_agent/mac_ns_v7_pure.py --mode eval --world mirror_a4 --input-mode pulse --mem-mode none --eval-seeds 0,1,2 --eval-reps 4 --runs-dir data/mac-ns-fluid/pulse_runs --out-json data/mac-ns-fluid/pulse_runs/ns_mac_v7_mirror_a4_pulse_results.json
+.\.venv\Scripts\python.exe -B experiments/genomic_agent/mac_ns_v6_ioflow.py --mode eval --topo box192_k32 --world mirror_a4 --input-mode pulse --eval-seeds 0,1,2 --runs-dir data/mac-ns-fluid/pulse_runs
 ```
 
 ### 6.3 统一 3D 流场看板重绘与纯 CPU 文档/单测校验

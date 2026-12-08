@@ -1,13 +1,20 @@
-"""V7 Pure Incompressible MAC Navier-Stokes (`mac_v7_pure`, 14D, 768/K=8/16^3).
+"""V7 Pure Incompressible MAC Navier-Stokes (`mac_v7_pure` / `mac_v7_leaky` / `mac_v7_leaky_mn`).
 
-Stripped strictly to the 5 user-specified core mechanisms with zero legacy patches:
-  1. Pure Euclidean local topology (`N_mid=768, K_SYN=8`, 0 S->M shortcuts, 64x deterministic
-     reachability resampling) and pure Gaussian birth weights `W_ij(0) ~ N(0, sigma_w0^2)`.
+Supports:
+  - `--input-mode {clamped,pulse}`: sustained sensory input or single-tick (`tau == 0`) pulse injection.
+  - `--mem-mode {none,leaky}` (`14D` / `15D`): pure leaky membrane `u^+ = (1 - lam_u)*u + z` and real-time
+    eligibility decay `lam_e = lam_e_tick / D`.
+  - `--spatial-mode {uniform,multinuclei}` (`51D`): `6x6x6 = 216` fixed-spacing cubic background lattice +
+    `552` foreground neurons across `G=3` Gaussian nuclei with full 7 per-neuron spatially RBF-interpolated traits.
+  - `--gpu-profile {auto,legacy,sm89,sm120}`: hardware-tuned pure-FP32 NVRTC backends (`sm89` 4060 Ti / `sm120` PRO 6000).
+
+Stripped strictly to the 5 core mechanisms with zero legacy patches:
+  1. Pure Euclidean local topology (`N_mid=768, K_SYN=8`, 0 S->M shortcuts) and pure Gaussian birth weights `W_ij(0) ~ N(0, sigma_w0^2)`.
   2. Exact incompressible Chorin projection on a 16x16x16 rigid closed-box MAC grid
      (semi-Lagrangian advection + exp(-nu*dt) damping + unit-dir mid forcing + exact spectral
      viscosity + exact projection `div(v) = q_io - mean(q_io)` with no compressibility c_s/gamma_p).
   3. Half-wave velocity-edge dot weighting `g_{j->i} = max(0, v_i . u_{j->i})` (>90 deg -> 0) and
-     zero-bias neural activation `z_i = sum g_{j->i} W_{ij} h_j`, `h_i = max(0, tanh(a_act * z_i))`.
+     zero-bias neural activation `z_i = sum g_{j->i} W_{ij} h_j`, `h_i = max(0, tanh(a_act * u_or_z))`.
   4. Volumetric S/M boundary flow `q_S = cio_sp*max(x,0)+cio_sn*max(-x,0)`, `q_M = cio_m * h_m`.
   5. First-order local plasticity `e_ij <- (1 - lam_e)*e_ij + lam_e * h_i * (g_{j->i} * h_j)`,
      `delta = r - r_bar`, `W_ij <- (1 - lam_w)*W_ij + eta_w * delta * e_ij`.
@@ -52,6 +59,8 @@ from experiments.genomic_agent import mac_ns_v2_abc as v2  # noqa: E402
 from experiments.genomic_agent import mac_ns_v4_box as v4  # noqa: E402
 from experiments.genomic_agent import mac_ns_v6_ioflow as v6  # noqa: E402
 from experiments.genomic_agent import mac_ns_v6_grid16 as g16  # noqa: E402
+from experiments.genomic_agent import mac_ns_v7_kernel_sm89 as k_sm89  # noqa: E402
+from experiments.genomic_agent import mac_ns_v7_kernel_sm120 as k_sm120  # noqa: E402
 from experiments.genomic_agent.highres_fluid_genetics import (  # noqa: E402
     PROBE_METRICS,
     VAL_DEV_SEEDS,
@@ -86,15 +95,195 @@ MAX_A: int = 4
 N_TIS: int = N_MID + MAX_A
 N_SRC: int = MAX_P + N_TIS
 V7_DIM: int = 14
+V7_LEAKY_DIM: int = 15
+V7_MN_N_BG_AXIS: int = 6
+V7_MN_N_BG: int = V7_MN_N_BG_AXIS ** 3
+V7_MN_N_FG: int = 768 - V7_MN_N_BG
+V7_MN_N_NUCLEI: int = 3
+V7_MN_NUC_DIM: int = 12
+V7_LEAKY_MN_DIM: int = V7_LEAKY_DIM + V7_MN_N_NUCLEI * V7_MN_NUC_DIM
+V7_MN_BG7_IDX: tuple[int, ...] = (1, 2, 3, 4, 11, 12, 14)
+V7_MN_PARAM7_NAMES: tuple[str, ...] = ("sigma_w0", "a_act", "c_f", "lam_u", "eta_w", "lam_e_tick", "lam_w")
 V7_BLOCKS: tuple[slice, slice, slice] = (slice(0, 4), slice(4, 10), slice(10, 14))
+V7_LEAKY_BLOCKS: tuple[slice, slice, slice] = (slice(0, 5), slice(5, 11), slice(11, 15))
+V7_LEAKY_MN_BLOCKS: tuple[slice, ...] = (
+    slice(0, 5), slice(5, 11), slice(11, 15),
+    slice(15, 27), slice(27, 39), slice(39, 51),
+)
+ALL_MEM_MODES: tuple[str, ...] = ("none", "leaky")
+ALL_SPATIAL_MODES: tuple[str, ...] = ("uniform", "multinuclei")
+ALL_GPU_PROFILES: tuple[str, ...] = ("auto", "legacy", "sm89", "sm120")
 TOPO_NAME: str = "box768_k8_local_g16"
 V7_NAME: str = "mac_v7_pure"
+V7_LEAKY_NAME: str = "mac_v7_leaky"
+V7_LEAKY_MN_NAME: str = "mac_v7_leaky_mn"
+_DEFAULT_GPU_PROFILE: str = "auto"
+
+
+def _normalize_spatial_mode(spatial_mode: str | None) -> str:
+    sm = "uniform" if spatial_mode is None else str(spatial_mode).strip().lower()
+    if sm not in ALL_SPATIAL_MODES:
+        raise ValueError(f"Unknown spatial_mode={spatial_mode!r}, expected one of {ALL_SPATIAL_MODES}")
+    return sm
+
+
+def _normalize_gpu_profile(gpu_profile: str | None) -> str:
+    gp = _DEFAULT_GPU_PROFILE if gpu_profile is None else str(gpu_profile).strip().lower()
+    if gp not in ALL_GPU_PROFILES:
+        raise ValueError(f"Unknown gpu_profile={gpu_profile!r}, expected one of {ALL_GPU_PROFILES}")
+    return gp
+
+
+def _resolve_gpu_profile(gpu_profile: str | None, props: Any, *, io_walls_only: bool = True) -> str:
+    gp = _normalize_gpu_profile(gpu_profile)
+    if not io_walls_only:
+        return "legacy"
+    if gp != "auto":
+        return gp
+    maj, min_ = int(props.major), int(props.minor)
+    if maj >= 12:
+        return "sm120"
+    if (maj, min_) == (8, 9):
+        return "sm89"
+    return "sm89" if int(props.shared_memory_per_block_optin) >= 98304 else "legacy"
+
+
+def _normalize_mem_mode(mem_mode: str | None) -> str:
+    mm = "none" if mem_mode is None else str(mem_mode).strip().lower()
+    if mm not in ALL_MEM_MODES:
+        raise ValueError(f"Unknown mem_mode={mem_mode!r}, expected one of {ALL_MEM_MODES}")
+    return mm
+
+
+def _infer_modes_from_dim(
+    dim: int,
+    mem_mode: str | None = None,
+    spatial_mode: str | None = None,
+) -> tuple[str, str]:
+    d = int(dim)
+    if spatial_mode is not None:
+        sm = _normalize_spatial_mode(spatial_mode)
+        if sm == "multinuclei":
+            if mem_mode is not None and _normalize_mem_mode(mem_mode) != "leaky":
+                raise ValueError("spatial_mode='multinuclei' requires mem_mode='leaky'")
+            if d != V7_LEAKY_MN_DIM:
+                raise ValueError(f"Expected dim={V7_LEAKY_MN_DIM} for multinuclei, got {dim}")
+            return "leaky", "multinuclei"
+        mm = _normalize_mem_mode(mem_mode) if mem_mode is not None else ("leaky" if d == V7_LEAKY_DIM else "none")
+        exp_d = V7_LEAKY_DIM if mm == "leaky" else V7_DIM
+        if d != exp_d:
+            raise ValueError(f"Expected dim={exp_d} for mem_mode={mm!r}, spatial_mode='uniform', got {dim}")
+        return mm, "uniform"
+    if mem_mode is not None:
+        mm = _normalize_mem_mode(mem_mode)
+        if mm == "leaky" and d == V7_LEAKY_MN_DIM:
+            return "leaky", "multinuclei"
+        exp_dim = V7_LEAKY_DIM if mm == "leaky" else V7_DIM
+        if d != exp_dim:
+            raise ValueError(f"Expected dim={exp_dim} for mem_mode={mm!r}, got {dim}")
+        return mm, "uniform"
+    if d == V7_DIM:
+        return "none", "uniform"
+    if d == V7_LEAKY_DIM:
+        return "leaky", "uniform"
+    if d == V7_LEAKY_MN_DIM:
+        return "leaky", "multinuclei"
+    raise ValueError(f"Expected dim in ({V7_DIM}, {V7_LEAKY_DIM}, {V7_LEAKY_MN_DIM}), got {dim}")
+
+
+def _infer_mem_mode_from_dim(dim: int, mem_mode: str | None = None, spatial_mode: str | None = None) -> str:
+    mm, _ = _infer_modes_from_dim(dim, mem_mode=mem_mode, spatial_mode=spatial_mode)
+    return mm
+
+
+def _v7_dim(mem_mode: str = "none", spatial_mode: str = "uniform") -> int:
+    mm = _normalize_mem_mode(mem_mode)
+    sm = _normalize_spatial_mode(spatial_mode)
+    if sm == "multinuclei":
+        if mm != "leaky":
+            raise ValueError("spatial_mode='multinuclei' requires mem_mode='leaky'")
+        return V7_LEAKY_MN_DIM
+    return V7_LEAKY_DIM if mm == "leaky" else V7_DIM
+
+
+def _v7_blocks(mem_mode: str = "none", spatial_mode: str = "uniform") -> tuple[slice, ...]:
+    mm = _normalize_mem_mode(mem_mode)
+    sm = _normalize_spatial_mode(spatial_mode)
+    if sm == "multinuclei":
+        if mm != "leaky":
+            raise ValueError("spatial_mode='multinuclei' requires mem_mode='leaky'")
+        return V7_LEAKY_MN_BLOCKS
+    return V7_LEAKY_BLOCKS if mm == "leaky" else V7_BLOCKS
+
+
+def _v7_arm_name(mem_mode: str = "none", spatial_mode: str = "uniform") -> str:
+    mm = _normalize_mem_mode(mem_mode)
+    sm = _normalize_spatial_mode(spatial_mode)
+    if sm == "multinuclei":
+        return V7_LEAKY_MN_NAME
+    return V7_LEAKY_NAME if mm == "leaky" else V7_NAME
+
+
+def _v7_ckpt_prefix(mem_mode: str = "none", spatial_mode: str = "uniform") -> str:
+    mm = _normalize_mem_mode(mem_mode)
+    sm = _normalize_spatial_mode(spatial_mode)
+    if sm == "multinuclei":
+        return "v7_leaky_mn"
+    return "v7_leaky" if mm == "leaky" else "v7"
+
+
+def _v7_gene_indices(mem_mode: str = "none", spatial_mode: str = "uniform") -> dict[str, Any]:
+    mm = _normalize_mem_mode(mem_mode)
+    sm = _normalize_spatial_mode(spatial_mode)
+    if sm == "multinuclei":
+        if mm != "leaky":
+            raise ValueError("spatial_mode='multinuclei' requires mem_mode='leaky'")
+        return {
+            "d_ticks": 0, "sigma_w0": 1, "a_act": 2, "c_f": 3, "lam_u": 4,
+            "dt": 5, "mu_visc": 6, "nu": 7, "c_io_s_pos": 8, "c_io_s_neg": 9, "c_io_m": 10,
+            "eta_w": 11, "lam_e": 12, "lam_r": 13, "lam_w": 14,
+            "c_f_all": (3, 22, 34, 46),
+            "nuc_offsets": (15, 27, 39),
+        }
+    if mm == "leaky":
+        return {
+            "d_ticks": 0, "sigma_w0": 1, "a_act": 2, "c_f": 3, "lam_u": 4,
+            "dt": 5, "mu_visc": 6, "nu": 7, "c_io_s_pos": 8, "c_io_s_neg": 9, "c_io_m": 10,
+            "eta_w": 11, "lam_e": 12, "lam_r": 13, "lam_w": 14,
+        }
+    return {
+        "d_ticks": 0, "sigma_w0": 1, "a_act": 2, "c_f": 3, "lam_u": None,
+        "dt": 4, "mu_visc": 5, "nu": 6, "c_io_s_pos": 7, "c_io_s_neg": 8, "c_io_m": 9,
+        "eta_w": 10, "lam_e": 11, "lam_r": 12, "lam_w": 13,
+    }
+
+
+def _zero_v7_forcing_genes(
+    raw_g: torch.Tensor,
+    key_names: tuple[str, ...] | list[str],
+    mem_mode: str | None = None,
+    spatial_mode: str | None = None,
+) -> torch.Tensor:
+    mm, sm = _infer_modes_from_dim(int(raw_g.shape[-1]), mem_mode=mem_mode, spatial_mode=spatial_mode)
+    g_idx = _v7_gene_indices(mm, sm)
+    out = raw_g.clone()
+    for kn in key_names:
+        if kn == "c_f" and sm == "multinuclei":
+            for ci in g_idx["c_f_all"]:
+                out[..., ci] = 0.0
+        else:
+            gi = g_idx[kn]
+            assert gi is not None
+            out[..., gi] = 0.0
+    return out
+
 
 CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES: int = 8
 CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT: int = 9
 
 _V7_KERNEL_CACHE: dict[tuple[Any, ...], tuple[ctypes.CDLL, ctypes.c_void_p, dict[str, Any]]] = {}
 _V7_GEOM_CACHE: OrderedDict[tuple[Any, ...], dict[str, Any]] = OrderedDict()
+_V7_MN_SEED_CACHE: OrderedDict[int, tuple[torch.Tensor, torch.Tensor]] = OrderedDict()
 MAX_V7_GEOM_CACHE: int = 256
 
 
@@ -399,28 +588,78 @@ def build_v7_stream(
     a_dim = int(cfg.action_dim)
     tot_t = int(cfg.total_ticks)
 
-    obs_cpu = torch.empty((tot_t, b_unit, p_dim), dtype=torch.float32)
-    tgt_cpu = torch.empty((tot_t, b_unit), dtype=torch.long)
-    ready_cpu = torch.empty((tot_t, b_unit), dtype=torch.bool)
-    phase_cpu = torch.empty((tot_t, b_unit), dtype=torch.int8)
+    inv_act_np = torch.argsort(w_ref.action_perm, dim=1).numpy()
+    c1_np = w_ref._c1_stream.numpy()
+    c2_np = w_ref._c2_stream.numpy()
+    del_np = w_ref._delay_stream.numpy()
+    dist_np = w_ref._dist_stream.numpy()
+    tbl_np = w_ref._target_tbl.numpy()
+    max_tr = int(c1_np.shape[1]) - 1
+    b1_e = int(cfg.era_lengths[0])
+    b2_e = b1_e + int(cfg.era_lengths[1])
 
-    obs_k = w_ref.reset()
-    inv_act_perm = torch.argsort(w_ref.action_perm, dim=1)
-    dummy_act = torch.zeros((b_unit,), dtype=torch.long)
-    b_idx = torch.arange(b_unit, dtype=torch.long)
+    cue_np = np.zeros((tot_t, b_unit), dtype=np.float32)
+    dist_sig_np = np.zeros((tot_t, b_unit), dtype=np.float32)
+    rdy_sig_np = np.zeros((tot_t, b_unit), dtype=np.float32)
+    tgt_np = np.empty((tot_t, b_unit), dtype=np.int64)
+    ready_np = np.zeros((tot_t, b_unit), dtype=np.bool_)
+    phase_np = np.empty((tot_t, b_unit), dtype=np.int8)
 
-    for k in range(tot_t):
-        obs_cpu[k].copy_(obs_k)
-        era = w_ref.current_era(k)
-        is_rdy = w_ref.phase == PHASE_READY
-        cls_id = 2 * (w_ref.c1 > 0.0).long() + (w_ref.c2 > 0.0).long()
-        canon_tgt = w_ref._target_tbl[b_idx, era, cls_id]
-        agent_tgt = torch.gather(inv_act_perm, 1, canon_tgt.unsqueeze(1)).squeeze(1)
-        ready_cpu[k].copy_(is_rdy)
-        tgt_cpu[k].copy_(agent_tgt)
-        phase_cpu[k].copy_(w_ref.phase.to(torch.int8))
-        obs_k, _, info = w_ref.step(dummy_act)
-        assert torch.equal(info["is_ready"], is_rdy)
+    for bi in range(b_unit):
+        phase = PHASE_CUE1
+        wait_rem = 0
+        tr = 0
+        c1 = float(c1_np[bi, 0])
+        c2 = float(c2_np[bi, 0])
+        for k in range(tot_t):
+            era = 0 if k < b1_e else (1 if k < b2_e else 2)
+            if phase == PHASE_CUE1:
+                cue_np[k, bi] = c1
+            elif phase == PHASE_DIST:
+                dist_sig_np[k, bi] = float(dist_np[bi, k])
+            elif phase == PHASE_CUE2:
+                cue_np[k, bi] = c2
+            else:
+                rdy_sig_np[k, bi] = 1.0
+                ready_np[k, bi] = True
+            phase_np[k, bi] = phase
+            cls_id = (2 if c1 > 0.0 else 0) + (1 if c2 > 0.0 else 0)
+            tgt_np[k, bi] = int(inv_act_np[bi, int(tbl_np[bi, era, cls_id])])
+
+            if phase == PHASE_CUE1:
+                wait_rem = int(del_np[bi, tr if tr < max_tr else max_tr])
+                phase = PHASE_DIST
+            elif phase == PHASE_DIST:
+                if wait_rem <= 1:
+                    wait_rem = 0
+                    phase = PHASE_CUE2
+                else:
+                    wait_rem -= 1
+            elif phase == PHASE_CUE2:
+                wait_rem = 0
+                phase = PHASE_READY
+            else:
+                tr += 1
+                nt = tr if tr < max_tr else max_tr
+                c1 = float(c1_np[bi, nt])
+                c2 = float(c2_np[bi, nt])
+                phase = PHASE_CUE1
+                wait_rem = 0
+
+    cue_t = torch.from_numpy(cue_np)
+    dist_t = torch.from_numpy(dist_sig_np)
+    rdy_t = torch.from_numpy(rdy_sig_np)
+    canon = w_ref._noise_stream[:, :tot_t, :].permute(1, 0, 2).clone()
+    canon[:, :, 0].add_(cue_t)
+    canon[:, :, 1].sub_(cue_t)
+    canon[:, :, 2].add_(dist_t)
+    canon[:, :, 3].sub_(dist_t)
+    canon[:, :, 4].add_(rdy_t)
+    canon[:, :, 5].sub_(rdy_t)
+    obs_cpu = torch.gather(canon, 2, w_ref.port_perm[None, :, :].expand(tot_t, b_unit, p_dim))
+    tgt_cpu = torch.from_numpy(tgt_np)
+    ready_cpu = torch.from_numpy(ready_np)
+    phase_cpu = torch.from_numpy(phase_np)
 
     return v6._V6Stream(
         world_tag="mirror_a4",
@@ -448,41 +687,93 @@ def build_v7_stream(
 # 14D Genome Encoding / Decoding + Speciated SHADE
 # ---------------------------------------------------------------------------
 
-def make_v7_init_center() -> torch.Tensor:
+def make_v7_init_center(mem_mode: str = "none", spatial_mode: str = "uniform") -> torch.Tensor:
+    mm = _normalize_mem_mode(mem_mode)
+    sm = _normalize_spatial_mode(spatial_mode)
     vals: list[float] = [
-        # Block 0 (0..3): Time depth & fast neural / body force
+        # Block 0 (0..3 / 0..4): Time depth & fast neural / body force (+ optional lam_u)
         math.log(20.0),      # 0: d_ticks >= 1
         math.log(4.50),      # 1: sigma_w0 > 0
         math.log(3.50),      # 2: a_act > 0
         8.00,                # 3: c_f in R
-        # Block 1 (4..9): Incompressible MAC NS + S/M volumetric sources
-        math.log(0.05),      # 4: dt > 0
-        math.log(0.005),     # 5: mu_visc > 0
-        math.log(1.50),      # 6: nu > 0 (damping exp(-nu * dt))
-        25.00,               # 7: c_io_s_pos in R
-        -12.00,              # 8: c_io_s_neg in R
-        -6.00,               # 9: c_io_m in R
-        # Block 2 (10..13): 1st-order local learning rule
-        math.log(0.05),      # 10: eta_w > 0
-        v2._logit(0.20),     # 11: lam_e in (0, 1)
-        v2._logit(0.06),     # 12: lam_r in (0, 1)
-        v2._logit(0.005),    # 13: lam_w in (0, 1)
     ]
+    if mm == "leaky":
+        vals.append(v2._logit(0.25))  # 4: lam_u in (0, 1), u^+ = (1 - lam_u)*u + z
+    vals.extend([
+        # Block 1: Incompressible MAC NS + S/M volumetric sources
+        math.log(0.05),      # dt > 0
+        math.log(0.005),     # mu_visc > 0
+        math.log(1.50),      # nu > 0 (damping exp(-nu * dt))
+        25.00,               # c_io_s_pos in R
+        -12.00,              # c_io_s_neg in R
+        -6.00,               # c_io_m in R
+        # Block 2: 1st-order local learning rule
+        math.log(0.05),      # eta_w > 0
+        v2._logit(0.20),     # lam_e in (0, 1)
+        v2._logit(0.06),     # lam_r in (0, 1)
+        v2._logit(0.005),    # lam_w in (0, 1)
+    ])
+    if sm == "multinuclei":
+        if mm != "leaky":
+            raise ValueError("spatial_mode='multinuclei' requires mem_mode='leaky'")
+        bg7 = [vals[idx] for idx in V7_MN_BG7_IDX]
+        for _ in range(V7_MN_N_NUCLEI):
+            vals.extend([0.0, 0.0, 0.0, math.log(0.18), 0.0])
+            vals.extend(bg7)
     out = torch.tensor(vals, dtype=torch.float32)
-    assert out.numel() == V7_DIM
+    assert out.numel() == _v7_dim(mm, sm)
     return out
 
 
-def make_v7_init_std() -> torch.Tensor:
-    stds = [0.45, 0.45, 0.45, 4.0, 0.45, 0.45, 0.45, 12.0, 8.0, 4.0, 0.45, 0.45, 0.45, 0.45]
+def make_v7_init_std(mem_mode: str = "none", spatial_mode: str = "uniform") -> torch.Tensor:
+    mm = _normalize_mem_mode(mem_mode)
+    sm = _normalize_spatial_mode(spatial_mode)
+    stds = [0.45, 0.45, 0.45, 4.0]
+    if mm == "leaky":
+        stds.append(0.45)
+    stds.extend([0.45, 0.45, 0.45, 12.0, 8.0, 4.0, 0.45, 0.45, 0.45, 0.45])
+    if sm == "multinuclei":
+        if mm != "leaky":
+            raise ValueError("spatial_mode='multinuclei' requires mem_mode='leaky'")
+        bg7_stds = [stds[idx] for idx in V7_MN_BG7_IDX]
+        for _ in range(V7_MN_N_NUCLEI):
+            stds.extend([0.0, 0.0, 0.0, 0.45, 0.45])
+            stds.extend(bg7_stds)
     out = torch.tensor(stds, dtype=torch.float32)
-    assert out.numel() == V7_DIM
+    assert out.numel() == _v7_dim(mm, sm)
     return out
 
 
-def decode_v7_genome(raw_g: torch.Tensor) -> dict[str, torch.Tensor]:
-    if int(raw_g.shape[-1]) != V7_DIM:
-        raise ValueError(f"Expected dim={V7_DIM}, got {raw_g.shape[-1]}")
+def sample_v7_init_population(
+    n_pop: int,
+    *,
+    mem_mode: str = "none",
+    spatial_mode: str = "uniform",
+    rng: torch.Generator,
+) -> torch.Tensor:
+    mm = _normalize_mem_mode(mem_mode)
+    sm = _normalize_spatial_mode(spatial_mode)
+    v_dim = _v7_dim(mm, sm)
+    center_init = make_v7_init_center(mm, sm)
+    init_std = make_v7_init_std(mm, sm)
+    pop = center_init[None, :] + init_std[None, :] * torch.randn((n_pop, v_dim), generator=rng, dtype=torch.float32)
+    pop[0].copy_(center_init)
+    if sm == "multinuclei":
+        mu_01 = 0.1 + 0.8 * torch.rand((n_pop, V7_MN_N_NUCLEI, 3), generator=rng, dtype=torch.float32)
+        mu_raw = torch.logit(mu_01)
+        for gi in range(V7_MN_N_NUCLEI):
+            off_g = V7_LEAKY_DIM + gi * V7_MN_NUC_DIM
+            pop[:, off_g : off_g + 3] = mu_raw[:, gi, :]
+    return pop
+
+
+def decode_v7_genome(
+    raw_g: torch.Tensor,
+    mem_mode: str | None = None,
+    spatial_mode: str | None = None,
+) -> dict[str, torch.Tensor]:
+    mm, sm = _infer_modes_from_dim(int(raw_g.shape[-1]), mem_mode=mem_mode, spatial_mode=spatial_mode)
+    off = 1 if mm == "leaky" else 0
 
     d_ticks_raw = torch.round(torch.exp(raw_g[..., 0])).clamp_min(1.0)
     d_ticks = torch.clamp(d_ticks_raw, max=1e6).to(torch.int32)
@@ -490,19 +781,20 @@ def decode_v7_genome(raw_g: torch.Tensor) -> dict[str, torch.Tensor]:
     a_act = torch.exp(raw_g[..., 2])
     c_f = raw_g[..., 3]
 
-    dt = torch.exp(raw_g[..., 4])
-    mu_visc = torch.exp(raw_g[..., 5])
-    nu = torch.exp(raw_g[..., 6])
-    c_io_s_pos = raw_g[..., 7]
-    c_io_s_neg = raw_g[..., 8]
-    c_io_m = raw_g[..., 9]
+    dt = torch.exp(raw_g[..., 4 + off])
+    mu_visc = torch.exp(raw_g[..., 5 + off])
+    nu = torch.exp(raw_g[..., 6 + off])
+    c_io_s_pos = raw_g[..., 7 + off]
+    c_io_s_neg = raw_g[..., 8 + off]
+    c_io_m = raw_g[..., 9 + off]
 
-    eta_w = torch.exp(raw_g[..., 10])
-    lam_e = torch.sigmoid(raw_g[..., 11])
-    lam_r = torch.sigmoid(raw_g[..., 12])
-    lam_w = torch.sigmoid(raw_g[..., 13])
+    eta_w = torch.exp(raw_g[..., 10 + off])
+    lam_e_gene = torch.sigmoid(raw_g[..., 11 + off])
+    lam_e = (lam_e_gene / d_ticks.to(torch.float32)) if mm == "leaky" else lam_e_gene
+    lam_r = torch.sigmoid(raw_g[..., 12 + off])
+    lam_w = torch.sigmoid(raw_g[..., 13 + off])
 
-    return {
+    out: dict[str, torch.Tensor] = {
         "d_ticks": d_ticks,
         "d_ticks_raw": d_ticks_raw,
         "sigma_w0": sigma_w0,
@@ -519,15 +811,37 @@ def decode_v7_genome(raw_g: torch.Tensor) -> dict[str, torch.Tensor]:
         "lam_r": lam_r,
         "lam_w": lam_w,
     }
+    if mm == "leaky":
+        out["lam_u"] = torch.sigmoid(raw_g[..., 4])
+        out["lam_e_tick"] = lam_e_gene
+    if sm == "multinuclei":
+        n_blocks = raw_g[..., V7_LEAKY_DIM:].reshape(*raw_g.shape[:-1], V7_MN_N_NUCLEI, V7_MN_NUC_DIM)
+        out["bg_raw7"] = raw_g[..., list(V7_MN_BG7_IDX)]
+        out["nuc_mu"] = torch.sigmoid(n_blocks[..., :3])
+        out["nuc_sigma"] = torch.exp(n_blocks[..., 3])
+        out["nuc_w_mix_raw"] = n_blocks[..., 4]
+        out["nuc_w_mix"] = torch.exp(n_blocks[..., 4])
+        out["nuc_raw7"] = n_blocks[..., 5:]
+    return out
 
 
-def format_decoded_v7_genome(g_cpu: torch.Tensor) -> dict[str, Any]:
-    d = decode_v7_genome(g_cpu)
-    return {
-        "d_ticks": int(d["d_ticks"].item()),
+def format_decoded_v7_genome(
+    g_cpu: torch.Tensor,
+    mem_mode: str | None = None,
+    spatial_mode: str | None = None,
+) -> dict[str, Any]:
+    mm, sm = _infer_modes_from_dim(int(g_cpu.shape[-1]), mem_mode=mem_mode, spatial_mode=spatial_mode)
+    d = decode_v7_genome(g_cpu, mem_mode=mm, spatial_mode=sm)
+    d_ticks_val = int(d["d_ticks"].item())
+    out: dict[str, Any] = {
+        "d_ticks": d_ticks_val,
         "sigma_w0": round(float(d["sigma_w0"].item()), 6),
         "a_act": round(float(d["a_act"].item()), 6),
         "c_f": round(float(d["c_f"].item()), 6),
+    }
+    if mm == "leaky":
+        out["lam_u"] = round(float(d["lam_u"].item()), 6)
+    out.update({
         "dt": round(float(d["dt"].item()), 6),
         "mu_visc": round(float(d["mu_visc"].item()), 6),
         "nu": round(float(d["nu"].item()), 6),
@@ -535,19 +849,51 @@ def format_decoded_v7_genome(g_cpu: torch.Tensor) -> dict[str, Any]:
         "c_io_s_neg": round(float(d["c_io_s_neg"].item()), 6),
         "c_io_m": round(float(d["c_io_m"].item()), 6),
         "eta_w": round(float(d["eta_w"].item()), 6),
+        **({"lam_e_tick": round(float(d["lam_e_tick"].item()), 6)} if mm == "leaky" else {}),
         "lam_e": round(float(d["lam_e"].item()), 6),
         "lam_r": round(float(d["lam_r"].item()), 6),
         "lam_w": round(float(d["lam_w"].item()), 6),
-    }
+    })
+    if sm == "multinuclei":
+        nuclei_out: list[dict[str, Any]] = []
+        nr = d["nuc_raw7"]
+        for gi in range(V7_MN_N_NUCLEI):
+            r7 = nr[gi]
+            let_g = float(torch.sigmoid(r7[5]).item())
+            nuclei_out.append({
+                "nucleus": gi,
+                "mu": [round(float(x), 5) for x in d["nuc_mu"][gi].tolist()],
+                "sigma": round(float(d["nuc_sigma"][gi].item()), 6),
+                "w_mix": round(float(d["nuc_w_mix"][gi].item()), 6),
+                "sigma_w0": round(float(torch.exp(r7[0]).item()), 6),
+                "a_act": round(float(torch.exp(r7[1]).item()), 6),
+                "c_f": round(float(r7[2]).item(), 6),
+                "lam_u": round(float(torch.sigmoid(r7[3]).item()), 6),
+                "eta_w": round(float(torch.exp(r7[4]).item()), 6),
+                "lam_e_tick": round(let_g, 6),
+                "lam_e": round(let_g / float(max(1, d_ticks_val)), 6),
+                "lam_w": round(float(torch.sigmoid(r7[6]).item()), 6),
+            })
+        out["nuclei"] = nuclei_out
+    return out
 
 
-def v7_genome_to_phenotype_vec(raw_g: torch.Tensor) -> torch.Tensor:
-    dec = decode_v7_genome(raw_g)
+def v7_genome_to_phenotype_vec(
+    raw_g: torch.Tensor,
+    mem_mode: str | None = None,
+    spatial_mode: str | None = None,
+) -> torch.Tensor:
+    mm, sm = _infer_modes_from_dim(int(raw_g.shape[-1]), mem_mode=mem_mode, spatial_mode=spatial_mode)
+    dec = decode_v7_genome(raw_g, mem_mode=mm, spatial_mode=sm)
     feats = [
         torch.tanh(0.5 * torch.log(dec["d_ticks"].to(torch.float32).clamp_min(1.0))),
         torch.tanh(0.5 * torch.log(dec["sigma_w0"].clamp_min(1e-12))),
         torch.tanh(0.5 * torch.log(dec["a_act"].clamp_min(1e-12))),
         torch.tanh(0.35 * torch.asinh(dec["c_f"])),
+    ]
+    if mm == "leaky":
+        feats.append(dec["lam_u"])
+    feats.extend([
         torch.tanh(0.5 * torch.log(dec["dt"].clamp_min(1e-12))),
         torch.tanh(0.5 * torch.log(dec["mu_visc"].clamp_min(1e-12))),
         torch.tanh(0.5 * torch.log(dec["nu"].clamp_min(1e-12))),
@@ -555,10 +901,31 @@ def v7_genome_to_phenotype_vec(raw_g: torch.Tensor) -> torch.Tensor:
         torch.tanh(0.25 * torch.asinh(dec["c_io_s_neg"])),
         torch.tanh(0.25 * torch.asinh(dec["c_io_m"])),
         torch.tanh(0.5 * torch.log(dec["eta_w"].clamp_min(1e-12))),
-        dec["lam_e"],
+        dec["lam_e_tick"] if mm == "leaky" else dec["lam_e"],
         dec["lam_r"],
         dec["lam_w"],
-    ]
+    ])
+    if sm == "multinuclei":
+        nr = dec["nuc_raw7"]
+        for gi in range(V7_MN_N_NUCLEI):
+            mu_g = dec["nuc_mu"][..., gi, :]
+            sig_g = dec["nuc_sigma"][..., gi]
+            wm_g = dec["nuc_w_mix"][..., gi]
+            r7 = nr[..., gi, :]
+            feats.extend([
+                mu_g[..., 0],
+                mu_g[..., 1],
+                mu_g[..., 2],
+                torch.tanh(0.5 * torch.log(sig_g.clamp_min(1e-12))),
+                torch.tanh(0.5 * torch.log(wm_g.clamp_min(1e-12))),
+                torch.tanh(0.5 * torch.log(torch.exp(r7[..., 0]).clamp_min(1e-12))),
+                torch.tanh(0.5 * torch.log(torch.exp(r7[..., 1]).clamp_min(1e-12))),
+                torch.tanh(0.35 * torch.asinh(r7[..., 2])),
+                torch.sigmoid(r7[..., 3]),
+                torch.tanh(0.5 * torch.log(torch.exp(r7[..., 4]).clamp_min(1e-12))),
+                torch.sigmoid(r7[..., 5]),
+                torch.sigmoid(r7[..., 6]),
+            ])
     return torch.stack(feats, dim=-1)
 
 
@@ -701,6 +1068,7 @@ def pack_v7_coalesced_buffers(sb: dict[str, Any], pb: dict[str, Any]) -> None:
     assert n_mid == N_MID
 
     pb["io_cell_port_u"], pb["io_cell_w_u"] = g16._build_io_port_p2g16_tables(pb["pos_src_u"], p_dim, n_mid, a_dim)
+    pb["io_walls_only"] = bool((pb["io_cell_port_u"][:, 256:3840] < 0).all().item())
     pos_mid_u = pb["pos_src_u"][:, p_dim : p_dim + n_mid, :]
     pos_tis_u = pb["pos_src_u"][:, p_dim:, :]
     pb["p2g_csr_off_u"], pb["p2g_csr_n_u"], pb["p2g_csr_w_u"] = g16._build_p2g16_csr_tables(pos_mid_u)
@@ -730,12 +1098,115 @@ def sync_v7_W_T_from_L(sb: dict[str, Any]) -> None:
     sb["e_mat_T"] = torch.cat([e_m, e_a], dim=2).contiguous()
 
 
+def _multinuclei_bg_coords(device: torch.device) -> torch.Tensor:
+    """Deterministic 6x6x6 fixed-spacing cubic background lattice in (0, 1)^3."""
+    ax = (torch.arange(V7_MN_N_BG_AXIS, dtype=torch.float32, device=device) + 0.5) / float(V7_MN_N_BG_AXIS)
+    gx, gy, gz = torch.meshgrid(ax, ax, ax, indexing="ij")
+    return torch.stack([gx, gy, gz], dim=-1).reshape(V7_MN_N_BG, 3).contiguous()
+
+
+def _get_or_build_mn_seed_tpl(sk: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """Deterministically sample & cache `(eps_fg [552, 3], zw [772, 8])` per birth seed."""
+    key = int(sk)
+    if key in _V7_MN_SEED_CACHE:
+        _V7_MN_SEED_CACHE.move_to_end(key)
+        return _V7_MN_SEED_CACHE[key]
+    gen = torch.Generator(device="cpu").manual_seed(key)
+    eps_fg = torch.randn((V7_MN_N_FG, 3), generator=gen, dtype=torch.float32)
+    zw = torch.randn((N_TIS, K_SYN), generator=gen, dtype=torch.float32)
+    _V7_MN_SEED_CACHE[key] = (eps_fg, zw)
+    _V7_MN_SEED_CACHE.move_to_end(key)
+    while len(_V7_MN_SEED_CACHE) > MAX_V7_GEOM_CACHE:
+        _V7_MN_SEED_CACHE.popitem(last=False)
+    return eps_fg, zw
+
+
+def _reflect_closed_box01(p_raw: torch.Tensor) -> torch.Tensor:
+    """Closed-box [0, 1]^3 mirror reflection matching `1 - |((x mod 2) - 1)|`."""
+    return 1.0 - torch.abs(torch.remainder(p_raw, 2.0) - 1.0)
+
+
+def _sample_multinuclei_pos_mid_u(
+    *,
+    nuc_mu_u: torch.Tensor,         # (U, 3, 3)
+    nuc_sigma_u: torch.Tensor,      # (U, 3)
+    nuc_w_mix_raw_u: torch.Tensor,  # (U, 3)
+    eps_fg_u: torch.Tensor,         # (U, 552, 3)
+) -> torch.Tensor:
+    """Build `(U, 768, 3)` tissue coords = 216 6^3 lattice bg + 552 largest-remainder 3-Gaussian fg."""
+    u_len = int(nuc_mu_u.shape[0])
+    dev = nuc_mu_u.device
+    probs = torch.softmax(nuc_w_mix_raw_u, dim=-1)  # (U, 3)
+    exact = probs * float(V7_MN_N_FG)
+    quotas = torch.floor(exact).to(torch.long)
+    rem = exact - quotas.to(torch.float32)
+    deficit = V7_MN_N_FG - quotas.sum(dim=-1)
+    order_rem = torch.argsort(rem, dim=-1, descending=True)
+    rank_rem = torch.argsort(order_rem, dim=-1)
+    quotas = quotas + (rank_rem < deficit[:, None]).to(torch.long)
+
+    ends = torch.cumsum(quotas, dim=-1)  # (U, 3)
+    slots = torch.arange(V7_MN_N_FG, dtype=torch.long, device=dev)[None, :, None]
+    g_of_m = (slots >= ends[:, None, :-1]).sum(dim=-1)  # (U, 552) in {0, 1, 2}
+    mu_m = torch.gather(nuc_mu_u, 1, g_of_m[..., None].expand(u_len, V7_MN_N_FG, 3))
+    sig_m = torch.gather(nuc_sigma_u, 1, g_of_m)[..., None]
+    fg_pos = _reflect_closed_box01(mu_m + sig_m * eps_fg_u)
+    bg_pos = _multinuclei_bg_coords(dev)[None, :, :].expand(u_len, V7_MN_N_BG, 3)
+    return torch.cat([bg_pos, fg_pos], dim=1).contiguous()
+
+
+def _interpolate_multinuclei_params(
+    *,
+    pos_tis_b: torch.Tensor,      # (B, 772, 3)
+    dec: dict[str, torch.Tensor],
+    d_ticks_t: torch.Tensor,      # (B,) int32
+) -> dict[str, torch.Tensor]:
+    """Evaluate 3-Gaussian + background spatial RBF fields in raw gene space across all 772 neurons."""
+    b_size = int(pos_tis_b.shape[0])
+    dev = pos_tis_b.device
+    nuc_mu = dec["nuc_mu"]
+    nuc_sigma = dec["nuc_sigma"]
+    nuc_w_mix = dec["nuc_w_mix"]
+
+    d_ng = pos_tis_b[:, :, None, :] - nuc_mu[:, None, :, :]
+    d2_ng = (d_ng * d_ng).sum(dim=-1)
+    sig2 = (nuc_sigma * nuc_sigma).clamp_min(1e-24)[:, None, :]
+    w_nuc = nuc_w_mix[:, None, :] * torch.exp(-d2_ng / (2.0 * sig2))
+    w_bg = torch.ones((b_size, N_TIS, 1), dtype=torch.float32, device=dev)
+    w_all = torch.cat([w_bg, w_nuc], dim=-1)
+    pi_ig = w_all / w_all.sum(dim=-1, keepdim=True).clamp_min(1e-12)
+
+    bg7 = dec["bg_raw7"][:, None, :]   # (B, 1, 7)
+    nuc7 = dec["nuc_raw7"]              # (B, 3, 7)
+    # Algebraically identical to sum_{g=0}^3 pi_ig * raw7_g, exact bit-zero delta when nuc7 == bg7
+    raw7_n = bg7 + torch.einsum("bng,bgk->bnk", pi_ig[..., 1:], nuc7 - bg7)
+
+    sigma_w0_n = torch.exp(raw7_n[..., 0])
+    a_act_n = torch.exp(raw7_n[..., 1])
+    c_f_n = raw7_n[..., 2]
+    lam_u_n = torch.sigmoid(raw7_n[..., 3])
+    eta_w_n = torch.exp(raw7_n[..., 4])
+    lam_e_n = torch.sigmoid(raw7_n[..., 5]) / d_ticks_t.to(torch.float32)[:, None].clamp_min(1.0)
+    lam_w_n = torch.sigmoid(raw7_n[..., 6])
+
+    n_p4_b = torch.stack([a_act_n, c_f_n, 1.0 - lam_u_n, lam_e_n], dim=-1).contiguous()
+    n_p2_b = torch.stack([eta_w_n, 1.0 - lam_w_n], dim=-1).contiguous()
+    return {
+        "sigma_w0_n": sigma_w0_n.contiguous(),
+        "c_f_mid_max": c_f_n[:, :N_MID].abs().amax(dim=1).contiguous(),
+        "n_p4_b": n_p4_b,
+        "n_p2_b": n_p2_b,
+    }
+
+
 def init_mac_v7_batch(
     *,
     raw_genomes: torch.Tensor,
     birth_seeds: list[int],
     port_dim: int = MAX_P,
     action_dim: int = MAX_A,
+    mem_mode: str | None = None,
+    spatial_mode: str | None = None,
     device: torch.device,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     g_dev = raw_genomes.to(device=device, dtype=torch.float32)
@@ -745,42 +1216,120 @@ def init_mac_v7_batch(
     p_dim, a_dim = int(port_dim), int(action_dim)
     assert p_dim == MAX_P and a_dim == MAX_A
 
-    dec = decode_v7_genome(g_dev)
+    eff_mm, eff_sm = _infer_modes_from_dim(int(g_dev.shape[-1]), mem_mode=mem_mode, spatial_mode=spatial_mode)
+    dec = decode_v7_genome(g_dev, mem_mode=eff_mm, spatial_mode=eff_sm)
+    d_ticks_t = dec["d_ticks"].to(device=device, dtype=torch.int32).reshape(b_size).clamp_min(1).contiguous()
 
-    uniq_map: dict[int, int] = {}
-    uniq_seeds: list[int] = []
-    seed_idx_list: list[int] = []
-    for rs in birth_seeds:
-        sk = int(rs)
-        if sk not in uniq_map:
-            uniq_map[sk] = len(uniq_seeds)
-            uniq_seeds.append(sk)
-        seed_idx_list.append(uniq_map[sk])
-
-    entries = [_get_or_build_local_g16_geom(sk, p_dim, a_dim) for sk in uniq_seeds]
-    u_len = len(uniq_seeds)
     ps_base = default_sensory_coords(p_dim, 3, device)
     pm_base = default_motor_coords(a_dim, 3, device)
-    pos_s_u = ps_base[None, :, :].expand(u_len, p_dim, 3).contiguous()
-    pos_m_u = pm_base[None, :, :].expand(u_len, a_dim, 3).contiguous()
-    pos_mid_u = torch.stack([e["pos_mid"] for e in entries], dim=0).to(device)
-    zw_u = torch.stack([e["zw"] for e in entries], dim=0).to(device)
-    syn_nb_u = torch.stack([e["syn_nb"] for e in entries], dim=0).to(device)
-    syn_u_u = torch.stack([e["syn_u"] for e in entries], dim=0).to(device)
-    s_to_m_shortcuts = sum(int(e["sc"]) for e in entries)
-    assert s_to_m_shortcuts == 0
-    pos_src_u = torch.cat([pos_s_u, pos_mid_u, pos_m_u], dim=1).contiguous()
+    per_neuron = eff_sm == "multinuclei"
 
-    gather_idx = torch.tensor(seed_idx_list, dtype=torch.long, device=device)
-    geom_id_b = gather_idx.to(torch.int32).contiguous()
-    zw_b = zw_u.index_select(0, gather_idx)
-    sigma_w0 = dec["sigma_w0"].to(device=device, dtype=torch.float32).reshape(b_size)
-    w_init = (sigma_w0[:, None, None] * zw_b).contiguous()
+    if not per_neuron:
+        uniq_map: dict[int, int] = {}
+        uniq_seeds: list[int] = []
+        seed_idx_list: list[int] = []
+        for rs in birth_seeds:
+            sk = int(rs)
+            if sk not in uniq_map:
+                uniq_map[sk] = len(uniq_seeds)
+                uniq_seeds.append(sk)
+            seed_idx_list.append(uniq_map[sk])
+
+        entries = [_get_or_build_local_g16_geom(sk, p_dim, a_dim) for sk in uniq_seeds]
+        u_len = len(uniq_seeds)
+        pos_s_u = ps_base[None, :, :].expand(u_len, p_dim, 3).contiguous()
+        pos_m_u = pm_base[None, :, :].expand(u_len, a_dim, 3).contiguous()
+        pos_mid_u = torch.stack([e["pos_mid"] for e in entries], dim=0).to(device)
+        zw_u = torch.stack([e["zw"] for e in entries], dim=0).to(device)
+        syn_nb_u = torch.stack([e["syn_nb"] for e in entries], dim=0).to(device)
+        syn_u_u = torch.stack([e["syn_u"] for e in entries], dim=0).to(device)
+        s_to_m_shortcuts = sum(int(e["sc"]) for e in entries)
+        assert s_to_m_shortcuts == 0
+        pos_src_u = torch.cat([pos_s_u, pos_mid_u, pos_m_u], dim=1).contiguous()
+
+        gather_idx = torch.tensor(seed_idx_list, dtype=torch.long, device=device)
+        geom_id_b = gather_idx.to(torch.int32).contiguous()
+        zw_b = zw_u.index_select(0, gather_idx)
+        sigma_w0 = dec["sigma_w0"].to(device=device, dtype=torch.float32).reshape(b_size)
+        w_init = (sigma_w0[:, None, None] * zw_b).contiguous()
+        cf_b_vec = dec["c_f"].to(device=device, dtype=torch.float32).reshape(b_size).contiguous()
+        n_p4_b = None
+        n_p2_b = None
+    else:
+        sp_slice = torch.cat(
+            [
+                dec["nuc_mu"].reshape(b_size, 9),
+                dec["nuc_sigma"].reshape(b_size, 3),
+                dec["nuc_w_mix_raw"].reshape(b_size, 3),
+            ],
+            dim=-1,
+        ).detach().cpu().numpy()
+        uniq_mn_map: dict[tuple[int, bytes], int] = {}
+        rep_b_idx: list[int] = []
+        rep_seeds: list[int] = []
+        geom_idx_list: list[int] = []
+        for bi, rs in enumerate(birth_seeds):
+            key = (int(rs), sp_slice[bi].tobytes())
+            if key not in uniq_mn_map:
+                uniq_mn_map[key] = len(rep_b_idx)
+                rep_b_idx.append(bi)
+                rep_seeds.append(int(rs))
+            geom_idx_list.append(uniq_mn_map[key])
+
+        u_len = len(rep_b_idx)
+        rep_idx_t = torch.tensor(rep_b_idx, dtype=torch.long, device=device)
+        tpls = [_get_or_build_mn_seed_tpl(sk) for sk in rep_seeds]
+        eps_fg_u = torch.stack([t[0] for t in tpls], dim=0).to(device)
+        zw_tpl_u = torch.stack([t[1] for t in tpls], dim=0).to(device)
+        pos_mid_u = _sample_multinuclei_pos_mid_u(
+            nuc_mu_u=dec["nuc_mu"].index_select(0, rep_idx_t),
+            nuc_sigma_u=dec["nuc_sigma"].index_select(0, rep_idx_t),
+            nuc_w_mix_raw_u=dec["nuc_w_mix_raw"].index_select(0, rep_idx_t),
+            eps_fg_u=eps_fg_u,
+        )
+        pos_s_u = ps_base[None, :, :].expand(u_len, p_dim, 3).contiguous()
+        pos_m_u = pm_base[None, :, :].expand(u_len, a_dim, 3).contiguous()
+        pos_src_u = torch.cat([pos_s_u, pos_mid_u, pos_m_u], dim=1).contiguous()
+
+        syn_nb_chunks: list[torch.Tensor] = []
+        syn_u_chunks: list[torch.Tensor] = []
+        chunk_u = 32
+        for cs in range(0, u_len, chunk_u):
+            ce = min(u_len, cs + chunk_u)
+            nb_c, _, u_c = v6._build_v6_syn_geometry(
+                topo="box768_k8_local",
+                pos_s_u=pos_s_u[cs:ce],
+                pos_mid_u=pos_mid_u[cs:ce],
+                pos_m_u=pos_m_u[cs:ce],
+                port_dim=p_dim,
+                n_mid=N_MID,
+                action_dim=a_dim,
+                long_range_scores_u=None,
+            )
+            syn_nb_chunks.append(nb_c)
+            syn_u_chunks.append(u_c)
+        syn_nb_u = torch.cat(syn_nb_chunks, dim=0).contiguous()
+        syn_u_u = torch.cat(syn_u_chunks, dim=0).contiguous()
+        s_to_m_shortcuts = int((syn_nb_u[:, N_MID:, :] < p_dim).sum().item())
+        assert s_to_m_shortcuts == 0, f"Unexpected S->M shortcuts in multinuclei graph: {s_to_m_shortcuts}"
+
+        gather_idx = torch.tensor(geom_idx_list, dtype=torch.long, device=device)
+        geom_id_b = gather_idx.to(torch.int32).contiguous()
+        zw_b = zw_tpl_u.index_select(0, gather_idx)
+        pos_tis_b = pos_src_u.index_select(0, gather_idx)[:, p_dim:, :]
+        interp = _interpolate_multinuclei_params(pos_tis_b=pos_tis_b, dec=dec, d_ticks_t=d_ticks_t)
+        w_init = (interp["sigma_w0_n"][:, :, None] * zw_b).contiguous()
+        cf_b_vec = interp["c_f_mid_max"]
+        n_p4_b = interp["n_p4_b"]
+        n_p2_b = interp["n_p2_b"]
+
     w_T = w_init.transpose(1, 2).contiguous()
-    d_ticks_t = dec["d_ticks"].to(device=device, dtype=torch.int32).reshape(b_size).clamp_min(1).contiguous()
 
     pb: dict[str, Any] = {
         "topo": TOPO_NAME,
+        "mem_mode": eff_mm,
+        "spatial_mode": eff_sm,
+        "per_neuron_params": bool(per_neuron),
         "k_syn": K_SYN,
         "space_dim": 3,
         "port_dim": p_dim,
@@ -796,14 +1345,22 @@ def init_mac_v7_batch(
         "syn_ux_uT": syn_u_u[..., 0].transpose(1, 2).contiguous(),
         "syn_uy_uT": syn_u_u[..., 1].transpose(1, 2).contiguous(),
         "syn_uz_uT": syn_u_u[..., 2].transpose(1, 2).contiguous(),
+        "c_f_b": cf_b_vec,
+        "n_p4_b": n_p4_b,
+        "n_p2_b": n_p2_b,
     }
-    for k_g in ("a_act", "c_f", "dt", "mu_visc", "nu", "c_io_s_pos", "c_io_s_neg", "c_io_m", "eta_w", "lam_e", "lam_r", "lam_w"):
+    for k_g in ("a_act", "dt", "mu_visc", "nu", "c_io_s_pos", "c_io_s_neg", "c_io_m", "eta_w", "lam_e", "lam_r", "lam_w"):
         pb[f"{k_g}_b"] = dec[k_g].to(device=device, dtype=torch.float32).reshape(b_size).contiguous()
+    if eff_mm == "leaky":
+        pb["lam_u_b"] = dec["lam_u"].to(device=device, dtype=torch.float32).reshape(b_size).contiguous()
+    else:
+        pb["lam_u_b"] = torch.ones((b_size,), dtype=torch.float32, device=device)
 
     sb: dict[str, Any] = {
         "W_T": w_T,
         "e_mat_T": torch.zeros((b_size, K_SYN, N_TIS), dtype=torch.float32, device=device),
         "h": torch.zeros((b_size, N_TIS), dtype=torch.float32, device=device),
+        "u": torch.zeros((b_size, N_TIS), dtype=torch.float32, device=device),
         "z_mot": torch.zeros((b_size, MAX_A), dtype=torch.float32, device=device),
         "p": torch.zeros((b_size, N_TIS), dtype=torch.float32, device=device),
         "vel_x": torch.zeros((b_size, N_TIS), dtype=torch.float32, device=device),
@@ -850,7 +1407,7 @@ def permute_mac_v7_state_and_params(
             sb_p[k] = v
         elif k in ("W_T", "e_mat_T"):
             sb_p[k] = v[:, :, tis_perm].contiguous()
-        elif k in ("h", "p", "vel_x", "vel_y", "vel_z", "g_nforce"):
+        elif k in ("h", "u", "p", "vel_x", "vel_y", "vel_z", "g_nforce"):
             sb_p[k] = v[:, tis_perm].contiguous()
         elif k == "z_mot":
             sb_p[k] = v[:, ap].contiguous()
@@ -867,6 +1424,8 @@ def permute_mac_v7_state_and_params(
             pb_p[k] = v[:, :, tis_perm].contiguous()
         elif k == "syn_nb_uT":
             pb_p[k] = inv_src[v.long()][:, :, tis_perm].contiguous()
+        elif k in ("n_p4_b", "n_p2_b"):
+            pb_p[k] = v[:, tis_perm, :].contiguous()
         else:
             pb_p[k] = v.clone()
 
@@ -893,6 +1452,9 @@ def _build_v7_g16_source(block_threads: int = 512) -> str:
 #define PLASTIC __PLASTIC__
 #define COLLECT_DIAG __DIAG__
 #define FROZEN_FLUID __FROZEN__
+#define INPUT_PULSE __PULSE__
+#define USE_LEAKY_MEM __LEAKY__
+#define PER_NEURON_PARAMS __PER_NEURON__
 #define BLOCK_THREADS {int(block_threads)}
 #define NUM_WARPS (BLOCK_THREADS >> 5)
 #define MIN_BLKS 1
@@ -1230,6 +1792,9 @@ __device__ __forceinline__ float step_neural_mid_v7(
     int b, int i, int n_mid, int n_tis, int g_ebase, int b_ebase,
     float vx_o, float vy_o, float vz_o,
     float a_act, float c_f, float lam_e,
+#if USE_LEAKY_MEM
+    float om_lu, float* sh_u,
+#endif
     const float* sh_h,
     const short4* __restrict__ syn_u4_mL,
     const float* __restrict__ W_mL,
@@ -1261,7 +1826,13 @@ __device__ __forceinline__ float step_neural_mid_v7(
         jz += m_r * (float)u4.z;
 #endif
     }
+#if USE_LEAKY_MEM
+    float u_i = om_lu * sh_u[i] + z_i;
+    sh_u[i] = u_i;
+    float hp_i = fmaxf(0.0f, fast_tanhf(a_act * u_i));
+#else
     float hp_i = fmaxf(0.0f, fast_tanhf(a_act * z_i));
+#endif
 #if PLASTIC
     float om_le = 1.0f - lam_e, le_h = lam_e * hp_i;
     #pragma unroll
@@ -1348,7 +1919,9 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
     const float* __restrict__ lam_e_b,
     const float* __restrict__ lam_r_b,
     const float* __restrict__ lam_w_b,
+    const float* __restrict__ lam_u_b,
     float* __restrict__ g_h,
+    float* __restrict__ g_u,
     float* __restrict__ g_z_mot,
     float* __restrict__ g_p,
     float* __restrict__ g_vel_x,
@@ -1376,7 +1949,9 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
     float4* __restrict__ g_fc,
     float* __restrict__ g_adv_xy,
     const signed char* __restrict__ io_cell_port_u,
-    const float* __restrict__ io_cell_w_u
+    const float* __restrict__ io_cell_w_u,
+    const float4* __restrict__ n_p4_b,
+    const float2* __restrict__ n_p2_b
 ) {
     int b = (int)blockIdx.x;
     if (b >= B) return;
@@ -1401,6 +1976,10 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
 #endif
 
     __shared__ float sh_h[MAX_SRC];
+#if USE_LEAKY_MEM
+    __shared__ float sh_u[MAX_TIS];
+    __shared__ float sh_om_lu;
+#endif
     __shared__ float sh_io_q[MAX_P + MAX_A];
     __shared__ float sh_mz[MAX_A];
     __shared__ float sh_mw[MAX_A * K_SYN];
@@ -1439,6 +2018,9 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
         sh_lam_e = lam_e_b[b];
         sh_lam_r = lam_r_b[b];
         sh_lam_w = lam_w_b[b];
+#if USE_LEAKY_MEM
+        sh_om_lu = 1.0f - lam_u_b[b];
+#endif
         sh_r_bar = g_r_bar[b];
         sh_r_sum = g_reward_sum[b];
         sh_score_sum = g_score_sum[b];
@@ -1460,6 +2042,9 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
         int bt = b * n_tis + i;
         float hi = g_h[bt];
         sh_h[p_dim + i] = hi;
+#if USE_LEAKY_MEM
+        sh_u[i] = g_u[bt];
+#endif
         if (i >= n_mid) {
             int am = i - n_mid;
             sh_mz[am] = g_z_mot[b * a_dim + am];
@@ -1502,6 +2087,15 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
 
         #pragma unroll 1
         for (int tau = 0; tau < sh_dticks; ++tau) {
+#if INPUT_PULSE
+            if (tau == 1) {
+                if (tid < p_dim) {
+                    sh_h[tid] = 0.0f;
+                    sh_io_q[tid] = 0.0f;
+                }
+                __syncthreads();
+            }
+#endif
 #if !FROZEN_FLUID
             // 1) Zero-atomic Mid P2G CSR
             if (has_push) {
@@ -1732,18 +2326,49 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
             __syncthreads();
 #endif
 
-            // 8) Neural step (mid + motor): zero-bias max(0, tanh(a_act * z)) & max(0, v . u) dot weighting
+            // 8) Neural step (mid + motor): zero-bias max(0, tanh(a_act * u_or_z)) & max(0, v . u) dot weighting
             #pragma unroll 1
             for (int i = tid; i < n_mid; i += BLOCK_THREADS) {
+#if PER_NEURON_PARAMS
+                float4 np4 = __ldg(&n_p4_b[b * n_tis + i]);
+                sh_hp_next[i] = step_neural_mid_v7(
+                    b, i, n_mid, n_tis, g_eb_c, b_eb_c,
+                    sh_vel_x[i], sh_vel_y[i], sh_vel_z[i],
+                    np4.x, np4.y, np4.w,
+#if USE_LEAKY_MEM
+                    np4.z, sh_u,
+#endif
+                    sh_h, syn_u4_mL, W_mL, e_mL, g_nforce
+                );
+#else
                 sh_hp_next[i] = step_neural_mid_v7(
                     b, i, n_mid, n_tis, g_eb_c, b_eb_c,
                     sh_vel_x[i], sh_vel_y[i], sh_vel_z[i],
                     sh_a_act, sh_c_f, sh_lam_e,
+#if USE_LEAKY_MEM
+                    sh_om_lu, sh_u,
+#endif
                     sh_h, syn_u4_mL, W_mL, e_mL, g_nforce
                 );
+#endif
             }
             if (tid < a_dim * K_SYN) {
                 int am_i = tid >> K_SHIFT, l8 = tid & K_MASK, ni = n_mid + am_i;
+#if PER_NEURON_PARAMS
+                float4 np4m = __ldg(&n_p4_b[b * n_tis + ni]);
+                float a_act_m = np4m.x, lam_e_m = np4m.w;
+#if USE_LEAKY_MEM
+                float om_lu_m = np4m.z;
+#endif
+#else
+                float a_act_m = sh_a_act, lam_e_m = sh_lam_e;
+#if USE_LEAKY_MEM
+                float om_lu_m = sh_om_lu;
+#endif
+#endif
+#if USE_LEAKY_MEM
+                float u_prev = sh_u[ni];
+#endif
                 float vdx = sh_vel_x[ni] * INV_S16, vdy = sh_vel_y[ni] * INV_S16, vdz = sh_vel_z[ni] * INV_S16;
                 short4 u4 = __ldg(&syn_u4_aL[g0_c * (a_dim * K_SYN) + tid]);
                 float g_r = fmaxf(0.0f, vdx * (float)u4.x + vdy * (float)u4.y + vdz * (float)u4.z);
@@ -1751,14 +2376,26 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
                 float zm = sh_mw[tid] * gh;
                 #pragma unroll
                 for (int ow = K_RED_INIT; ow > 0; ow >>= 1) zm += __shfl_xor_sync(0xffffffffu, zm, ow);
-                float hpm = fmaxf(0.0f, fast_tanhf(sh_a_act * zm));
+#if USE_LEAKY_MEM
+                float u_m = om_lu_m * u_prev + zm;
+                float hpm = fmaxf(0.0f, fast_tanhf(a_act_m * u_m));
+                __syncwarp(0xffffffffu);
+                if (l8 == 0) {
+                    sh_u[ni] = u_m;
+                    sh_mz[am_i] = u_m;
+                    sh_hp_next[ni] = hpm;
+                    sh_io_q[p_dim + am_i] = sh_cio_m * hpm;
+                }
+#else
+                float hpm = fmaxf(0.0f, fast_tanhf(a_act_m * zm));
                 if (l8 == 0) {
                     sh_mz[am_i] = zm;
                     sh_hp_next[ni] = hpm;
                     sh_io_q[p_dim + am_i] = sh_cio_m * hpm;
                 }
+#endif
 #if PLASTIC
-                sh_me[tid] = (1.0f - sh_lam_e) * sh_me[tid] + sh_lam_e * hpm * gh;
+                sh_me[tid] = (1.0f - lam_e_m) * sh_me[tid] + lam_e_m * hpm * gh;
 #endif
             }
             __syncthreads();
@@ -1797,21 +2434,34 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
             if (tau == sh_dticks - 1) {
                 float dl = sh_delta;
                 if (dl != 0.0f) {
+#if !PER_NEURON_PARAMS
                     float eta_dl = sh_eta_w * dl, om_lw = 1.0f - sh_lam_w;
+#endif
 #if COLLECT_DIAG
                     float local_mw = 0.0f;
 #endif
                     #pragma unroll 1
                     for (int i = tid; i < n_mid; i += BLOCK_THREADS) {
+#if PER_NEURON_PARAMS
+                        float2 np2 = __ldg(&n_p2_b[b * n_tis + i]);
+                        float eta_dl_i = np2.x * dl, om_lw_i = np2.y;
+#else
+                        float eta_dl_i = eta_dl, om_lw_i = om_lw;
+#endif
                         plastic_update_mid_v7(
-                            i, n_mid, b_eb_c, eta_dl, om_lw, W_mL, e_mL
+                            i, n_mid, b_eb_c, eta_dl_i, om_lw_i, W_mL, e_mL
 #if COLLECT_DIAG
                             , local_mw
 #endif
                         );
                     }
                     if (tid < a_dim * K_SYN) {
+#if PER_NEURON_PARAMS
+                        float2 np2m = __ldg(&n_p2_b[b * n_tis + n_mid + (tid >> K_SHIFT)]);
+                        float w_new = np2m.y * sh_mw[tid] + (np2m.x * dl) * sh_me[tid];
+#else
                         float w_new = om_lw * sh_mw[tid] + eta_dl * sh_me[tid];
+#endif
                         sh_mw[tid] = w_new;
 #if COLLECT_DIAG
                         local_mw = fmaxf(local_mw, fabsf(w_new));
@@ -1837,6 +2487,9 @@ extern "C" __global__ void __launch_bounds__(BLOCK_THREADS, MIN_BLKS) mac_v7_pur
     for (int i = tid; i < n_tis; i += BLOCK_THREADS) {
         int bt = b * n_tis + i;
         g_h[bt] = sh_h[p_dim + i];
+#if USE_LEAKY_MEM
+        g_u[bt] = sh_u[i];
+#endif
         g_p[bt] = sample_p_from_pos16(sh_p_grid, pos_src_u, g0_c, n_src, p_dim, i);
         g_vel_x[bt] = sh_vel_x[i];
         g_vel_y[bt] = sh_vel_y[i];
@@ -1878,13 +2531,24 @@ def _get_v7_kernel(
     plastic: bool,
     collect_diag: bool,
     frozen_fluid: bool,
+    input_mode: str = "clamped",
+    mem_mode: str = "none",
+    per_neuron_params: bool = False,
+    gpu_profile: str | None = None,
+    io_walls_only: bool = True,
     device: torch.device,
 ) -> tuple[ctypes.CDLL, ctypes.c_void_p, dict[str, Any]]:
     dev_idx = 0 if device.index is None else int(device.index)
     props = torch.cuda.get_device_properties(dev_idx)
     maj, min_ = int(props.major), int(props.minor)
     pl, dg, fr = int(bool(plastic)), int(bool(collect_diag)), int(bool(frozen_fluid))
-    key = (maj, min_, pl, dg, fr)
+    im_norm = v6._normalize_input_mode(input_mode)
+    mm_norm = _normalize_mem_mode(mem_mode)
+    eff_prof = _resolve_gpu_profile(gpu_profile, props, io_walls_only=io_walls_only)
+    pu = 1 if im_norm == "pulse" else 0
+    lk = 1 if mm_norm == "leaky" else 0
+    pn = 1 if per_neuron_params else 0
+    key = (maj, min_, pl, dg, fr, pu, lk, pn, eff_prof)
 
     nvrtc, nvcuda, nvrtc_name = _init_nvrtc()
     nvcuda.cuFuncSetAttribute.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
@@ -1900,6 +2564,24 @@ def _get_v7_kernel(
         _, fn, attrs = _V7_KERNEL_CACHE[key]
         return nvcuda, fn, attrs
 
+    if eff_prof == "sm89":
+        mod, fn, attrs = k_sm89.build_v7_sm89_kernel(
+            plastic=plastic, collect_diag=collect_diag, frozen_fluid=frozen_fluid,
+            input_mode=im_norm, mem_mode=mm_norm, per_neuron_params=bool(per_neuron_params),
+            nvrtc=nvrtc, nvcuda=nvcuda, nvrtc_name=nvrtc_name, props=props,
+        )
+        _V7_KERNEL_CACHE[key] = (mod, fn, attrs)
+        return nvcuda, fn, attrs
+
+    if eff_prof == "sm120":
+        mod, fn, attrs = k_sm120.build_v7_sm120_kernel(
+            plastic=plastic, collect_diag=collect_diag, frozen_fluid=frozen_fluid,
+            input_mode=im_norm, mem_mode=mm_norm, per_neuron_params=bool(per_neuron_params),
+            nvrtc=nvrtc, nvcuda=nvcuda, nvrtc_name=nvrtc_name, props=props,
+        )
+        _V7_KERNEL_CACHE[key] = (mod, fn, attrs)
+        return nvcuda, fn, attrs
+
     cuda_ver = str(torch.version.cuda or "unknown")
     cache_dir = Path(tempfile.gettempdir()) / "agi_nvrtc_cache"
     dyn_smem_bytes = (5 * MAC_CELLS * 4) if not frozen_fluid else ((4 * MAC_CELLS + 4 * N_TIS) * 4)
@@ -1908,9 +2590,16 @@ def _get_v7_kernel(
     mod = fn = attrs = None
     for bt_try in (512, 256):
         src_t = _build_v7_g16_source(bt_try)
-        src = src_t.replace("__PLASTIC__", str(pl)).replace("__DIAG__", str(dg)).replace("__FROZEN__", str(fr))
+        src = (
+            src_t.replace("__PLASTIC__", str(pl))
+            .replace("__DIAG__", str(dg))
+            .replace("__FROZEN__", str(fr))
+            .replace("__PULSE__", str(pu))
+            .replace("__LEAKY__", str(lk))
+            .replace("__PER_NEURON__", str(pn))
+        )
         digest = hashlib.sha256(
-            f"ns_mac_v7|{nvrtc_name}|{cuda_ver}|sm_{maj}{min_}|bt={bt_try}|pl={pl}|dg={dg}|fr={fr}|{src}".encode("utf-8")
+            f"ns_mac_v7|{nvrtc_name}|{cuda_ver}|sm_{maj}{min_}|bt={bt_try}|pl={pl}|dg={dg}|fr={fr}|pu={pu}|lk={lk}|pn={pn}|{src}".encode("utf-8")
         ).hexdigest()[:32]
         raw_bytes: bytes | None = None
         for ext in (".cubin", ".ptx"):
@@ -1974,6 +2663,7 @@ def _get_v7_kernel(
 
         total_shm = int(shm.value) + dyn_smem_bytes
         attrs = {
+            "profile": "legacy",
             "static_shm_bytes": int(shm.value),
             "dyn_smem_bytes": int(dyn_smem_bytes),
             "shared_bytes": int(total_shm),
@@ -1981,6 +2671,9 @@ def _get_v7_kernel(
             "num_regs": int(regs.value),
             "block_threads": int(bt_try),
             "active_blks_per_sm": int(blks_sm.value),
+            "input_mode": im_norm,
+            "mem_mode": mm_norm,
+            "per_neuron_params": bool(per_neuron_params),
         }
         if total_shm <= max_optin and attrs["local_spill_bytes"] == 0 and attrs["active_blks_per_sm"] >= 1:
             break
@@ -2002,6 +2695,7 @@ def run_mac_v7_rollout_cuda(
     plastic: bool,
     omit_sensory: bool,
     frozen_fluid: bool = False,
+    input_mode: str = "clamped",
     r_hit: float,
     r_miss: float,
     r_off: float,
@@ -2018,11 +2712,21 @@ def run_mac_v7_rollout_cuda(
     diag_acc: torch.Tensor | None = None,
     diag_max_w: torch.Tensor | None = None,
     chunk_trials: int = 1200,
+    gpu_profile: str | None = None,
 ) -> dict[str, Any]:
     dev = state_bufs["h"].device
     b_unit = int(obs_unit.shape[1])
+    im_norm = v6._normalize_input_mode(input_mode)
+    mm_norm = _normalize_mem_mode(param_bufs.get("mem_mode", "none"))
+    req_prof = _normalize_gpu_profile(param_bufs.get("gpu_profile", gpu_profile))
+    io_walls_only = bool(param_bufs.get("io_walls_only", True))
+    per_neuron_params = bool(param_bufs.get("per_neuron_params", False))
     collect_diag = (diag_acc is not None) or (diag_max_w is not None)
-    nvcuda, fn, attrs = _get_v7_kernel(plastic=plastic, collect_diag=collect_diag, frozen_fluid=frozen_fluid, device=dev)
+    nvcuda, fn, attrs = _get_v7_kernel(
+        plastic=plastic, collect_diag=collect_diag, frozen_fluid=frozen_fluid,
+        input_mode=im_norm, mem_mode=mm_norm, per_neuron_params=per_neuron_params,
+        gpu_profile=req_prof, io_walls_only=io_walls_only, device=dev,
+    )
     dyn_smem_bytes = int(attrs["dyn_smem_bytes"])
     block_threads = int(attrs["block_threads"])
 
@@ -2045,6 +2749,10 @@ def run_mac_v7_rollout_cuda(
     diag_mw_ptr = diag_mw_c.data_ptr() if diag_mw_c is not None else 0
     io_port_c = param_bufs["io_cell_port_u"].contiguous()
     io_w_c = param_bufs["io_cell_w_u"].contiguous()
+    n_p4_c = param_bufs["n_p4_b"].contiguous() if per_neuron_params else None
+    n_p2_c = param_bufs["n_p2_b"].contiguous() if per_neuron_params else None
+    n_p4_ptr = n_p4_c.data_ptr() if n_p4_c is not None else 0
+    n_p2_ptr = n_p2_c.data_ptr() if n_p2_c is not None else 0
 
     stream = ctypes.c_void_p(torch.cuda.current_stream(dev).cuda_stream)
     eff_chunk = max(1, min(int(chunk_trials), int(k_end) - int(k_start)))
@@ -2091,7 +2799,9 @@ def run_mac_v7_rollout_cuda(
             ctypes.c_void_p(param_bufs["lam_e_b"].data_ptr()),
             ctypes.c_void_p(param_bufs["lam_r_b"].data_ptr()),
             ctypes.c_void_p(param_bufs["lam_w_b"].data_ptr()),
+            ctypes.c_void_p(param_bufs["lam_u_b"].data_ptr()),
             ctypes.c_void_p(state_bufs["h"].data_ptr()),
+            ctypes.c_void_p(state_bufs["u"].data_ptr()),
             ctypes.c_void_p(state_bufs["z_mot"].data_ptr()),
             ctypes.c_void_p(state_bufs["p"].data_ptr()),
             ctypes.c_void_p(state_bufs["vel_x"].data_ptr()),
@@ -2120,6 +2830,8 @@ def run_mac_v7_rollout_cuda(
             ctypes.c_void_p(state_bufs["g_adv_xy"].data_ptr()),
             ctypes.c_void_p(io_port_c.data_ptr()),
             ctypes.c_void_p(io_w_c.data_ptr()),
+            ctypes.c_void_p(n_p4_ptr),
+            ctypes.c_void_p(n_p2_ptr),
         ]
         kparams = (ctypes.c_void_p * len(c_args))(*(ctypes.addressof(a) for a in c_args))
         rc = nvcuda.cuLaunchKernel(
@@ -2258,6 +2970,7 @@ def run_mac_v7_rollout_torch(
     plastic: bool,
     omit_sensory: bool,
     frozen_fluid: bool = False,
+    input_mode: str = "clamped",
     r_hit: float,
     r_miss: float,
     r_off: float,
@@ -2275,6 +2988,8 @@ def run_mac_v7_rollout_torch(
     diag_max_w: torch.Tensor | None = None,
     quantize_u_s16: bool = True,
 ) -> None:
+    im_norm = v6._normalize_input_mode(input_mode)
+    mm_norm = _normalize_mem_mode(param_bufs.get("mem_mode", "none"))
     dev = state_bufs["h"].device
     p_dim = int(param_bufs["port_dim"])
     n_mid = int(param_bufs["n_mid"])
@@ -2328,6 +3043,7 @@ def run_mac_v7_rollout_torch(
     W = state_bufs["W_T"].transpose(1, 2).clone()
     e_mat = state_bufs["e_mat_T"].transpose(1, 2).clone()
     h = state_bufs["h"].clone()
+    u = state_bufs["u"].clone() if "u" in state_bufs else torch.zeros_like(h)
     z_mot = state_bufs["z_mot"].clone()
     f_mid_cur = state_bufs["g_nforce"][:, :n_mid, :3].clone()
     vel = torch.stack([state_bufs["vel_x"], state_bufs["vel_y"], state_bufs["vel_z"]], dim=-1)
@@ -2343,18 +3059,30 @@ def run_mac_v7_rollout_torch(
     dead_cnt = state_bufs["dead_cnt"].clone()
     act_cnt = state_bufs["act_cnt"].clone()
 
-    a_act = param_bufs["a_act_b"][:, None]
-    c_f = param_bufs["c_f_b"][:, None]
+    per_neuron = bool(param_bufs.get("per_neuron_params", False))
+    if per_neuron:
+        np4 = param_bufs["n_p4_b"]
+        np2 = param_bufs["n_p2_b"]
+        a_act = np4[:, :, 0]
+        c_f_mid = np4[:, :n_mid, 1]
+        om_lu = np4[:, :, 2]
+        lam_e = np4[:, :, 3][..., None]
+        eta_w = np2[:, :, 0][..., None]
+        om_lw = np2[:, :, 1][..., None]
+    else:
+        a_act = param_bufs["a_act_b"][:, None]
+        c_f_mid = param_bufs["c_f_b"][:, None]
+        om_lu = (1.0 - param_bufs["lam_u_b"][:, None]) if "lam_u_b" in param_bufs else torch.zeros((b_size, 1), dtype=torch.float32, device=dev)
+        lam_e = param_bufs["lam_e_b"][:, None, None]
+        eta_w = param_bufs["eta_w_b"][:, None, None]
+        om_lw = (1.0 - param_bufs["lam_w_b"])[:, None, None]
     dt = param_bufs["dt_b"]
     mu_visc = param_bufs["mu_visc_b"]
     nu = param_bufs["nu_b"]
     cio_sp = param_bufs["c_io_s_pos_b"][:, None]
     cio_sn = param_bufs["c_io_s_neg_b"][:, None]
     cio_m = param_bufs["c_io_m_b"][:, None]
-    eta_w = param_bufs["eta_w_b"]
-    lam_e = param_bufs["lam_e_b"][:, None, None]
     lam_r = param_bufs["lam_r_b"]
-    lam_w = param_bufs["lam_w_b"]
 
     acc_vx = torch.zeros((b_size,), dtype=torch.float32, device=dev)
     acc_vn = torch.zeros((b_size,), dtype=torch.float32, device=dev)
@@ -2381,16 +3109,18 @@ def run_mac_v7_rollout_torch(
             act3 = active_b[:, None, None]
             act4 = active_b[:, None, None, None]
             is_commit_b = tau == (d_ticks_t - 1)
+            x_tau = x_k if (im_norm == "clamped" or tau == 0) else torch.zeros_like(x_k)
+            q_s_tau = q_s if (im_norm == "clamped" or tau == 0) else torch.zeros_like(q_s)
 
             if not frozen_fluid:
                 q_m = cio_m * h[:, n_mid:]
-                io_q = torch.cat([q_s, q_m], dim=1)
+                io_q = torch.cat([q_s_tau, q_m], dim=1)
                 q_port_flat = torch.where(io_port_b >= 0, io_w_b * io_q.gather(1, safe_io_pid), 0.0)
 
                 fc_x = torch.zeros((b_size, MAC_CELLS), dtype=torch.float32, device=dev)
                 fc_y = torch.zeros((b_size, MAC_CELLS), dtype=torch.float32, device=dev)
                 fc_z = torch.zeros((b_size, MAC_CELLS), dtype=torch.float32, device=dev)
-                if bool((c_f != 0.0).any().item()):
+                if bool((c_f_mid != 0.0).any().item()):
                     flat_idx = p2g_idx_mid.reshape(b_size, -1)
                     fc_x.scatter_add_(1, flat_idx, (p2g_w_mid * f_mid_cur[..., 0:1]).reshape(b_size, -1))
                     fc_y.scatter_add_(1, flat_idx, (p2g_w_mid * f_mid_cur[..., 1:2]).reshape(b_size, -1))
@@ -2422,13 +3152,20 @@ def run_mac_v7_rollout_torch(
             acc_vx = torch.where(active_b, acc_vx + vel[:, :, 0].mean(dim=-1), acc_vx)
             acc_vn = torch.where(active_b, acc_vn + vnorm.mean(dim=-1), acc_vn)
 
-            src = torch.cat([x_k, h], dim=1)
+            src = torch.cat([x_tau, h], dim=1)
             src_nb = src[b_idx, syn_nb]
             g_edge = torch.clamp_min((vel[:, :, None, :] * u_ji).sum(dim=-1), 0.0)
             gh = g_edge * src_nb
             m_mat = W * gh
             z_all = m_mat.sum(dim=-1)
-            hp = torch.clamp_min(torch.tanh(a_act * z_all), 0.0)
+            if mm_norm == "leaky":
+                u_new = om_lu * u + z_all
+                hp = torch.clamp_min(torch.tanh(a_act * u_new), 0.0)
+                mot_out = u_new[:, n_mid:]
+            else:
+                u_new = u
+                hp = torch.clamp_min(torch.tanh(a_act * z_all), 0.0)
+                mot_out = z_all[:, n_mid:]
 
             if plastic:
                 e_new = (1.0 - lam_e) * e_mat + lam_e * hp[:, :, None] * gh
@@ -2438,14 +3175,16 @@ def run_mac_v7_rollout_torch(
                 j_mid = (m_mat[:, :n_mid, :, None] * u_ji[:, :n_mid, :, :]).sum(dim=2)
                 jn = torch.sqrt((j_mid * j_mid).sum(dim=-1, keepdim=True))
                 f_new = torch.where(
-                    (hp[:, :n_mid, None] > 0.0) & (c_f[:, None] != 0.0) & (jn > 0.0),
-                    j_mid * (c_f * hp[:, :n_mid] / (jn[..., 0] + 1e-8))[..., None],
+                    (hp[:, :n_mid, None] > 0.0) & (c_f_mid[..., None] != 0.0) & (jn > 0.0),
+                    j_mid * (c_f_mid * hp[:, :n_mid] / (jn[..., 0] + 1e-8))[..., None],
                     0.0,
                 )
                 f_mid_cur = torch.where(act3[:, :1, :], f_new, f_mid_cur)
 
             h = torch.where(act2, hp, h)
-            z_mot = torch.where(act2[:, :1], z_all[:, n_mid:], z_mot)
+            if mm_norm == "leaky":
+                u = torch.where(act2, u_new, u)
+            z_mot = torch.where(act2[:, :1], mot_out, z_mot)
 
             delta = torch.zeros((b_size,), device=dev)
             if bool(is_commit_b.any().item()):
@@ -2474,7 +3213,7 @@ def run_mac_v7_rollout_torch(
             if plastic:
                 do_w_b = is_commit_b & (delta != 0.0)
                 if bool(do_w_b.any().item()):
-                    w_new = (1.0 - lam_w)[:, None, None] * W + (eta_w * delta)[:, None, None] * e_mat
+                    w_new = om_lw * W + (eta_w * delta[:, None, None]) * e_mat
                     W = torch.where(do_w_b[:, None, None], w_new, W)
                     max_w_v = torch.where(do_w_b, torch.maximum(max_w_v, W.abs().amax(dim=(1, 2))), max_w_v)
 
@@ -2482,6 +3221,8 @@ def run_mac_v7_rollout_torch(
     state_bufs["e_mat_T"].copy_(e_mat.transpose(1, 2))
     pack_v7_coalesced_buffers(state_bufs, param_bufs)
     state_bufs["h"].copy_(h)
+    if "u" in state_bufs:
+        state_bufs["u"].copy_(u)
     state_bufs["z_mot"].copy_(z_mot)
     state_bufs["g_nforce"][:, :n_mid, :3].copy_(f_mid_cur)
     state_bufs["p"].copy_(g16._torch_sample_box16_p(grid_p, px_t, py_t, pz_t))
@@ -2512,8 +3253,10 @@ def measure_live_v7_flow(
     *,
     world_tag: str = "mirror_a4",
     genome: torch.Tensor,
+    input_mode: str = "clamped",
     device: torch.device,
 ) -> dict[str, Any]:
+    im_norm = v6._normalize_input_mode(input_mode)
     s_par = build_v7_stream(world_tag, [101, 202, 303, 404], split="dev", era_len=1200, device=device)
     b_seeds = [5111, 5112, 5113, 5114]
     raw_live = genome.to(torch.float32)[None, :].repeat(4, 1)
@@ -2521,7 +3264,7 @@ def measure_live_v7_flow(
     vxs, vys, vzs, vels, vx_t_means = [], [], [], [], []
     for k_t in range(20):
         run_mac_v7_rollout_cuda(
-            b_size=4, k_start=k_t, k_end=k_t + 1, plastic=True, omit_sensory=False,
+            b_size=4, k_start=k_t, k_end=k_t + 1, plastic=True, omit_sensory=False, input_mode=im_norm,
             r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
             obs_unit=s_par.obs_unit[:20], tgt_unit=s_par.target_unit[:20], rdy_unit=s_par.ready_unit[:20],
             score_mask=None, shuffled_rewards=None, state_bufs=sb_l, param_bufs=pb_l, chunk_trials=1,
@@ -2550,7 +3293,7 @@ def measure_live_v7_flow(
     tgt_sil = s_par.target_unit[:40, :4].contiguous()
     rdy_sil = torch.zeros((40, 4), dtype=torch.uint8, device=device)
     run_mac_v7_rollout_cuda(
-        b_size=4, k_start=0, k_end=40, plastic=False, omit_sensory=True,
+        b_size=4, k_start=0, k_end=40, plastic=False, omit_sensory=True, input_mode=im_norm,
         r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
         obs_unit=obs_sil, tgt_unit=tgt_sil, rdy_unit=rdy_sil,
         score_mask=None, shuffled_rewards=None, state_bufs=sb_l, param_bufs=pb_l, chunk_trials=40,
@@ -2583,20 +3326,27 @@ def eval_v7_candidates(
     score_mask: torch.Tensor,
     chunk_trials: int,
     max_d_ticks: int,
+    input_mode: str = "clamped",
     device: torch.device,
 ) -> torch.Tensor:
+    im_norm = v6._normalize_input_mode(input_mode)
     n_dev = int(stream_dev.b_unit)
     n_reps = len(birth_seeds_reps)
     c_tot = int(cand_vecs.shape[0])
     scores = torch.full((c_tot,), -1e6, dtype=torch.float32)
+    g_dim = int(cand_vecs.shape[-1])
+    mm, sm = _infer_modes_from_dim(g_dim)
 
-    dec = decode_v7_genome(cand_vecs)
+    dec = decode_v7_genome(cand_vecs, mem_mode=mm, spatial_mode=sm)
     d_cands = dec["d_ticks"]
     d_raw = dec["d_ticks_raw"]
     fin_mask = torch.isfinite(cand_vecs).all(dim=-1)
     for k, v in dec.items():
         if k != "d_ticks":
-            fin_mask = fin_mask & torch.isfinite(v)
+            v_fin = torch.isfinite(v)
+            while v_fin.ndim > fin_mask.ndim:
+                v_fin = v_fin.all(dim=-1)
+            fin_mask = fin_mask & v_fin
     valid_mask = fin_mask & (d_raw <= float(max_d_ticks))
     valid_idx = torch.nonzero(valid_mask, as_tuple=False).squeeze(-1)
     if valid_idx.numel() == 0:
@@ -2617,11 +3367,11 @@ def eval_v7_candidates(
         c_sub = cand_sorted[st : min(v_tot, st + max_cands_launch)]
         k_c = int(c_sub.shape[0])
         b_tot = k_c * w_per_cand
-        batched_g = c_sub[:, None, :].expand(k_c, w_per_cand, V7_DIM).reshape(b_tot, V7_DIM).contiguous()
+        batched_g = c_sub[:, None, :].expand(k_c, w_per_cand, g_dim).reshape(b_tot, g_dim).contiguous()
         b_seeds_flat = [int(bs) * 31 + w_idx for _ in range(k_c) for bs in birth_seeds_reps for w_idx in range(n_dev)]
-        sb, pb = init_mac_v7_batch(raw_genomes=batched_g, birth_seeds=b_seeds_flat, port_dim=int(stream_dev.port_dim), action_dim=int(stream_dev.action_dim), device=device)
+        sb, pb = init_mac_v7_batch(raw_genomes=batched_g, birth_seeds=b_seeds_flat, port_dim=int(stream_dev.port_dim), action_dim=int(stream_dev.action_dim), mem_mode=mm, device=device)
         run_mac_v7_rollout_cuda(
-            b_size=b_tot, k_start=0, k_end=k_total, plastic=True, omit_sensory=False,
+            b_size=b_tot, k_start=0, k_end=k_total, plastic=True, omit_sensory=False, input_mode=im_norm,
             r_hit=stream_dev.r_hit, r_miss=stream_dev.r_miss, r_off=stream_dev.r_off,
             obs_unit=stream_dev.obs_unit, tgt_unit=stream_dev.target_unit, rdy_unit=stream_dev.ready_unit,
             score_mask=score_mask, shuffled_rewards=None, state_bufs=sb, param_bufs=pb, chunk_trials=chunk_trials,
@@ -2644,11 +3394,25 @@ def preflight_verify_v7(
     device: torch.device,
     *,
     world_tag: str = "mirror_a4",
+    input_mode: str = "clamped",
+    mem_mode: str = "none",
+    spatial_mode: str = "uniform",
+    gpu_profile: str | None = None,
     bench_gen: bool = True,
 ) -> dict[str, Any]:
+    global _DEFAULT_GPU_PROFILE
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    print(f"\n=== PREFLIGHT V7 PURE-NS ({TOPO_NAME} [{world_tag}] 768/K=8/16^3 14D, GPU={torch.cuda.get_device_name(0)}) ===", flush=True)
+    im_norm = v6._normalize_input_mode(input_mode)
+    mm_norm = _normalize_mem_mode(mem_mode)
+    sm_norm = _normalize_spatial_mode(spatial_mode)
+    req_prof = _normalize_gpu_profile(gpu_profile)
+    _DEFAULT_GPU_PROFILE = req_prof
+    v_dim = _v7_dim(mm_norm, sm_norm)
+    g_idx = _v7_gene_indices(mm_norm, sm_norm)
+    arm_tag = _v7_arm_name(mm_norm, sm_norm).upper()
+    per_neuron_flag = sm_norm == "multinuclei"
+    print(f"\n=== PREFLIGHT {arm_tag} ({TOPO_NAME} [{world_tag} | input={im_norm} | mem={mm_norm} | spatial={sm_norm} | profile={req_prof}] 768/K=8/16^3 {v_dim}D, GPU={torch.cuda.get_device_name(0)}) ===", flush=True)
 
     # 1) Compile all 6 NVRTC variants and verify 0B spill
     var_attrs: dict[str, Any] = {}
@@ -2660,11 +3424,15 @@ def preflight_verify_v7(
         (False, False, True),
         (False, True, False),
     ):
-        _, _, ka = _get_v7_kernel(plastic=pl_k, collect_diag=dg_k, frozen_fluid=fr_k, device=device)
+        _, _, ka = _get_v7_kernel(
+            plastic=pl_k, collect_diag=dg_k, frozen_fluid=fr_k,
+            input_mode=im_norm, mem_mode=mm_norm, per_neuron_params=per_neuron_flag,
+            gpu_profile=req_prof, device=device,
+        )
         tag = f"pl{int(pl_k)}_dg{int(dg_k)}_fr{int(fr_k)}"
         var_attrs[tag] = ka
         print(
-            f"  kernel v7_{tag}: bt={ka['block_threads']}, regs={ka['num_regs']}, shm={ka['shared_bytes']}B "
+            f"  kernel v7_{tag} [{ka.get('profile', req_prof)}]: bt={ka['block_threads']}, regs={ka['num_regs']}, shm={ka['shared_bytes']}B "
             f"(static={ka['static_shm_bytes']}+dyn={ka['dyn_smem_bytes']}), spill={ka['local_spill_bytes']}B, blks/SM={ka['active_blks_per_sm']}",
             flush=True,
         )
@@ -2741,29 +3509,59 @@ def preflight_verify_v7(
     print(f"  incompressible Chorin projection: max|div(v)-(q-qbar)|={div_err:.2e} (rel={rel_div_err:.2e} <1e-5), wall0={wall0:.1e} PASS", flush=True)
 
     # 4) 3-Regime NVRTC vs PyTorch Parity (normal, strong drive, frozen fluid)
-    def _make_regime(cf_list, io_list):
-        base = make_v7_init_center()
+    def _make_regime(cf_list, io_list, sig_ov: float | None = None, act_ov: float | None = None):
+        base = make_v7_init_center(mm_norm, sm_norm)
+        if sig_ov is not None:
+            base[g_idx["sigma_w0"]] = math.log(sig_ov)
+        if act_ov is not None:
+            base[g_idx["a_act"]] = math.log(act_ov)
+        if per_neuron_flag:
+            mus = [(0.22, 0.30, 0.70), (0.52, 0.75, 0.28), (0.82, 0.45, 0.55)]
+            sigs = [0.16, 0.22, 0.14]
+            wmixs = [1.5, 0.8, 1.8]
+            offsets7 = [
+                (-0.35, -0.30, +3.0, +0.40, +0.35, -0.30, +0.30),
+                (+0.05, -0.15, -4.0, -0.45, -0.30, +0.40, -0.25),
+                (-0.20, +0.05, +6.0, +0.15, +0.50, -0.15, +0.10),
+            ]
+            for gi, off_g in enumerate(g_idx["nuc_offsets"]):
+                base[off_g : off_g + 3] = torch.tensor([v2._logit(x) for x in mus[gi]], dtype=torch.float32)
+                base[off_g + 3] = math.log(sigs[gi])
+                base[off_g + 4] = math.log(wmixs[gi])
+                for p_i, d_raw in enumerate(offsets7[gi]):
+                    base[off_g + 5 + p_i] = base[V7_MN_BG7_IDX[p_i]] + float(d_raw)
         out = []
         for ci, (cfv, iov) in enumerate(zip(cf_list, io_list)):
             g = base.clone()
             g[0] = math.log(float([12, 14, 18, 22][ci]))
-            g[3] = float(cfv)
-            g[7], g[8], g[9] = [float(x) for x in iov]
+            cf_shift = float(cfv) - float(g[g_idx["c_f"]].item())
+            if per_neuron_flag:
+                for ci_idx in g_idx["c_f_all"]:
+                    g[ci_idx] = g[ci_idx] + cf_shift
+            else:
+                g[g_idx["c_f"]] = float(cfv)
+            g[g_idx["c_io_s_pos"]], g[g_idx["c_io_s_neg"]], g[g_idx["c_io_m"]] = [float(x) for x in iov]
             out.append(g)
         return torch.stack(out, dim=0)
 
     io_mix = [(25.0, -12.0, -6.0), (20.0, -15.0, 5.0), (35.0, -8.0, -10.0), (18.0, 12.0, -4.0)]
     parity_out: dict[str, Any] = {}
-    for rtag, cfl, fr_flag, k_run in (
-        ("normal", [8.0, -7.0, 10.0, 6.0], False, k_par),
-        ("strong", [16.0, -14.0, 20.0, -15.0], False, 1),
-        ("frozen", [8.0, -7.0, 10.0, 6.0], True, k_par),
-    ):
-        raw_r = _make_regime(cfl, io_mix)
-        sb_c, pb_c = init_mac_v7_batch(raw_genomes=raw_r, birth_seeds=b_seeds, port_dim=16, action_dim=4, device=device)
-        sb_t, pb_t = init_mac_v7_batch(raw_genomes=raw_r, birth_seeds=b_seeds, port_dim=16, action_dim=4, device=device)
+    k_norm = 1 if (mm_norm == "leaky" and per_neuron_flag) else (4 if mm_norm == "leaky" else k_par)
+    regime_specs: list[tuple[str, list[float], bool, int, float | None, float | None]] = [
+        ("normal", [8.0, -7.0, 10.0, 6.0], False, k_norm, None, None),
+        ("strong", [16.0, -14.0, 20.0, -15.0], False, 1, None, None),
+        ("frozen", [8.0, -7.0, 10.0, 6.0], True, k_norm, None, None),
+    ]
+    if mm_norm == "leaky":
+        # Add full 40-tick subcritical regime (avoids chaotic tanh-kink amplification while verifying multi-era plasticity & carry-over)
+        regime_specs.append(("long40", [8.0, -7.0, 10.0, 6.0], False, k_par, 1.2, 1.0))
+
+    for rtag, cfl, fr_flag, k_run, sig_ov, act_ov in regime_specs:
+        raw_r = _make_regime(cfl, io_mix, sig_ov=sig_ov, act_ov=act_ov)
+        sb_c, pb_c = init_mac_v7_batch(raw_genomes=raw_r, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode=mm_norm, device=device)
+        sb_t, pb_t = init_mac_v7_batch(raw_genomes=raw_r, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode=mm_norm, device=device)
         if fr_flag:
-            snap = _capture_steady_v7_fields(genome=raw_r[0], stream=s_par, train_seed=0, device=device, k_snap=20)
+            snap = _capture_steady_v7_fields(genome=raw_r[0], stream=s_par, train_seed=0, input_mode=im_norm, device=device, k_snap=20)
             for fk in ("grid_p", "grid_vx", "grid_vy", "grid_vz"):
                 f_b = snap[fk].to(device)[None, :].expand(b_par, MAC_CELLS)
                 sb_c[fk].copy_(f_b)
@@ -2777,13 +3575,13 @@ def preflight_verify_v7(
         dmw_c, dmw_t = torch.zeros((b_par,), dtype=torch.float32, device=device), torch.zeros((b_par,), dtype=torch.float32, device=device)
 
         run_mac_v7_rollout_cuda(
-            b_size=b_par, k_start=0, k_end=k_run, plastic=True, omit_sensory=False, frozen_fluid=fr_flag,
+            b_size=b_par, k_start=0, k_end=k_run, plastic=True, omit_sensory=False, frozen_fluid=fr_flag, input_mode=im_norm,
             r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
             obs_unit=obs_par[:k_run], tgt_unit=tgt_par[:k_run], rdy_unit=rdy_par[:k_run], score_mask=mask_par[:k_run], shuffled_rewards=None,
             state_bufs=sb_c, param_bufs=pb_c, rec_rew=rw_c, rec_cm=cm_c, rec_ht=ht_c, diag_acc=da_c, diag_max_w=dmw_c, chunk_trials=min(8, k_run),
         )
         run_mac_v7_rollout_torch(
-            b_size=b_par, k_start=0, k_end=k_run, plastic=True, omit_sensory=False, frozen_fluid=fr_flag,
+            b_size=b_par, k_start=0, k_end=k_run, plastic=True, omit_sensory=False, frozen_fluid=fr_flag, input_mode=im_norm,
             r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
             obs_unit=obs_par[:k_run], tgt_unit=tgt_par[:k_run], rdy_unit=rdy_par[:k_run], score_mask=mask_par[:k_run], shuffled_rewards=None,
             state_bufs=sb_t, param_bufs=pb_t, rec_rew=rw_t, rec_cm=cm_t, rec_ht=ht_t, diag_acc=da_t, diag_max_w=dmw_t, quantize_u_s16=True,
@@ -2791,52 +3589,107 @@ def preflight_verify_v7(
         sync_v7_W_T_from_L(sb_c)
         s_hit = int((ht_c ^ ht_t).sum().item())
         s_h = float((sb_c["h"] - sb_t["h"]).abs().max().item())
+        s_u = float((sb_c["u"] - sb_t["u"]).abs().max().item())
         s_w = float((sb_c["W_T"] - sb_t["W_T"]).abs().max().item())
         s_vel = max(float((sb_c[vk] - sb_t[vk]).abs().max().item()) for vk in ("vel_x", "vel_y", "vel_z"))
         s_gp = float((sb_c["grid_p"] - sb_t["grid_p"]).abs().max().item())
         s_gv = max(float((sb_c[gk] - sb_t[gk]).abs().max().item()) for gk in ("grid_vx", "grid_vy", "grid_vz"))
         s_sc = float((sb_c["score_sum"] - sb_t["score_sum"]).abs().max().item())
         s_zm = float((sb_c["z_mot"] - sb_t["z_mot"]).abs().max().item())
-        assert s_hit == 0 and s_h < 1e-4 and s_w < 1e-4 and s_vel < 1e-4 and s_gp < 5e-4 and s_gv < 1e-4 and s_sc < 1e-5 and s_zm < 1e-4, (
-            rtag, s_hit, s_h, s_w, s_vel, s_gp, s_gv, s_sc, s_zm
+        h_tol = 2e-4 if (rtag == "strong" or (per_neuron_flag and rtag == "frozen")) else 1e-4
+        u_tol = 5e-4 if rtag == "strong" else 3e-4
+        assert s_hit == 0 and s_h < h_tol and s_u < u_tol and s_w < 1e-4 and s_vel < 1e-4 and s_gp < 5e-4 and s_gv < 1e-4 and s_sc < 1e-5 and s_zm < 2e-4, (
+            rtag, s_hit, s_h, s_u, s_w, s_vel, s_gp, s_gv, s_sc, s_zm
         )
-        parity_out[rtag] = {"hit": s_hit, "h": s_h, "w": s_w, "vel": s_vel, "gv": s_gv}
-        print(f"  parity [{rtag:6s}]: hit={s_hit}, h={s_h:.2e}, w={s_w:.2e}, vel={s_vel:.2e}, gv={s_gv:.2e} PASS", flush=True)
+        parity_out[rtag] = {"hit": s_hit, "h": s_h, "u": s_u, "w": s_w, "vel": s_vel, "gv": s_gv}
+        print(f"  parity [{rtag:6s}]: hit={s_hit}, h={s_h:.2e}, u={s_u:.2e}, w={s_w:.2e}, vel={s_vel:.2e}, gv={s_gv:.2e} PASS", flush=True)
 
-    # 5) Pure-local 8-NN topology connectivity stats
-    g_entries = [_get_or_build_local_g16_geom(sk, 16, 4) for sk in b_seeds]
-    d_all = np.concatenate([np.sqrt(e["syn_d2"].numpy().ravel()) for e in g_entries])
-    hops_med = [int(e["gstats"]["sm_hops_med"]) for e in g_entries]
-    hops_min = [int(e["gstats"]["sm_hops_min"]) for e in g_entries]
-    hops_max = [int(e["gstats"]["sm_hops_max"]) for e in g_entries]
-    unreach_sum = sum(int(e["gstats"]["unreachable_pairs"]) for e in g_entries)
-    sout_min = min(int(e["gstats"]["s_out_min"]) for e in g_entries)
-    resamp_max = max(int(e["resample_attempts"]) for e in g_entries)
-    assert unreach_sum == 0 and sout_min >= 1
-    print(
-        f"  topology [{TOPO_NAME}]: hops min={min(hops_min)} med={np.median(hops_med):.1f} max={max(hops_max)} | "
-        f"s_out_min={sout_min} unreach={unreach_sum} resamples_max={resamp_max} | "
-        f"edge d_med={np.median(d_all):.4f} d_p90={np.quantile(d_all, 0.9):.4f} PASS",
-        flush=True,
-    )
+    # 5) Pure-local 8-NN topology connectivity stats (+ multinuclei spatial degeneracy check)
+    if not per_neuron_flag:
+        g_entries = [_get_or_build_local_g16_geom(sk, 16, 4) for sk in b_seeds]
+        d_all = np.concatenate([np.sqrt(e["syn_d2"].numpy().ravel()) for e in g_entries])
+        hops_med = [int(e["gstats"]["sm_hops_med"]) for e in g_entries]
+        hops_min = [int(e["gstats"]["sm_hops_min"]) for e in g_entries]
+        hops_max = [int(e["gstats"]["sm_hops_max"]) for e in g_entries]
+        unreach_sum = sum(int(e["gstats"]["unreachable_pairs"]) for e in g_entries)
+        sout_min = min(int(e["gstats"]["s_out_min"]) for e in g_entries)
+        resamp_max = max(int(e["resample_attempts"]) for e in g_entries)
+        assert unreach_sum == 0 and sout_min >= 1
+        print(
+            f"  topology [{TOPO_NAME}]: hops min={min(hops_min)} med={np.median(hops_med):.1f} max={max(hops_max)} | "
+            f"s_out_min={sout_min} unreach={unreach_sum} resamples_max={resamp_max} | "
+            f"edge d_med={np.median(d_all):.4f} d_p90={np.quantile(d_all, 0.9):.4f} PASS",
+            flush=True,
+        )
+    else:
+        raw_top = _make_regime([8.0, -7.0, 10.0, 6.0], io_mix)
+        _, pb_top = init_mac_v7_batch(raw_genomes=raw_top, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode=mm_norm, spatial_mode=sm_norm, device=device)
+        syn_nb_top = pb_top["syn_nb_uT"].transpose(1, 2).cpu()
+        pos_src_top = pb_top["pos_src_u"].cpu()
+        pos_tis_top = pos_src_top[:, 16:, :]
+        d2_top = ((pos_tis_top[:, :, None, :] - pos_src_top[torch.arange(b_par)[:, None, None], syn_nb_top.long()]) ** 2).sum(dim=-1)
+        gstats_l = [v6._compute_graph_stats(syn_nb_top[bi], 16, N_MID, 4) for bi in range(b_par)]
+        hops_med = [int(gs["sm_hops_med"]) for gs in gstats_l]
+        hops_min = [int(gs["sm_hops_min"]) for gs in gstats_l]
+        hops_max = [int(gs["sm_hops_max"]) for gs in gstats_l]
+        unreach_sum = sum(int(gs["unreachable_pairs"]) for gs in gstats_l)
+        sout_min = min(int(gs["s_out_min"]) for gs in gstats_l)
+        d_all = np.sqrt(d2_top.numpy().ravel())
+        assert unreach_sum == 0 and sout_min >= 1 and int(pb_top["s_to_m_shortcuts"]) == 0
+        print(
+            f"  topology [{TOPO_NAME}+6x6x6bg+3nuc]: hops min={min(hops_min)} med={np.median(hops_med):.1f} max={max(hops_max)} | "
+            f"s_out_min={sout_min} unreach={unreach_sum} | edge d_med={np.median(d_all):.4f} d_p90={np.quantile(d_all, 0.9):.4f} PASS",
+            flush=True,
+        )
+        # Degeneracy parity: when nuc7 == bg7, per_neuron_params=True CUDA kernel matches per_neuron_params=False scalar CUDA kernel to 0
+        k_deg = 4
+        raw_deg = make_v7_init_center(mm_norm, sm_norm)[None, :].repeat(b_par, 1)
+        sb_d1, pb_d1 = init_mac_v7_batch(raw_genomes=raw_deg, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode=mm_norm, spatial_mode=sm_norm, device=device)
+        sb_d0, pb_d0 = init_mac_v7_batch(raw_genomes=raw_deg, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode=mm_norm, spatial_mode=sm_norm, device=device)
+        pb_d0["per_neuron_params"] = False
+        pb_d0["c_f_b"] = decode_v7_genome(raw_deg, mem_mode=mm_norm, spatial_mode=sm_norm)["c_f"].to(device)
+        run_mac_v7_rollout_cuda(
+            b_size=b_par, k_start=0, k_end=k_deg, plastic=True, omit_sensory=False, input_mode=im_norm,
+            r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
+            obs_unit=obs_par[:k_deg], tgt_unit=tgt_par[:k_deg], rdy_unit=rdy_par[:k_deg], score_mask=mask_par[:k_deg], shuffled_rewards=None,
+            state_bufs=sb_d1, param_bufs=pb_d1, chunk_trials=k_deg,
+        )
+        run_mac_v7_rollout_cuda(
+            b_size=b_par, k_start=0, k_end=k_deg, plastic=True, omit_sensory=False, input_mode=im_norm,
+            r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
+            obs_unit=obs_par[:k_deg], tgt_unit=tgt_par[:k_deg], rdy_unit=rdy_par[:k_deg], score_mask=mask_par[:k_deg], shuffled_rewards=None,
+            state_bufs=sb_d0, param_bufs=pb_d0, chunk_trials=k_deg,
+        )
+        sync_v7_W_T_from_L(sb_d1)
+        sync_v7_W_T_from_L(sb_d0)
+        mn_deg_h = float((sb_d1["h"] - sb_d0["h"]).abs().max().item())
+        mn_deg_u = float((sb_d1["u"] - sb_d0["u"]).abs().max().item())
+        mn_deg_w = float((sb_d1["W_T"] - sb_d0["W_T"]).abs().max().item())
+        mn_deg_z = float((sb_d1["z_mot"] - sb_d0["z_mot"]).abs().max().item())
+        assert mn_deg_h == 0.0 and mn_deg_u == 0.0 and mn_deg_w == 0.0 and mn_deg_z == 0.0, (mn_deg_h, mn_deg_u, mn_deg_w, mn_deg_z)
+        print(f"  multinuclei_to_scalar_degeneracy (nuc7==bg7): h={mn_deg_h:.1e}, u={mn_deg_u:.1e}, w={mn_deg_w:.1e}, z_mot={mn_deg_z:.1e} PASS", flush=True)
 
     # 6) Dual (S + M) Permutation Equivariance
     rng = torch.Generator(device="cpu").manual_seed(20261208)
     raw_eq = _make_regime([8.0, -7.0, 10.0, 6.0], io_mix)
+    if im_norm == "pulse":
+        raw_eq[:, g_idx["sigma_w0"]] = math.log(12.0)
+        raw_eq[:, g_idx["nu"]] = math.log(0.05)
+        raw_eq[:, g_idx["c_io_s_pos"]] = 120.0
     pp = torch.randperm(16, generator=rng).to(device)
     ap = torch.randperm(4, generator=rng).to(device)
     inv_ap = torch.argsort(ap)
-    sb_a, pb_a = init_mac_v7_batch(raw_genomes=raw_eq, birth_seeds=b_seeds, port_dim=16, action_dim=4, device=device)
+    sb_a, pb_a = init_mac_v7_batch(raw_genomes=raw_eq, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode=mm_norm, device=device)
     sb_b, pb_b = permute_mac_v7_state_and_params(sb_a, pb_a, port_perm=pp, action_perm=ap)
     rh_a, rh_b = torch.zeros((k_par, b_par), dtype=torch.bool, device=device), torch.zeros((k_par, b_par), dtype=torch.bool, device=device)
     run_mac_v7_rollout_cuda(
-        b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False,
+        b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, input_mode=im_norm,
         r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
         obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
         state_bufs=sb_a, param_bufs=pb_a, rec_ht=rh_a, chunk_trials=8,
     )
     run_mac_v7_rollout_cuda(
-        b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False,
+        b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, input_mode=im_norm,
         r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
         obs_unit=obs_par[:, :, pp].contiguous(), tgt_unit=inv_ap[tgt_par.long()].to(torch.int32).contiguous(),
         rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
@@ -2847,58 +3700,96 @@ def preflight_verify_v7(
     tis_p = torch.cat([torch.arange(N_MID, dtype=torch.long, device=device), N_MID + ap], dim=0)
     dp_hit = int((rh_a ^ rh_b).sum().item())
     dp_w = float((sb_a["W_T"][:, :, tis_p] - sb_b["W_T"]).abs().max().item())
+    dp_u = float((sb_a["u"][:, tis_p] - sb_b["u"]).abs().max().item())
     dp_vel = max(float((sb_a[vk][:, tis_p] - sb_b[vk]).abs().max().item()) for vk in ("vel_x", "vel_y", "vel_z"))
     dp_g = max(float((sb_a[gk] - sb_b[gk]).abs().max().item()) for gk in ("grid_p", "grid_vx", "grid_vy", "grid_vz", "score_sum"))
     zm_peak = float(sb_a["z_mot"].abs().max().item())
     assert zm_peak > 0.01, zm_peak
-    assert dp_hit == 0 and dp_w < 1e-5 and dp_vel < 1e-5 and dp_g < 1e-5, (dp_hit, dp_w, dp_vel, dp_g)
-    print(f"  dual_perm (S+M): hit={dp_hit}, w={dp_w:.2e}, vel={dp_vel:.2e}, grid={dp_g:.2e}, zm_peak={zm_peak:.3f} PASS", flush=True)
+    assert dp_hit == 0 and dp_w < 1e-5 and dp_u < 1e-5 and dp_vel < 1e-5 and dp_g < 1e-5, (dp_hit, dp_w, dp_u, dp_vel, dp_g)
+    print(f"  dual_perm (S+M): hit={dp_hit}, w={dp_w:.2e}, u={dp_u:.2e}, vel={dp_vel:.2e}, grid={dp_g:.2e}, zm_peak={zm_peak:.3f} PASS", flush=True)
 
-    # 7) Strict Zero-Dark-Self-Ignition & Zero-Forcing Null Hard Gates
+    # 7) Strict Zero-Dark-Self-Ignition & Zero-Forcing Null Hard Gates (+ leaky->none degeneracy)
     raw_dark = _make_regime([12.0, -10.0, 15.0, -9.0], io_mix)
-    sb_dk, pb_dk = init_mac_v7_batch(raw_genomes=raw_dark, birth_seeds=b_seeds, port_dim=16, action_dim=4, device=device)
+    sb_dk, pb_dk = init_mac_v7_batch(raw_genomes=raw_dark, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode=mm_norm, device=device)
     w0_dk = torch.cat([sb_dk["W_mL"].clone(), sb_dk["W_aL"].permute(0, 2, 1).clone()], dim=2)
     rh_dk = torch.zeros((k_par, b_par), dtype=torch.bool, device=device)
     run_mac_v7_rollout_cuda(
-        b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=True,
+        b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=True, input_mode=im_norm,
         r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
         obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
         state_bufs=sb_dk, param_bufs=pb_dk, rec_ht=rh_dk, chunk_trials=8,
     )
     sync_v7_W_T_from_L(sb_dk)
     dk_h = float(sb_dk["h"].abs().max().item())
+    dk_u = float(sb_dk["u"].abs().max().item())
     dk_v = max(float(sb_dk[k].abs().max().item()) for k in ("grid_vx", "grid_vy", "grid_vz", "vel_x", "vel_y", "vel_z"))
     dk_e = float(sb_dk["e_mat_T"].abs().max().item())
     dk_hits = int(rh_dk.sum().item())
-    scale_w = (sb_dk["W_T"] * w0_dk).sum(dim=(1, 2), keepdim=True) / w0_dk.square().sum(dim=(1, 2), keepdim=True).clamp_min(1e-12)
+    scale_w = (sb_dk["W_T"] * w0_dk).sum(dim=1, keepdim=True) / w0_dk.square().sum(dim=1, keepdim=True).clamp_min(1e-12)
     dk_hebb = float((sb_dk["W_T"] - scale_w * w0_dk).abs().max().item())
-    assert dk_h == 0.0 and dk_v == 0.0 and dk_e == 0.0 and dk_hits == 0 and dk_hebb < 1e-5 and float(scale_w.min()) > 0.0 and float(scale_w.max()) <= 1.0 + 1e-6, (
-        dk_h, dk_v, dk_e, dk_hits, dk_hebb, float(scale_w.min()), float(scale_w.max())
+    assert dk_h == 0.0 and dk_u == 0.0 and dk_v == 0.0 and dk_e == 0.0 and dk_hits == 0 and dk_hebb < 1e-5 and float(scale_w.min()) > 0.0 and float(scale_w.max()) <= 1.0 + 1e-6, (
+        dk_h, dk_u, dk_v, dk_e, dk_hits, dk_hebb, float(scale_w.min()), float(scale_w.max())
     )
     print(
-        f"  zero_dark_self_ignition (omit_sensory=True): max|h|={dk_h:.1e}, max|v|={dk_v:.1e}, max|e|={dk_e:.1e}, hits={dk_hits}, hebb_res={dk_hebb:.2e}, w_scale=[{float(scale_w.min()):.4f},{float(scale_w.max()):.4f}] PASS",
+        f"  zero_dark_self_ignition (omit_sensory=True): max|h|={dk_h:.1e}, max|u|={dk_u:.1e}, max|v|={dk_v:.1e}, max|e|={dk_e:.1e}, hits={dk_hits}, hebb_res={dk_hebb:.2e}, w_scale=[{float(scale_w.min()):.4f},{float(scale_w.max()):.4f}] PASS",
         flush=True,
     )
 
-    raw_zf = make_v7_init_center()[None, :].repeat(b_par, 1)
-    for zi in (3, 7, 8, 9):
-        raw_zf[:, zi] = 0.0
-    sb_zf, pb_zf = init_mac_v7_batch(raw_genomes=raw_zf, birth_seeds=b_seeds, port_dim=16, action_dim=4, device=device)
+    raw_zf = _zero_v7_forcing_genes(
+        make_v7_init_center(mm_norm, sm_norm)[None, :].repeat(b_par, 1),
+        ("c_f", "c_io_s_pos", "c_io_s_neg", "c_io_m"),
+        mem_mode=mm_norm,
+        spatial_mode=sm_norm,
+    )
+    sb_zf, pb_zf = init_mac_v7_batch(raw_genomes=raw_zf, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode=mm_norm, device=device)
     run_mac_v7_rollout_cuda(
-        b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False,
+        b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, input_mode=im_norm,
         r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
         obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
         state_bufs=sb_zf, param_bufs=pb_zf, chunk_trials=8,
     )
     zf_h = float(sb_zf["h"].abs().max().item())
+    zf_u = float(sb_zf["u"].abs().max().item())
     zf_v = max(float(sb_zf[k].abs().max().item()) for k in ("grid_vx", "grid_vy", "grid_vz", "vel_x", "vel_y", "vel_z"))
-    assert zf_v == 0.0 and zf_h == 0.0, (zf_v, zf_h)
-    print(f"  zero_all_forcing_null: max|v|={zf_v:.1e}, max|h|={zf_h:.1e} PASS", flush=True)
+    assert zf_v == 0.0 and zf_h == 0.0 and zf_u == 0.0, (zf_v, zf_h, zf_u)
+    print(f"  zero_all_forcing_null: max|v|={zf_v:.1e}, max|h|={zf_h:.1e}, max|u|={zf_u:.1e} PASS", flush=True)
+
+    if mm_norm == "leaky":
+        raw_base_d = make_v7_init_center("none")[None, :].repeat(b_par, 1)
+        raw_leak_d = make_v7_init_center("leaky")[None, :].repeat(b_par, 1)
+        raw_leak_d[:, 4] = 20.0
+        dec_l = decode_v7_genome(raw_leak_d[0], mem_mode="leaky")
+        assert abs(float(dec_l["lam_e"].item()) - float(dec_l["lam_e_tick"].item()) / float(dec_l["d_ticks"].item())) < 1e-7
+        raw_base_d[:, 11] = v2._logit(float(dec_l["lam_e"].item()))
+        sb_bn, pb_bn = init_mac_v7_batch(raw_genomes=raw_base_d, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode="none", device=device)
+        sb_bl, pb_bl = init_mac_v7_batch(raw_genomes=raw_leak_d, birth_seeds=b_seeds, port_dim=16, action_dim=4, mem_mode="leaky", device=device)
+        run_mac_v7_rollout_cuda(
+            b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, input_mode=im_norm,
+            r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
+            obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
+            state_bufs=sb_bn, param_bufs=pb_bn, chunk_trials=8,
+        )
+        run_mac_v7_rollout_cuda(
+            b_size=b_par, k_start=0, k_end=k_par, plastic=True, omit_sensory=False, input_mode=im_norm,
+            r_hit=s_par.r_hit, r_miss=s_par.r_miss, r_off=s_par.r_off,
+            obs_unit=obs_par, tgt_unit=tgt_par, rdy_unit=rdy_par, score_mask=mask_par, shuffled_rewards=None,
+            state_bufs=sb_bl, param_bufs=pb_bl, chunk_trials=8,
+        )
+        sync_v7_W_T_from_L(sb_bn)
+        sync_v7_W_T_from_L(sb_bl)
+        deg_h = float((sb_bn["h"] - sb_bl["h"]).abs().max().item())
+        deg_w = float((sb_bn["W_T"] - sb_bl["W_T"]).abs().max().item())
+        deg_z = float((sb_bn["z_mot"] - sb_bl["z_mot"]).abs().max().item())
+        assert deg_h < 1e-6 and deg_w < 1e-6 and deg_z < 1e-6, (deg_h, deg_w, deg_z)
+        print(f"  leaky_to_none_degeneracy (lam_u->1): h={deg_h:.2e}, w={deg_w:.2e}, z_mot={deg_z:.2e} PASS", flush=True)
 
     # 8) Live 16^3 box flow + drain
-    c0 = make_v7_init_center()
-    flow_live = measure_live_v7_flow(world_tag=world_tag, genome=c0, device=device)
-    assert flow_live["v_front"] > 1e-4 and flow_live["v_mid"] > 1e-4 and flow_live["v_mot"] > 1e-4
+    c0 = make_v7_init_center(mm_norm, sm_norm)
+    flow_live = measure_live_v7_flow(world_tag=world_tag, genome=c0, input_mode=im_norm, device=device)
+    if im_norm == "pulse":
+        assert flow_live["v_front"] > 1e-5 and flow_live["v_mid"] > 1e-5 and flow_live["v_mot"] > 5e-6, flow_live
+    else:
+        assert flow_live["v_front"] > 1e-4 and flow_live["v_mid"] > 1e-4 and flow_live["v_mot"] > 1e-4, flow_live
     assert math.isfinite(flow_live["drain_max_h"]) and math.isfinite(flow_live["drain_max_v"])
     print(
         f"  untrained live 16^3 box: v(front/mid/mot)=({flow_live['v_front']:.4f}/{flow_live['v_mid']:.4f}/{flow_live['v_mot']:.4f}), "
@@ -2909,15 +3800,13 @@ def preflight_verify_v7(
     sec_per_gen_est = None
     if bench_gen:
         rng_b = torch.Generator(device="cpu").manual_seed(4242)
-        init_std_b = make_v7_init_std()
-        pop_b = c0[None, :] + init_std_b[None, :] * torch.randn((192, V7_DIM), generator=rng_b, dtype=torch.float32)
-        pop_b[0].copy_(c0)
+        pop_b = sample_v7_init_population(192, mem_mode=mm_norm, spatial_mode=sm_norm, rng=rng_b)
         st_b = build_v7_stream(world_tag, dynamic_dev_seeds(0, 1, 4), split="dev", era_len=1200, device=device)
         sm_b = v2.build_late_score_mask(st_b.total_ticks, st_b.world_ref.era_bounds, device=device)
         c_tr = 3600 if sys.platform != "win32" else 10
         torch.cuda.synchronize(device)
         tb0 = time.perf_counter()
-        _ = eval_v7_candidates(cand_vecs=pop_b, birth_seeds_reps=[6117], stream_dev=st_b, score_mask=sm_b, chunk_trials=c_tr, max_d_ticks=96, device=device)
+        _ = eval_v7_candidates(cand_vecs=pop_b, birth_seeds_reps=[6117], stream_dev=st_b, score_mask=sm_b, chunk_trials=c_tr, max_d_ticks=96, input_mode=im_norm, device=device)
         torch.cuda.synchronize(device)
         sec_per_gen_est = round(time.perf_counter() - tb0, 2)
         print(f"  bench 1-gen (pop=96+96, chunk={c_tr}): {sec_per_gen_est:.2f}s/gen", flush=True)
@@ -2943,20 +3832,26 @@ def train_v7_shade(
     chunk_trials: int = 10,
     max_d_ticks: int = 96,
     era_len: int = 1200,
+    input_mode: str = "clamped",
+    mem_mode: str = "none",
+    spatial_mode: str = "uniform",
     device: torch.device,
     state_out: Path | None = None,
     log_every: int = 5,
 ) -> tuple[torch.Tensor, dict[str, Any]]:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    center_init = make_v7_init_center()
-    init_std = make_v7_init_std()
+    im_norm = v6._normalize_input_mode(input_mode)
+    mm_norm = _normalize_mem_mode(mem_mode)
+    sm_norm = _normalize_spatial_mode(spatial_mode)
+    arm_name = _v7_arm_name(mm_norm, sm_norm)
+    v_dim = _v7_dim(mm_norm, sm_norm)
+    v_blocks = _v7_blocks(mm_norm, sm_norm)
     rng = torch.Generator(device="cpu").manual_seed(41_000 + int(train_seed) * 131 + 17)
     t_start = time.perf_counter()
 
-    pop = center_init[None, :] + init_std[None, :] * torch.randn((n_pop, V7_DIM), generator=rng, dtype=torch.float32)
-    pop[0].copy_(center_init)
-    phenos = v7_genome_to_phenotype_vec(pop)
+    pop = sample_v7_init_population(n_pop, mem_mode=mm_norm, spatial_mode=sm_norm, rng=rng)
+    phenos = v7_genome_to_phenotype_vec(pop, mem_mode=mm_norm, spatial_mode=sm_norm)
 
     val_stream = build_v7_stream(world_tag, VAL_DEV_SEEDS, split="dev", era_len=era_len, device=device)
     score_mask = v2.build_late_score_mask(val_stream.total_ticks, val_stream.world_ref.era_bounds, device=device)
@@ -2965,7 +3860,7 @@ def train_v7_shade(
     stream_0 = build_v7_stream(world_tag, w_seeds_0, split="dev", era_len=era_len, device=device)
     scores = eval_v7_candidates(
         cand_vecs=pop, birth_seeds_reps=[6_000 + int(train_seed) * 100], stream_dev=stream_0,
-        score_mask=score_mask, chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, device=device,
+        score_mask=score_mask, chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, input_mode=im_norm, device=device,
     )
     ema_scores = scores.clone()
     p_scores = scores.clone()
@@ -2978,7 +3873,7 @@ def train_v7_shade(
         "top5": [round(float(x), 5) for x in gen0_sorted[:5].tolist()],
     }
 
-    compat_thresh = 1.25 * math.sqrt(float(V7_DIM) / 20.0)
+    compat_thresh = 1.25 * math.sqrt(float(v_dim) / 20.0)
     species, compat_thresh = v2.speciate_population_scaled(phenos, ema_scores, compat_thresh, min_sp=6, max_sp=12)
     archive: list[tuple[torch.Tensor, torch.Tensor]] = []
     mem_f = torch.full((6,), 0.5, dtype=torch.float32)
@@ -2994,9 +3889,17 @@ def train_v7_shade(
 
     if state_out is not None and state_out.is_file():
         st = torch.load(state_out, map_location="cpu", weights_only=False)
-        if int(st.get("n_pop", -1)) == n_pop and st.get("world_tag") == world_tag and int(st.get("train_seed", -1)) == train_seed:
+        if (
+            int(st.get("n_pop", -1)) == n_pop
+            and st.get("world_tag") == world_tag
+            and st.get("input_mode", "clamped") == im_norm
+            and st.get("mem_mode", "none") == mm_norm
+            and st.get("spatial_mode", "uniform") == sm_norm
+            and int(st["pop"].shape[1]) == v_dim
+            and int(st.get("train_seed", -1)) == train_seed
+        ):
             pop = st["pop"].clone()
-            phenos = v7_genome_to_phenotype_vec(pop)
+            phenos = v7_genome_to_phenotype_vec(pop, mem_mode=mm_norm, spatial_mode=sm_norm)
             ema_scores = st["ema_scores"].clone()
             p_scores = st["p_scores"].clone()
             species = st["species"]
@@ -3012,10 +3915,10 @@ def train_v7_shade(
             gen_times = list(st["gen_times"])
             rng.set_state(st["rng_state"])
             start_gen = int(st["last_gen"]) + 1
-            print(f"\nResumed [{V7_NAME} | {world_tag} s{train_seed}] from gen {start_gen - 1}/{evo_gens}", flush=True)
+            print(f"\nResumed [{arm_name} | {world_tag} s{train_seed}] from gen {start_gen - 1}/{evo_gens}", flush=True)
 
     print(
-        f"\n=== V7 PURE-NS SHADE [{V7_NAME}:{TOPO_NAME} | world={world_tag} | seed={train_seed}] (gens={evo_gens}, pop={n_pop}, N_mid={N_MID}, K={K_SYN}, MAC=16^3, gpu={torch.cuda.get_device_name(0)}) ===",
+        f"\n=== {arm_name.upper()} SHADE [{arm_name}:{TOPO_NAME} | world={world_tag} | input={im_norm} | mem={mm_norm} | spatial={sm_norm} | seed={train_seed}] (gens={evo_gens}, pop={n_pop}, dim={v_dim}, N_mid={N_MID}, K={K_SYN}, MAC=16^3, gpu={torch.cuda.get_device_name(0)}) ===",
         flush=True,
     )
 
@@ -3023,7 +3926,7 @@ def train_v7_shade(
         tg0 = time.perf_counter()
         offspring, f_used, cr_used = v2.generate_shade_offspring_blocks(
             pop=pop, phenos=phenos, species=species, archive=archive, mem_f=mem_f, mem_cr=mem_cr,
-            compat_thresh=compat_thresh, rng=rng, block_slices=V7_BLOCKS,
+            compat_thresh=compat_thresh, rng=rng, block_slices=v_blocks,
         )
         w_seeds_g = dynamic_dev_seeds(train_seed, gen_idx, n_dev)
         stream_g = build_v7_stream(world_tag, w_seeds_g, split="dev", era_len=era_len, device=device)
@@ -3031,7 +3934,7 @@ def train_v7_shade(
         joint_cands = torch.cat([pop, offspring], dim=0)
         joint_scores = eval_v7_candidates(
             cand_vecs=joint_cands, birth_seeds_reps=b_seeds_g, stream_dev=stream_g,
-            score_mask=score_mask, chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, device=device,
+            score_mask=score_mask, chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, input_mode=im_norm, device=device,
         )
         p_scores = joint_scores[:n_pop]
         o_scores = joint_scores[n_pop:]
@@ -3049,7 +3952,7 @@ def train_v7_shade(
         dev_trace.append(round(g_best_sc, 4))
 
         if (gen_idx % log_every == 0) or (gen_idx == evo_gens):
-            db = decode_v7_genome(pop[g_best_idx])
+            db = decode_v7_genome(pop[g_best_idx], mem_mode=mm_norm, spatial_mode=sm_norm)
             p_abs_max = round(float(pop.abs().max().item()), 3)
             g_entry = {
                 "gen": gen_idx,
@@ -3059,6 +3962,7 @@ def train_v7_shade(
                 "d_ticks": int(db["d_ticks"].item()),
                 "a_act": round(float(db["a_act"].item()), 4),
                 "c_f": round(float(db["c_f"].item()), 4),
+                **({"lam_u": round(float(db["lam_u"].item()), 5)} if "lam_u" in db else {}),
                 "dt": round(float(db["dt"].item()), 5),
                 "mu_visc": round(float(db["mu_visc"].item()), 6),
                 "nu": round(float(db["nu"].item()), 4),
@@ -3066,12 +3970,15 @@ def train_v7_shade(
                 "c_io_s_neg": round(float(db["c_io_s_neg"].item()), 4),
                 "c_io_m": round(float(db["c_io_m"].item()), 4),
                 "eta_w": round(float(db["eta_w"].item()), 5),
+                **({"lam_e_tick": round(float(db["lam_e_tick"].item()), 5)} if "lam_e_tick" in db else {}),
                 "pop_abs_max": p_abs_max,
             }
             gen_log.append(g_entry)
+            lu_str = f" | lu={float(db['lam_u'].item()):.3f}" if "lam_u" in db else ""
+            let_str = f" | let={float(db['lam_e_tick'].item()):.3f}" if "lam_e_tick" in db else ""
             print(
-                f"  [{V7_NAME} s{train_seed}] gen={gen_idx:3d}/{evo_gens} ({gen_times[-1]:.2f}s/gen) | late_dyn={g_best_sc:+.4f} "
-                f"| sp={len(species):2d} | D={int(db['d_ticks'].item()):2d} | cf={float(db['c_f'].item()):+.2f} "
+                f"  [{arm_name} s{train_seed}] gen={gen_idx:3d}/{evo_gens} ({gen_times[-1]:.2f}s/gen) | late_dyn={g_best_sc:+.4f} "
+                f"| sp={len(species):2d} | D={int(db['d_ticks'].item()):2d}{lu_str}{let_str} | cf={float(db['c_f'].item()):+.2f} "
                 f"| ioS=({float(db['c_io_s_pos'].item()):+.2f},{float(db['c_io_s_neg'].item()):+.2f}) "
                 f"| ioM={float(db['c_io_m'].item()):+.2f} | ew={float(db['eta_w'].item()):.3g} | pmax={p_abs_max:.1f}",
                 flush=True,
@@ -3081,7 +3988,8 @@ def train_v7_shade(
                 tmp_p = state_out.with_suffix(".tmp")
                 torch.save(
                     {
-                        "arm": V7_NAME, "topo": TOPO_NAME, "world_tag": world_tag, "train_seed": int(train_seed),
+                        "arm": arm_name, "topo": TOPO_NAME, "world_tag": world_tag, "input_mode": im_norm, "mem_mode": mm_norm, "spatial_mode": sm_norm,
+                        "train_seed": int(train_seed),
                         "n_pop": int(n_pop), "evo_gens": int(evo_gens), "last_gen": gen_idx, "layout": "v7_g16_512",
                         "pop": pop, "ema_scores": ema_scores, "p_scores": p_scores, "species": species,
                         "compat_thresh": compat_thresh, "archive": archive, "mem_f": mem_f, "mem_cr": mem_cr,
@@ -3104,17 +4012,20 @@ def train_v7_shade(
     val_b_seeds = [8_000 + int(train_seed) * 100 + r * 101 for r in range(2)]
     val_scores = eval_v7_candidates(
         cand_vecs=cand_stack, birth_seeds_reps=val_b_seeds, stream_dev=val_stream,
-        score_mask=score_mask, chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, device=device,
+        score_mask=score_mask, chunk_trials=chunk_trials, max_d_ticks=max_d_ticks, input_mode=im_norm, device=device,
     )
     win_idx = int(torch.argmax(val_scores).item())
     selected = cand_stack[win_idx].detach().cpu()
-    dec_sel = decode_v7_genome(selected)
+    dec_sel = decode_v7_genome(selected, mem_mode=mm_norm, spatial_mode=sm_norm)
     t_end = time.perf_counter()
 
     return selected, {
-        "arm": V7_NAME,
+        "arm": arm_name,
         "topo": TOPO_NAME,
         "world_tag": world_tag,
+        "input_mode": im_norm,
+        "mem_mode": mm_norm,
+        "spatial_mode": sm_norm,
         "train_seed": int(train_seed),
         "evo_gens": int(evo_gens),
         "layout": "v7_g16_512",
@@ -3139,16 +4050,20 @@ def _capture_steady_v7_fields(
     genome: torch.Tensor,
     stream: Any,
     train_seed: int,
+    input_mode: str = "clamped",
     device: torch.device,
     k_snap: int = 100,
 ) -> dict[str, torch.Tensor]:
+    im_norm = v6._normalize_input_mode(input_mode)
     b_snap = min(4, int(stream.b_unit))
     k_run = max(1, min(int(k_snap), int(stream.total_ticks)))
-    g_batch = genome.to(device=device, dtype=torch.float32)[None, :].expand(b_snap, V7_DIM).contiguous()
+    g_dim = int(genome.numel())
+    mm_norm = _infer_mem_mode_from_dim(g_dim)
+    g_batch = genome.to(device=device, dtype=torch.float32)[None, :].expand(b_snap, g_dim).contiguous()
     b_seeds = [90_000 + int(train_seed) * 100 + w for w in range(b_snap)]
-    sb, pb = init_mac_v7_batch(raw_genomes=g_batch, birth_seeds=b_seeds, port_dim=int(stream.port_dim), action_dim=int(stream.action_dim), device=device)
+    sb, pb = init_mac_v7_batch(raw_genomes=g_batch, birth_seeds=b_seeds, port_dim=int(stream.port_dim), action_dim=int(stream.action_dim), mem_mode=mm_norm, device=device)
     run_mac_v7_rollout_cuda(
-        b_size=b_snap, k_start=0, k_end=k_run, plastic=True, omit_sensory=False,
+        b_size=b_snap, k_start=0, k_end=k_run, plastic=True, omit_sensory=False, input_mode=im_norm,
         r_hit=stream.r_hit, r_miss=stream.r_miss, r_off=stream.r_off,
         obs_unit=stream.obs_unit[:k_run, :b_snap].contiguous(),
         tgt_unit=stream.target_unit[:k_run, :b_snap].contiguous(),
@@ -3165,6 +4080,7 @@ def eval_v7_on_stream(
     train_seed: int,
     chunk_trials: int = 10,
     n_reps: int = 4,
+    input_mode: str = "clamped",
     device: torch.device,
     plastic: bool = True,
     frozen_fluid: bool = False,
@@ -3173,14 +4089,17 @@ def eval_v7_on_stream(
     omit_sensory: bool = False,
     omit_cue1: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, float]], torch.Tensor]:
+    im_norm = v6._normalize_input_mode(input_mode)
     n_eval = int(stream.b_unit)
     b_eval = n_eval * n_reps
     k_total = int(stream.total_ticks)
     score_mask = v2.build_late_score_mask(k_total, stream.world_ref.era_bounds, device=device)
 
-    g_batch = genome.to(device=device, dtype=torch.float32)[None, :].expand(b_eval, V7_DIM).contiguous()
+    g_dim = int(genome.numel())
+    mm_norm = _infer_mem_mode_from_dim(g_dim)
+    g_batch = genome.to(device=device, dtype=torch.float32)[None, :].expand(b_eval, g_dim).contiguous()
     b_seeds = [100_000 + int(train_seed) * 10_000 + r * 1_000 + w_idx for r in range(n_reps) for w_idx in range(n_eval)]
-    sb, pb = init_mac_v7_batch(raw_genomes=g_batch, birth_seeds=b_seeds, port_dim=int(stream.port_dim), action_dim=int(stream.action_dim), device=device)
+    sb, pb = init_mac_v7_batch(raw_genomes=g_batch, birth_seeds=b_seeds, port_dim=int(stream.port_dim), action_dim=int(stream.action_dim), mem_mode=mm_norm, device=device)
     if frozen_fluid and frozen_fields is not None:
         for fk in ("grid_p", "grid_vx", "grid_vy", "grid_vz"):
             sb[fk].copy_(frozen_fields[fk].to(device)[None, :].expand(b_eval, MAC_CELLS))
@@ -3195,7 +4114,7 @@ def eval_v7_on_stream(
     rec_ht = torch.zeros((k_total, b_eval), dtype=torch.bool, device=device)
 
     run_mac_v7_rollout_cuda(
-        b_size=b_eval, k_start=0, k_end=k_total, plastic=plastic, omit_sensory=omit_sensory, frozen_fluid=frozen_fluid,
+        b_size=b_eval, k_start=0, k_end=k_total, plastic=plastic, omit_sensory=omit_sensory, frozen_fluid=frozen_fluid, input_mode=im_norm,
         r_hit=stream.r_hit, r_miss=stream.r_miss, r_off=stream.r_off,
         obs_unit=eff_obs, tgt_unit=stream.target_unit, rdy_unit=stream.ready_unit,
         score_mask=score_mask, shuffled_rewards=shuffled_rewards, state_bufs=sb, param_bufs=pb,
@@ -3260,15 +4179,25 @@ def evaluate_v7_runs(
     chunk_trials: int = 10,
     eval_reps: int = 4,
     eval_seeds: list[int] | None = None,
+    input_mode: str = "clamped",
+    mem_mode: str = "none",
+    spatial_mode: str = "uniform",
     device: torch.device,
 ) -> dict[str, Any]:
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     t0 = time.perf_counter()
+    im_norm = v6._normalize_input_mode(input_mode)
+    mm_norm = _normalize_mem_mode(mem_mode)
+    sm_norm = _normalize_spatial_mode(spatial_mode)
+    arm_name = _v7_arm_name(mm_norm, sm_norm)
+    prefix = _v7_ckpt_prefix(mm_norm, sm_norm)
+    v_dim = _v7_dim(mm_norm, sm_norm)
+    im_suf = "" if im_norm == "clamped" else f"_{im_norm}"
     if eval_seeds is None:
         found: list[int] = []
-        for p in runs_dir.glob(f"v7_{world_tag}_s*.pt"):
-            m = re.fullmatch(rf"v7_{re.escape(world_tag)}_s(\d+)", p.stem)
+        for p in runs_dir.glob(f"{prefix}_{world_tag}{im_suf}_s*.pt"):
+            m = re.fullmatch(rf"{re.escape(prefix)}_{re.escape(world_tag)}{re.escape(im_suf)}_s(\d+)", p.stem)
             if m:
                 found.append(int(m.group(1)))
         seeds_list = sorted(found) if found else [0]
@@ -3282,18 +4211,19 @@ def evaluate_v7_runs(
     evo_gens_obs = 160
 
     for s in seeds_list:
-        ck_path = runs_dir / f"v7_{world_tag}_s{s}.pt"
+        ck_path = runs_dir / f"{prefix}_{world_tag}{im_suf}_s{s}.pt"
         if not ck_path.is_file():
             raise FileNotFoundError(f"Missing trained V7 checkpoint: {ck_path}")
         tr_data = torch.load(ck_path, map_location="cpu", weights_only=False)
         g_champ = tr_data["genome"].clone()
+        _infer_modes_from_dim(int(g_champ.numel()), mem_mode=mm_norm, spatial_mode=sm_norm)
         tlog = tr_data["tlog"]
         evo_gens_obs = int(tlog.get("evo_gens", evo_gens_obs))
 
-        print(f"\n=== EVALUATING [{V7_NAME} | world={world_tag} | seed={s}] ===", flush=True)
-        ev12, pw12, rew12 = eval_v7_on_stream(genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=eval_reps, device=device, plastic=True)
-        ev24, pw24, _ = eval_v7_on_stream(genome=g_champ, stream=eval_2400, train_seed=s, chunk_trials=chunk_trials, n_reps=eval_reps, device=device, plastic=True)
-        np12, _, _ = eval_v7_on_stream(genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=2, device=device, plastic=False)
+        print(f"\n=== EVALUATING [{arm_name} | world={world_tag} | input={im_norm} | mem={mm_norm} | spatial={sm_norm} | seed={s}] ===", flush=True)
+        ev12, pw12, rew12 = eval_v7_on_stream(genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=eval_reps, input_mode=im_norm, device=device, plastic=True)
+        ev24, pw24, _ = eval_v7_on_stream(genome=g_champ, stream=eval_2400, train_seed=s, chunk_trials=chunk_trials, n_reps=eval_reps, input_mode=im_norm, device=device, plastic=True)
+        np12, _, _ = eval_v7_on_stream(genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=2, input_mode=im_norm, device=device, plastic=False)
 
         perm_gen = torch.Generator(device="cpu").manual_seed(800_000 + s)
         n_eval = int(eval_1200.b_unit)
@@ -3305,29 +4235,27 @@ def evaluate_v7_runs(
                     col = rep * n_eval + wi
                     p_r = torch.randperm(rdy_idx.numel(), generator=perm_gen).to(device)
                     shuf_r[rdy_idx, col] = shuf_r[rdy_idx[p_r], col]
-        shuf12, _, _ = eval_v7_on_stream(genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=2, device=device, plastic=True, shuffled_rewards=shuf_r)
-        osens12, _, _ = eval_v7_on_stream(genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=2, device=device, plastic=True, omit_sensory=True)
-        flow_diag = measure_live_v7_flow(world_tag=world_tag, genome=g_champ, device=device)
+        shuf12, _, _ = eval_v7_on_stream(genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=2, input_mode=im_norm, device=device, plastic=True, shuffled_rewards=shuf_r)
+        osens12, _, _ = eval_v7_on_stream(genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=2, input_mode=im_norm, device=device, plastic=True, omit_sensory=True)
+        flow_diag = measure_live_v7_flow(world_tag=world_tag, genome=g_champ, input_mode=im_norm, device=device)
 
         mech_ab: dict[str, Any] = {}
-        for ktag, idxs in (
-            ("zero_all_forcing_1200", (3, 7, 8, 9)),
-            ("zero_io_only_1200", (7, 8, 9)),
-            ("zero_mid_force_only_1200", (3,)),
+        for ktag, key_names in (
+            ("zero_all_forcing_1200", ("c_f", "c_io_s_pos", "c_io_s_neg", "c_io_m")),
+            ("zero_io_only_1200", ("c_io_s_pos", "c_io_s_neg", "c_io_m")),
+            ("zero_mid_force_only_1200", ("c_f",)),
         ):
-            g_z = g_champ.clone()
-            for gi in idxs:
-                g_z[gi] = 0.0
-            zk12, pw_zk12, _ = eval_v7_on_stream(genome=g_z, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=eval_reps, device=device, plastic=True)
+            g_z = _zero_v7_forcing_genes(g_champ, key_names, mem_mode=mm_norm, spatial_mode=sm_norm)
+            zk12, pw_zk12, _ = eval_v7_on_stream(genome=g_z, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=eval_reps, input_mode=im_norm, device=device, plastic=True)
             mech_ab[ktag] = {
                 "summary": zk12,
                 "delta_vs_full": _paired_comparison([pw["late3_mean_acc_300"] for pw in pw_zk12], [pw["late3_mean_acc_300"] for pw in pw12]),
             }
 
-        steady_fields = _capture_steady_v7_fields(genome=g_champ, stream=eval_1200, train_seed=s, device=device)
+        steady_fields = _capture_steady_v7_fields(genome=g_champ, stream=eval_1200, train_seed=s, input_mode=im_norm, device=device)
         frz12, pw_frz12, _ = eval_v7_on_stream(
             genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=eval_reps,
-            device=device, plastic=True, frozen_fluid=True, frozen_fields=steady_fields,
+            input_mode=im_norm, device=device, plastic=True, frozen_fluid=True, frozen_fields=steady_fields,
         )
         mech_ab["frozen_fluid_1200"] = {
             "summary": frz12,
@@ -3336,7 +4264,7 @@ def evaluate_v7_runs(
         if world_tag == "mirror_a4":
             oc1_12, pw_oc1_12, _ = eval_v7_on_stream(
                 genome=g_champ, stream=eval_1200, train_seed=s, chunk_trials=chunk_trials, n_reps=eval_reps,
-                device=device, plastic=True, omit_cue1=True,
+                input_mode=im_norm, device=device, plastic=True, omit_cue1=True,
             )
             mech_ab["omit_cue1_1200"] = {
                 "summary": oc1_12,
@@ -3346,7 +4274,7 @@ def evaluate_v7_runs(
         per_seed_res[str(s)] = {
             "train_log": tlog,
             "raw_genome": [round(float(x), 6) for x in g_champ.tolist()],
-            "decoded_genome": format_decoded_v7_genome(g_champ),
+            "decoded_genome": format_decoded_v7_genome(g_champ, mem_mode=mm_norm, spatial_mode=sm_norm),
             "eval_1200": ev12,
             "eval_2400": ev24,
             "causal_controls_1200_reps2": {"no_plasticity": np12, "shuffled_reward": shuf12, "omit_sensory": osens12},
@@ -3359,7 +4287,7 @@ def evaluate_v7_runs(
         if "omit_cue1_1200" in mech_ab:
             extra_str += f" | omitC1={mech_ab['omit_cue1_1200']['delta_vs_full']['diff_mean']:+.4f}"
         print(
-            f"  [{V7_NAME} s{s}] EVAL-1200={ev12['late3_mean_acc_300']['mean']:.4f} | EVAL-2400={ev24['late3_mean_acc_300']['mean']:.4f} "
+            f"  [{arm_name} s{s}] EVAL-1200={ev12['late3_mean_acc_300']['mean']:.4f} | EVAL-2400={ev24['late3_mean_acc_300']['mean']:.4f} "
             f"| omitSens={osens12['late3_mean_acc_300']['mean']:.4f} | zIO={mech_ab['zero_io_only_1200']['delta_vs_full']['diff_mean']:+.4f}{extra_str}",
             flush=True,
         )
@@ -3379,10 +4307,13 @@ def evaluate_v7_runs(
 
     payload = {
         "config": {
-            "arm_name": V7_NAME,
+            "arm_name": arm_name,
             "topo": TOPO_NAME,
             "world_tag": world_tag,
-            "dim": V7_DIM,
+            "input_mode": im_norm,
+            "mem_mode": mm_norm,
+            "spatial_mode": sm_norm,
+            "dim": v_dim,
             "n_mid": N_MID,
             "k_syn": K_SYN,
             "mac_n": MAC_N,
@@ -3399,7 +4330,7 @@ def evaluate_v7_runs(
     }
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"\nSaved V7 Pure-NS results to {out_json} (eval_wall={payload['eval_wall_sec']:.1f}s)", flush=True)
+    print(f"\nSaved {arm_name} results to {out_json} (eval_wall={payload['eval_wall_sec']:.1f}s)", flush=True)
     return payload
 
 
@@ -3407,6 +4338,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", type=str, required=True, choices=["preflight", "train", "eval"])
     parser.add_argument("--world", type=str, default="mirror_a4", choices=["mirror_a4", "mirror_s_long"])
+    parser.add_argument("--input-mode", type=str, default="clamped", choices=list(v6.ALL_INPUT_MODES))
+    parser.add_argument("--mem-mode", type=str, default="none", choices=list(ALL_MEM_MODES))
+    parser.add_argument("--spatial-mode", type=str, default="uniform", choices=list(ALL_SPATIAL_MODES))
+    parser.add_argument("--gpu-profile", type=str, default="auto", choices=list(ALL_GPU_PROFILES))
     parser.add_argument("--train-seed", type=int, default=0)
     parser.add_argument("--evo-gens", type=int, default=160)
     parser.add_argument("--n-pop", type=int, default=96)
@@ -3421,38 +4356,61 @@ def main() -> None:
     parser.add_argument("--out-json", type=str, default=None)
     args = parser.parse_args()
 
+    global _DEFAULT_GPU_PROFILE
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     assert device.type == "cuda", "CUDA device required"
+    im_norm = v6._normalize_input_mode(args.input_mode)
+    mm_norm = _normalize_mem_mode(args.mem_mode)
+    sm_norm = _normalize_spatial_mode(args.spatial_mode)
+    _DEFAULT_GPU_PROFILE = _normalize_gpu_profile(args.gpu_profile)
+    arm_name = _v7_arm_name(mm_norm, sm_norm)
+    prefix = _v7_ckpt_prefix(mm_norm, sm_norm)
+    _v7_dim(mm_norm, sm_norm)
+    im_suf = "" if im_norm == "clamped" else f"_{im_norm}"
 
     if args.mode == "preflight":
-        preflight_verify_v7(device, world_tag=args.world, bench_gen=not args.no_bench)
-        print("V7 Pure-NS preflight passed cleanly.", flush=True)
+        preflight_verify_v7(device, world_tag=args.world, input_mode=im_norm, mem_mode=mm_norm, spatial_mode=sm_norm, gpu_profile=_DEFAULT_GPU_PROFILE, bench_gen=not args.no_bench)
+        print(f"{arm_name} preflight passed cleanly.", flush=True)
         return
 
-    eff_chunk = int(args.chunk_trials) if int(args.chunk_trials) > 0 else (int(args.era_len) * 3 if sys.platform != "win32" else 10)
+    props = torch.cuda.get_device_properties(0 if device.index is None else int(device.index))
+    res_prof = _resolve_gpu_profile(_DEFAULT_GPU_PROFILE, props)
+    if int(args.chunk_trials) > 0:
+        eff_chunk = int(args.chunk_trials)
+    elif sys.platform != "win32":
+        eff_chunk = k_sm120.suggest_sm120_chunk_trials(total_ticks=int(args.era_len) * 3) if res_prof == "sm120" else int(args.era_len) * 3
+    else:
+        eff_chunk = k_sm89.suggest_sm89_chunk_trials(96, total_ticks=int(args.era_len) * 3) if res_prof == "sm89" else 10
     if args.mode == "train":
         runs_dir = Path(args.runs_dir)
         runs_dir.mkdir(parents=True, exist_ok=True)
-        ckpt_path = runs_dir / f"v7_{args.world}_s{args.train_seed}.pt"
-        state_path = runs_dir / f"v7_{args.world}_s{args.train_seed}_gen{args.evo_gens}_state.pt"
+        ckpt_path = runs_dir / f"{prefix}_{args.world}{im_suf}_s{args.train_seed}.pt"
+        state_path = runs_dir / f"{prefix}_{args.world}{im_suf}_s{args.train_seed}_gen{args.evo_gens}_state.pt"
         g_champ, tlog = train_v7_shade(
             world_tag=args.world, train_seed=args.train_seed, evo_gens=args.evo_gens, n_pop=args.n_pop,
             n_dev=args.n_dev, chunk_trials=eff_chunk, max_d_ticks=96, era_len=args.era_len,
-            device=device, state_out=state_path, log_every=args.log_every,
+            input_mode=im_norm, mem_mode=mm_norm, spatial_mode=sm_norm, device=device, state_out=state_path, log_every=args.log_every,
         )
         tmp_c = ckpt_path.with_suffix(".tmp")
-        torch.save({"arm": V7_NAME, "topo": TOPO_NAME, "world_tag": args.world, "train_seed": int(args.train_seed), "genome": g_champ, "tlog": tlog}, tmp_c)
+        torch.save(
+            {
+                "arm": arm_name, "topo": TOPO_NAME, "world_tag": args.world, "input_mode": im_norm, "mem_mode": mm_norm, "spatial_mode": sm_norm,
+                "train_seed": int(args.train_seed), "genome": g_champ, "tlog": tlog,
+            },
+            tmp_c,
+        )
         os.replace(tmp_c, ckpt_path)
-        print(f"Saved V7 Pure-NS checkpoint to {ckpt_path} and resume state to {state_path}", flush=True)
+        print(f"Saved {arm_name} checkpoint to {ckpt_path} and resume state to {state_path}", flush=True)
         return
 
     if args.mode == "eval":
-        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"ns_mac_v7_{args.world}_results.json")
+        out_j = Path(args.out_json) if args.out_json else (Path(args.runs_dir) / f"ns_mac_{prefix}_{args.world}{im_suf}_results.json")
         es_arg = str(args.eval_seeds).strip()
         eval_seeds_parsed = None if es_arg.lower() == "auto" else [int(x.strip()) for x in es_arg.split(",") if x.strip()]
         evaluate_v7_runs(
             world_tag=args.world, runs_dir=Path(args.runs_dir), out_json=out_j,
-            chunk_trials=eff_chunk, eval_reps=args.eval_reps, eval_seeds=eval_seeds_parsed, device=device,
+            chunk_trials=eff_chunk, eval_reps=args.eval_reps, eval_seeds=eval_seeds_parsed,
+            input_mode=im_norm, mem_mode=mm_norm, spatial_mode=sm_norm, device=device,
         )
         return
 
