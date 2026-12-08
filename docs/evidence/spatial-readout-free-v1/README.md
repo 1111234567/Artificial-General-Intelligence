@@ -1,5 +1,7 @@
 # 空间高斯蓝图探索与无读出统一空间组织证据（`spatial-readout-free-v1`）
 
+> **正式实验公式与源码文档**：本目录仅归档 Part I / Part II 冻结原始 JSON 证据包（受 `.gitattributes` 字节保护）。两个递进阶段的完整数学公式、基因全表与边界剖析分别见 [**`spatial-route-b-blueprint.md`**](../../experiments/03-minimal-graph/spatial-route-b-blueprint.md) 与 [**`readout-free-tissue.md`**](../../experiments/03-minimal-graph/readout-free-tissue.md)。
+
 > 本证据包完整汇总 `2026-12-03` 在 **RTX 4060 Ti（纯 FP32 `allow_tf32=False`、`0` 非有限值、`ZERO_BANNED_HITS`）** 上推进的两个因果递进阶段实测结果：
 > - **Part I（[spatial_local_probe_20seed.json](spatial_local_probe_20seed.json)）**：Route-B 2D 圆柱空间坐标 + 高斯核发育蓝图 + 局部竞争疲劳 + **全融合 L2 常驻核（提速 ~6.4×）**；意外通过 `SpatialB_FrozenInternal` 与 `omit_sensory` 揭露出“**独立特权读出层 `W_MI` 充当偷懒拐杖**”及“**`mirror_a/b` 2/4 动作盲排除上限**”两大隐患；
 > - **Part II（[readout_free_probe_20seed.json](readout_free_probe_20seed.json)）**：**彻底砍掉 `W_MI` 特权读出层**，构建统一 `N_tot = 60 I + 4 M` 无读出空间组织（`u_rms_pos` 稀疏竞争 + 逐边 RMS 自校准），在修复为严格 4 动作平衡的 **`mirror_s / mirror_s_long / mirror_b4`** 上取得多项核心突破与清晰边界结论。

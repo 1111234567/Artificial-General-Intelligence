@@ -1,5 +1,7 @@
 # 无补丁三方程守恒空间流场玩具验证（`minimal-flow-toy-v1`）
 
+> **正式实验公式与源码文档**：本目录仅归档冻结原始 JSON 证据包（受 `.gitattributes` 字节保护）。完整三方程流场离散、潮汐可塑性、`48D/45D/9D` 基因全表与 `BPTTBoot` 对照分析见 [**`minimal-flow-toy.md`**](../../experiments/04-spatial-fluid/minimal-flow-toy.md)。
+
 > 本证据包归档单文件自包含原型 [minimal_flow_toy.py](../../../experiments/genomic_agent/minimal_flow_toy.py) 在 **RTX 4060 Ti（纯 FP32 `allow_tf32=False`、`0` 非有限值、`local_spill_bytes = 0B`、`dual_perm_max_diff = 0.0`）** 上的端到端 9 臂（5 支纯零反传 + 4 支 BPTT 启动）实证测试。本实验旨在验证“**去掉所有历史补丁后，仅靠三方程质量守恒空间流场 + `G=3` 多核团时空发育场 + 流场潮汐驱动局部可塑性**”能否在无反传条件解出延迟抑止-反转世界 `DelayedVetoRevisitWorld`。
 >
 > - **核心结论一句话（如实记录阴性结果与 BPTT 启动对照）**：5 支纯零反传局部演化臂在 `EVAL` 盲测上全部停留在 `0.2400..0.2520` 纯随机猜线（`p_holm = 1.0`），彻底暴露“未经对齐初始骨架下，单靠流场涨落潮汐 + 局部可塑性无法从零信用分配解开延迟抑止逻辑”；而开启 `BPTTBoot`（出生前 `40` 步微调初始权重）的 4 支对照抬升至 `0.2778..0.3434`，其中 `NoFluid_BPTTBoot (0.3434)` 名义高于 `Fluid_Dam_BPTTBoot (0.3150)` 且 `no_plasticity` 下仍保有 `0.309..0.494` 的初权重记忆。

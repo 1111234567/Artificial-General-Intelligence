@@ -1,10 +1,13 @@
 # 8×8×8 交错网格 Navier-Stokes 与闭环/封闭盒子流体神经网络演化证据（`mac-ns-fluid-v1`）
 
+> **正式实验公式与源码文档**：本目录仅归档冻结 JSON 与交互式 HTML 可视化面板（受 `.gitattributes` 字节保护）。本系列各代完整独立实验文档见：
+> [V0–V1 基线](../../experiments/05-mac-navier-stokes/mac-ns-v0-v1-baseline.md) · [V2 开环对照](../../experiments/05-mac-navier-stokes/mac-ns-v2-open-loop.md) · [V3 闭环体力](../../experiments/05-mac-navier-stokes/mac-ns-v3-neuforce.md) · [V4 封闭盒](../../experiments/05-mac-navier-stokes/mac-ns-v4-closed-box.md) · [V5 768/K=8](../../experiments/05-mac-navier-stokes/mac-ns-v5-box768.md) · [V6 虚空源汇 192](../../experiments/05-mac-navier-stokes/mac-ns-v6-ioflow-192.md) · [V6 16³ 与 Mirror A 审计](../../experiments/05-mac-navier-stokes/mac-ns-v6-grid16-mirror-a-audit.md) · [V7 Pure-NS 纯公式重跑](../../experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md)。
+
 > 本证据包归档 `2026-12-06`–`2026-12-07` 在 `mirror_s_long` 基准上沿 **V0（`h_bar` 中心化）→ V1（图 FVM / MAC NS）→ V2（开环 `A/B/C`）→ V3（闭环神经元体力）→ V4（六壁刚性封闭盒 `[0, 1]^3`）→ V5（`768/K=8` 高密度封闭盒探索）→ V6（29D S/M 虚空源汇封闭盒与收敛深度诊断）** 的完整实证结果与统一交互式可视化面板。
 >
-> - **源码模块**：[mac_ns_interface.py](../../../experiments/genomic_agent/mac_ns_interface.py)（统一变体接口/注册表）、[mac_ns_dashboard.py](../../../experiments/genomic_agent/mac_ns_dashboard.py)（统一 18 模型 3D 看板生成器）、[mac_ns_v2_abc.py](../../../experiments/genomic_agent/mac_ns_v2_abc.py)、[mac_ns_v3_neuforce.py](../../../experiments/genomic_agent/mac_ns_v3_neuforce.py)、[mac_ns_v4_box.py](../../../experiments/genomic_agent/mac_ns_v4_box.py)、[mac_ns_v5_box768.py](../../../experiments/genomic_agent/mac_ns_v5_box768.py)、[mac_ns_v6_ioflow.py](../../../experiments/genomic_agent/mac_ns_v6_ioflow.py)、[mac_ns_v6_grid16.py](../../../experiments/genomic_agent/mac_ns_v6_grid16.py)、[test_mac_ns_fluid.py](../../../experiments/genomic_agent/tests/test_mac_ns_fluid.py)；
+> - **源码模块**：[mac_ns_interface.py](../../../experiments/genomic_agent/mac_ns_interface.py)（统一 8 变体接口/注册表）、[mac_ns_dashboard.py](../../../experiments/genomic_agent/mac_ns_dashboard.py)（统一 23 模型 3D 看板生成器）、[mac_ns_v2_abc.py](../../../experiments/genomic_agent/mac_ns_v2_abc.py)、[mac_ns_v3_neuforce.py](../../../experiments/genomic_agent/mac_ns_v3_neuforce.py)、[mac_ns_v4_box.py](../../../experiments/genomic_agent/mac_ns_v4_box.py)、[mac_ns_v5_box768.py](../../../experiments/genomic_agent/mac_ns_v5_box768.py)、[mac_ns_v6_ioflow.py](../../../experiments/genomic_agent/mac_ns_v6_ioflow.py)、[mac_ns_v6_grid16.py](../../../experiments/genomic_agent/mac_ns_v6_grid16.py)、[mac_ns_v7_pure.py](../../../experiments/genomic_agent/mac_ns_v7_pure.py)、[test_mac_ns_fluid.py](../../../experiments/genomic_agent/tests/test_mac_ns_fluid.py)；
 > - **前序对比**：减法 18D 层流基准 [laminar-fluid-18d-v1](../laminar-fluid-18d-v1/README.md)、对称密度流场 [highres-fluid-v1](../highres-fluid-v1/README.md)、稠密直连基线 [true-step-act-wb-v1](../true-step-act-wb-v1/README.md)；
-> - **交互式可视化面板**：[收敛曲线看板 `convergence_curves.html`](convergence_curves.html)、[统一 18 模型 3D 流场对比浏览器 `flow_3d_unified.html`](flow_3d_unified.html)（合并覆盖 V6 + V4 + V3 + V2 A/B/C）、[V6 收敛与空间/时间深度诊断看板 `v6_convergence_depth.html`](v6_convergence_depth.html)。
+> - **交互式可视化面板**：[收敛曲线看板 `convergence_curves.html`](convergence_curves.html)、[统一 23 模型 3D 流场对比浏览器 `flow_3d_unified.html`](flow_3d_unified.html)（合并覆盖 V7 `16³` Pure-NS + V6 `16³` / Mirror A / Mirror S + V4 + V3 + V2 A/B/C）、[V6 收敛与空间/时间深度诊断看板 `v6_convergence_depth.html`](v6_convergence_depth.html)。
 
 ---
 
@@ -143,8 +146,8 @@
 本证据目录保留 `3` 份零外部重型计算依赖、共用统一离线交互工作台 UI（三页顶部导航互通 + 深浅色主题切换）的纯本地交互式 HTML 面板（双击浏览器即可运行），全部 3D 流场模型均通过通用 Python 代码接口生成：
 
 1. **[统一 3D 流场对比浏览器 `flow_3d_unified.html`](flow_3d_unified.html)**（由通用抽取与渲染器 [mac_ns_dashboard.py](../../../experiments/genomic_agent/mac_ns_dashboard.py) 调用统一变体注册表 [mac_ns_interface.py](../../../experiments/genomic_agent/mac_ns_interface.py) 自动构建）：
-   - **单页/双屏横向对比全套 `18` 个演化个体**：覆盖 **V6 虚空源汇封闭盒（`V6_2 / V6_1 / V6_0`）**、**V4 六壁封闭盒（`V4_2 / V4_1 / V4_0`）**、**V3 闭环周期（`V3_1 / V3_2 / V3_0`）**、**V2 Arm C 双染色（`C_2 / C_0 / C_1`）**、**V2 Arm B（`B_0 / B_1 / B_2`）** 与 **V2 Arm A 开环对照（`A_0 / A_1 / A_2`）**，支持单/双屏对比、深浅主题、全寿命 `32` 关键帧 **60fps 连续插值回放**、章节循环与 2D 正交切片检验；
-   - **按物理边界与 V6 机制精准渲染**：对 `closed_box`（V4/V6）启用六壁刚性框与边界钳位粒子碰撞，对 `periodic_yz`（V2/V3）显示虚线周期边与绕环面粒子回卷；支持静态流线丝带 / 动态粒子、**Top-K 有效长边突触连线**（`40/80/160`）、**V6 IO 源/汇光晕**、实时三维涡量 `|∇×v|` 标量层、帧间差分 Δ、Arm C 双染色开关及逐个体因果消融摘要面板。
+   - **单页/双屏横向对比全套 `23` 个演化个体**：覆盖 **V7 纯净 16³ NS（`V7_0`）**、**V6 16³ / 8³ Mirror A（`V6G16_0 / V6A_0..2`）**、**V6 虚空源汇 Mirror S（`V6_2..0`）**、**V4 六壁封闭盒（`V4_2..0`）**、**V3 闭环周期（`V3_1 / V3_2 / V3_0`）**、**V2 Arm C 双染色（`C_2 / C_0 / C_1`）**、**V2 Arm B（`B_0..2`）** 与 **V2 Arm A 开环对照（`A_0..2`）**，支持 `8³`/`16³` 跨尺度同台双屏对比、多世界轨迹联动、深浅主题、全寿命 `32` 关键帧 **60fps 连续插值回放**、章节循环与 2D 正交切片检验；
+   - **按物理边界与 V6/V7 机制精准渲染**：对 `closed_box`（V4/V6/V7）启用六壁刚性框与边界钳位粒子碰撞，对 `periodic_yz`（V2/V3）显示虚线周期边与绕环面粒子回卷；支持静态流线丝带 / 动态粒子、**Top-K 有效长边突触连线**（`40/80/160`）、**V6/V7 IO 源/汇光晕**、实时三维涡量 `|∇×v|` 标量层、帧间差分 Δ、Arm C 双染色开关及逐个体因果消融（含 V7 `omit_S`）摘要面板。
 2. **[V6 全尺度收敛与深度诊断看板 `v6_convergence_depth.html`](v6_convergence_depth.html)**：四分页拆解 `160` 代演化轨迹、`3600 / 7200` 试次生命期 `x` 剖面、`l_syn` 长边衰减与 Markov/DAG 跳数深度，以及试次内逐拍 `tau=0..D-1` CUDA 精确波前扩散与饱和统计。
 3. **[收敛曲线看板 `convergence_curves.html`](convergence_curves.html)**：交互切换 V0–V2 各代进化适应度轨迹、1200 / 2400 试次生命期内滑窗准确率收敛曲线以及前导消融对照。
 
@@ -164,17 +167,17 @@
 | [ns_mac_v6_box192_k32_results.json](ns_mac_v6_box192_k32_results.json) | V6：S/M 虚空源汇封闭盒 29D `192/K=32` 3 种子 × 160 代全盲测与 `zero_io/zero_mid` 消融证据 | `107,579` | `d425348f01b1f72ebeaa087ccccf341edd2d8bfbfe7c33bcec44cdfdbe547a0c` |
 | [convergence_curves.html](convergence_curves.html) | V0–V2 基因进化与个体生命滑窗收敛曲线交互面板（离线交互工作台版） | `135,381` | `ae43fb2af9aba227e808fbb85bee3bbb7c30445a659db3403ad673ba9cc8a1d9` |
 | [v6_convergence_depth.html](v6_convergence_depth.html) | V6 160 代演化收敛、轴向剖面、长边跳数深度与 `tau` 波前专项诊断看板（离线工作台 + 联动准星） | `232,222` | `f27e0670b6a1dac2109d91474bf7a1523241a2385aa99538fa5f017eade71ef3` |
-| [flow_3d_unified.html](flow_3d_unified.html) | V6 + V4 + V3 + V2 (`A/B/C`) 全 `18` 模型统一 3D 流场/涡量/IO 源汇/长边/60fps 双屏对比浏览器 | `2,322,182` | `ab36c13e26fbdbe55777dba853034448d6adef2b251197a183d2ef51373723ea` |
+| [flow_3d_unified.html](flow_3d_unified.html) | V7 (`16³`) + V6 (`16³/Mirror A/Mirror S`) + V4 + V3 + V2 (`A/B/C`) 全 `23` 模型统一 3D 流场/涡量/IO 源汇/长边/60fps 双屏对比浏览器 | `4,223,010` | `96f264ea8dc31e71c5751c39432fff77d079f5b20a44be10093aeb53aa57376f` |
 
 ---
 
 ## 四、复现命令与离线单测验证
 
-1. **运行离线 CPU 单元测试（共 `8` 项，校验 8 JSON 完整性、3 HTML 与统一 18 模型载荷、`mac_ns_interface` 六变体统一执行/双置换与渲染器、解码不变式、V4 封闭盒几何与壁面零速，以及 Mirror A 流与 `box768_k8_local_g16` 纯局部连通重抽）**：
+1. **运行离线 CPU 单元测试（共 `8` 项，校验 8 JSON 完整性、3 HTML 与统一 23 模型载荷、`mac_ns_interface` 八变体统一执行/双置换与渲染器、解码不变式、V4 封闭盒几何与壁面零速，以及 Mirror A 流与 `box768_k8_local_g16` 纯局部连通重抽）**：
    ```powershell
    .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent/tests/test_mac_ns_fluid.py
    ```
-2. **用统一接口重抽 18 模型并重新渲染交互式 3D HTML 看板**：
+2. **用统一接口重抽 23 模型并重新渲染交互式 3D HTML 看板**：
    ```powershell
    .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_dashboard --preset all --out docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html
    ```

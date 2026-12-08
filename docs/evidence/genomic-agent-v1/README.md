@@ -1,5 +1,7 @@
 # 基因发育异构体原型（`genomic-agent-v1`）`n=20` 严格盲测证据报告
 
+> **正式实验公式与源码文档**：本目录仅归档冻结原始汇总 JSON 证据包（受 `.gitattributes` 字节保护）。完整动力学方程、674/69 参全维基因组解码表与核验说明见 [**`genomic-agent-v1.md`**](../../experiments/02-genomic-agent/genomic-agent-v1.md)。
+
 <a id="一句话结论与边界"></a>
 ## 1. 一句话结论与边界
 

@@ -4,15 +4,16 @@
 
 ## 模块结构
 
-- **`2026-12-06`–`07` 交错网格 Navier-Stokes 与闭环/封闭盒/虚空源汇前沿套件（`mac-ns-fluid-v1`，证据报告与统一 HTML 看板见 [mac-ns-fluid-v1](../../docs/evidence/mac-ns-fluid-v1/README.md)）**：
-  - `mac_ns_interface.py`：面向 V2/V3/V4/V6（及后续变体）的统一变体注册表与版本无关执行接口（`MacNSVariantSpec` / `MacNSAdapter` / `assert_variant_dual_perm_equivariance`），统一封装初始化、CUDA/Torch 自动滚动、检查点读取与细胞中心物理场快照提取（含按边界精准计算的散度/三维涡量/方向散度）。
-  - `mac_ns_dashboard.py`：基于 `mac_ns_interface` 的通用 3D 轨迹提取与零硬编码交互 HTML 生成器，单次提取全 `18` 个 V6/V4/V3/V2 个体生成统一看板 [flow_3d_unified.html](../../docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html)（支持阶段筛选、Top-K 有效长边突触连线、V6 IO 源/汇光晕、边界物理分化粒子、实时 `|∇×v|` 涡量与双染色切换）。
+- **`2026-12-06`–`08` 交错网格 Navier-Stokes 与闭环/封闭盒/虚空源汇/纯净五核心套件（`mac-ns-fluid-v1`，证据报告与统一 HTML 看板见 [mac-ns-fluid-v1](../../docs/evidence/mac-ns-fluid-v1/README.md)）**：
+  - `mac_ns_interface.py`：面向 V2/V3/V4/V6/V7 的统一 8 变体注册表与版本无关执行接口（`MacNSVariantSpec` / `MacNSAdapter` / `assert_variant_dual_perm_equivariance`），统一封装 `8³` / `16³` 初始化、CUDA/Torch 自动滚动、检查点读取与细胞中心物理场快照提取（含按边界精准计算的散度/三维涡量/方向散度）。
+  - `mac_ns_dashboard.py`：基于 `mac_ns_interface` 的通用 `8³`/`16³` 3D 轨迹提取与零硬编码交互 HTML 生成器，单次提取全 `23` 个 V7/V6/V4/V3/V2 个体生成统一看板 [flow_3d_unified.html](../../docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html)（支持多任务世界联动、阶段筛选、Top-K 有效长边突触连线、V6/V7 IO 源/汇光晕、边界物理分化粒子、实时 `|∇×v|` 涡量与双染色切换）。
   - `mac_ns_v2_abc.py`：`384` 线程/块、`2 blocks/SM`、`0B spill` 融合 NVRTC 内核（RTX 4060 Ti 实测 `8.29 M ticks/s`），实现开环三臂受控对照 `Arm A`（23D 绝对感官压 `c_in * P2G(|obs|)`）、`Arm B`（24D 带符号 `c_sgn * P2G(obs)`）与 `Arm C`（36D 输运扩散双极被动染料 `C+ / C-`），含 Speciated SHADE 与 `frozen_fluid / zero_dye` 消融套件。
   - `mac_ns_v3_neuforce.py`：在 Arm A 上彻底移除感官壁压力源（`S_p=0`、删除 `c_in`），恢复激活 $h^+$ 与抑制 $h^-$ 神经元通过 `P2G` 注入流体三维体力（`c_f_pos, c_f_neg, j_sat` 共 25D），首次证实真双向流体因果耦合（冻结流场/撤力后三种子齐垮塌）。
   - `mac_ns_v4_box.py`：在 V3 基础上对 `[0, 1]^3` 六壁边界实施纯净单因子替换（三轴混杂 `DST-I / DCT-II` 频谱投影强制六面法向零速、清零 `(0,0,0)` 常风模态与欧氏有界 `K_SYN=32`），根除 `y/z` 周期均匀直流风（RTX 4060 Ti 全 `5` 核 `0B spill`, `4.276 M ticks/s`），并已完成 3 种子完整盲测与策略分裂诊断。
   - `mac_ns_v5_box768.py`：将闭盒体积密度扩展至 `N_mid=768, K_SYN=8`（探索高分辨率封闭盒，3 种子冷启动停在 `val≈-0.49`）。
   - `mac_ns_v6_ioflow.py` / `mac_ns_v6_grid16.py`：在保留刚壁封闭盒与中层体力的前提下，于 `S(x=0)/M(x=1)` 端加入 4 个无界连续性体积源/汇基因（29D），覆盖 `8³ (192/K=32, 768/K=8)` 与 `16×16×16` 动态 SMEM（`512` 线程/块、`0B spill`）NVRTC 核；现已支持 `--world mirror_a` 跨干扰期时序异或流、稀疏 `ready_unit` 归一化、Windows 防 TDR `--chunk-trials`、`omit_cue1 / frozen_fluid` 因果消融及 `box768_k8_local_g16` 纯局部 8-NN 64 次断链自动重抽（零直连全连通）；`box192_k32` 已完成 `mirror_s_long` 3 种子 × 160 代盲测及 `zero_io/zero_mid` 因果拆解与收敛深度诊断（见 [v6_convergence_depth.html](../../docs/evidence/mac-ns-fluid-v1/v6_convergence_depth.html)）。
-  - `tests/test_mac_ns_fluid.py`：8 项纯 CPU 离线回归单测（`8` 份证据 JSON 与 `3` 份 HTML 完整性、`18` 模型统一载荷检验、`mac_ns_interface` 六变体统一执行/双置换与离线看板渲染、23/24/36/25/29D 解码、`v4` 封闭盒几何与壁面零速度/`zero_forcing`、V2/V3/V4/V6 `(S+M)` 双置换与因果开关、Mirror A 稀疏流与 `box768_k8_local_g16` 纯局部连通重抽）。
+  - `mac_ns_v7_pure.py`：剔除 11 类稳态与尺度补丁的 14D 纯净五核心非对称 16³ MAC NS 实现（`768/K=8/16³` 严格 Chorin 投影、`max(0, tanh(a*z))`、半波 `max(0, v·u)`、1 阶局部可塑性与严格唯一正值胜出读出），含 4 动作完全平衡 `BalancedTemporalJoint4World`（`mirror_a4`）。
+  - `tests/test_mac_ns_fluid.py`：8 项纯 CPU 离线回归单测（`8` 份证据 JSON 与 `3` 份 HTML 完整性、`23` 模型统一载荷检验、`mac_ns_interface` 八变体统一执行/双置换与离线看板渲染、23/24/36/25/29/14D 解码、`v4` 封闭盒几何与壁面零速度/`zero_forcing`、V2/V3/V4/V6 `(S+M)` 双置换与因果开关、Mirror A 稀疏流与 `box768_k8_local_g16` 纯局部连通重抽）。
 - **`2026-12-05` 极简非对称 3D 层流矢量场与 18D Speciated SHADE 前序套件（`laminar-fluid-18d-v1`，证据报告见 [laminar-fluid-18d-v1](../../docs/evidence/laminar-fluid-18d-v1/README.md)）**：
   - `laminar_fluid_kernel.py`：彻底砍除标量密度 `rho`、质量守恒平流、压力梯度 `c_p`、对称流体图 `fl_nb` 与 `0.05` 截断，重构 `TPN=4` sub-warp 寄存器常驻 NVRTC 内核（`3D_Laminar_{Pl,NP}_{Fast,Diag}` 在 `sm_89` 与 `sm_120` 均达 `regs=72, 0B spill`, `dual_perm_max_diff=0.0`, `s_to_m_shortcuts=0`），实现有向层流黏性混合、无界带符号正/抑双驱动与流速门控可塑性。
   - `highres_fluid_genetics.py`：18D 3 物理连锁块正交参数化、Speciated SHADE（`n_pop=48`, `evo_gens=80`, `era_len=2400`）、动态重抽 `dev` + 静态 `VAL_DEV_SEEDS` 选冠、双轨盲测（`3×2400` 与 `3×1200`）与 `scripts.scheduler` 双卡 LPT 动态工作窃取。
@@ -55,10 +56,11 @@
 # 运行 genomic_agent 全套离线单测（7 套共 48 项）
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent
 
-# 用统一接口生成 18 模型统一 3D 交互看板
+# 用统一接口生成 23 模型统一 3D 交互看板
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_dashboard --preset all --out docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html
 
-# 运行 2026-12-06–08 MAC Navier-Stokes V2/V3/V4/V5/V6 预检、训练与评测（CUDA）
+# 运行 2026-12-06–08 MAC Navier-Stokes V2–V7 预检、训练与评测（CUDA）
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v7_pure --mode preflight --world mirror_a4
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_ioflow --mode preflight --topo box192_k32
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_grid16 --mode preflight --topo box768_k8_local_g16 --world mirror_a --no-bench
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v6_grid16 --mode train --topo box768_k8_local_g16 --world mirror_a --train-seed 0 --chunk-trials 10

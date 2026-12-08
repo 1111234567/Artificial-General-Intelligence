@@ -1,5 +1,7 @@
 # 极简非对称 3D 层流矢量场与 18D 解耦演化证据（`laminar-fluid-18d-v1`）
 
+> **正式实验公式与源码文档**：本目录仅归档冻结原始 JSON 证据包（受 `.gitattributes` 字节保护）。9 项减法重构、TPN=4 核方程、18D 正交基因全表与 $O(h^4)$ 断流诊断见 [**`laminar-fluid-18d.md`**](../../experiments/04-spatial-fluid/laminar-fluid-18d.md)。
+
 > 本证据包归档 `2026-12-05` 对空间流场架构实施**“减法重构”**后的新一代纯层流矢量场实证结果：彻底砍掉标量密度 $\rho$、质量守恒平流、压力梯度 $c_p$、对称无向流体图 `fl_nb` 与 `0.05` 截断等全部冗余机制，仅保留**单向有向稀疏突触邻域 + 3D 层流黏性速度场 $\vec{v}_i$ + 可正可负无界双极神经驱动（正推/负阻尼/`0` 静止）+ 流速门控可塑性**，并将全套硬编码时间尺度参数解耦进 **18D 3 物理连锁块基因组**，以 **Speciated SHADE** + **动态隔离 `dev` 世界** + **静态 `VAL_DEV_SEEDS` 选冠** + **延寿 `era_len=2400`（`T=7200`）**，通过 `TPN=4` 寄存器常驻 NVRTC 内核（`0B spill`）与双卡 LPT 动态工作窃取完成 `EVAL=5201..5220` 双轨盲测与三维度收敛诊断。
 >
 > - **源码模块**：[laminar_fluid_kernel.py](../../../experiments/genomic_agent/laminar_fluid_kernel.py)、[highres_fluid_genetics.py](../../../experiments/genomic_agent/highres_fluid_genetics.py)、[test_highres_fluid_genetics.py](../../../experiments/genomic_agent/tests/test_highres_fluid_genetics.py)；

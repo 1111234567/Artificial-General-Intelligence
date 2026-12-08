@@ -1,5 +1,7 @@
 # 照妖镜基准与 5 步对称回传底盘证据（`minimal-graph-v2`）
 
+> **正式实验公式与源码文档**：本目录仅归档冻结汇总 JSON 证据包（受 `.gitattributes` 字节保护）。`mirror_a / mirror_b` 照妖镜协议、1 跳对称 `Q-TD` 数学方程与 18D–14D 参数表见 [**`minimal-graph-v2-litmus.md`**](../../experiments/03-minimal-graph/minimal-graph-v2-litmus.md)。
+
 > 本证据包归档 `2026-12-03` 在 **RTX 4060 Ti（纯 FP32 `allow_tf32=False`、`0` 非有限值、`0` 旧补丁禁用词命中）** 上完成的 **“照妖镜世界 A/B + 极简 5 步 `Q-TD` 边局域自适应底盘”** 隔离盲测实证，验证 `minimal-graph-v2` 底盘相较无循环下界与仅读出水库的真实能力跨度，并作为后续**彻底废除对称回传与特权读出**研究的前置对照天际线。
 >
 > - **理论背景与设计架构**见 [核心设计主文档 `docs/design.md`](../../design.md)；

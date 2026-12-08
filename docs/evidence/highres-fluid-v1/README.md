@@ -1,5 +1,7 @@
 # 无界演化高分辨率稀疏空间流场组织证据（`highres-fluid-v1`）
 
+> **正式实验公式与源码文档**：本目录仅归档冻结原始 JSON 证据包（受 `.gitattributes` 字节保护）。前导 Metropolis 原型与高速 v2 无界对称流场 5 臂完整公式、全维基因表分别见 [**`kernel-fluid-prototype.md`**](../../experiments/04-spatial-fluid/kernel-fluid-prototype.md) 与 [**`highres-fluid-3d.md`**](../../experiments/04-spatial-fluid/highres-fluid-3d.md)。
+
 > 本证据包归档 `2026-12-05` 采用重构后高速 v2 NVRTC CUDA 内核、通过**双卡并行（主机 `RTX 4060 Ti sm_89` 跑 `mirror_s_long` + 副机 `RTX 5070 Ti sm_120` 跑 `mirror_b4`）**完成的**无人工上下界、全物理/可塑性/时间深度 `D` 交由基因演化**的高分辨率对称稀疏空间流场 5 臂对照实证研究。
 >
 > - **核心设计原则**：$N_{\text{mid}} = 192$、$K_{\text{SYN}} = 32$ 稀疏突触邻域 + $K_{\text{FL}} = 32$ 精确对称无向流场图、严格禁止 `S -> M` 直连捷径（`s_to_m_shortcuts = 0`）、全参数自然数学域映射（**零人工截断上下界**）、神经元内部演化动态展开微步深 $D \in \mathbb{Z}_{\ge 1}$。

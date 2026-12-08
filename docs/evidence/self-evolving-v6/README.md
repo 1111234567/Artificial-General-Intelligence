@@ -1,6 +1,8 @@
 <a id="self-evolving-v6-选择性解锁与外部三轨扩展证据报告"></a>
 # self-evolving-v6：PoU 顶树突选择性解锁与外部三轨扩展证据报告
 
+> **正式实验公式与源码文档**：本目录仅归档冻结原始汇总 JSON 证据包（受 `.gitattributes` 字节保护）。`PoU` 联结交互公式、`build_hier_orth_projectors` 级联正则、全超参数表与消融边界见 [**`self-evolving-v6.md`**](../../experiments/01-continual-and-v6/self-evolving-v6.md)。
+
 **一句结论**：`self-evolving-v6` 围绕 Partition-of-Unity（PoU）顶树突选择性解锁与联结读出扩展完成两项 `n=20` 严格隔离留出基准（合计 **`860` 次正式运行，`0` 非有限值**）：
 1. **第一部分 `TransferA8World`（`n=20` 留出种子 `4601..4620`，`320` 次运行）**：`pou_related` 消除 V5 掌握期负迁移死锁，`era1_ep_to_70` 由 `978.0 / 1173.0` 降至 **`397.0 / 399.0`**（`p_holm_primary = 0.000046 / 0.000013`），`ret_era0_unique_acc` 由 `56.43% / 62.29%` 升至 **`93.20% / 94.36%`**（纯慢 `zF_era0_unique_acc` 达 **`83.81% / 85.21%`**），且去惊奇（`600.0 / 738.0`）与去正交（`695.0 / 745.0`）消融均显著劣化；但在 `n=20` 上相对冷启动 `pou_cold`（`399.0 / 466.0`, `p_holm=1.0 / 0.3408`）与无关前史 `pou_unrelated`（`374.0 / 391.0`）表现为恢复掌握速度持平（`positive_transfer_vs_cold_holm = False`），显著优势体现为前 12 块热启动（`47.77% / 45.85%` vs `31.08% / 29.58%`）与 `93%–94%` 旧独有规则保持的并存。
 2. **第二部分 `continual-standard-v1` 外部三轨 9 臂同台（`n=20` 留出种子 `2001..2020`，`540` 次运行）**：同参数无反传 `local_pou_dendrite` 在全部 3 轨显著超越 V5 局部基线 `local_wm_dendrite`（`seq_fashion_delay`: `0.8942` vs `0.8607`, `+3.35 pp`, `p_holm=1.5e-5`；`seq_pmnist_delay`: `0.4510` vs `0.4266`, `+2.44 pp`, `p_holm=0.001297`；`seq_rotmnist`: `0.5774` vs `0.5552`, `+2.22 pp`, `p_holm=0.002312`），且在全部 3 轨消除了 `ablation_beats_primary`（`[]`）；其中 `seq_pmnist_delay` 居 9 臂第一并显著胜过 `bptt_owm`（`0.4189`）与 `bptt_agi_orth`（`0.4095`, `p_holm=0.001688`），`seq_fashion_delay` 领先全部 BPTT 组但与 `local_wm_soma_only`（`0.8958`）/ `local_dfa_dendrite`（`0.8981`）统计持平，`seq_rotmnist` 相对 `bptt_agi_orth`（`0.5989`）的差距由 `-4.37 pp` 收窄至 **`-2.15 pp`**（`p_holm=0.006149`）但仍显著落后于全反传正交天际线。

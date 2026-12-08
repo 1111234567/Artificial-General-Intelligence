@@ -1,5 +1,7 @@
 # 去生物化极简有向图消融与底牌证据（`minimal-graph-v1`）
 
+> **正式实验公式与源码文档**：本目录仅归档三轮冻结汇总 JSON 证据包（受 `.gitattributes` 字节保护）。Study 1–3 完整方程、21D–8D 全维基因表与 `NoRec_8_diag` 底牌复现见 [**`minimal-graph-v1-subtraction.md`**](../../experiments/03-minimal-graph/minimal-graph-v1-subtraction.md)。
+
 > 本证据包汇总 `2026-12-03` 在 **RTX 4060 Ti（纯 FP32 `allow_tf32=False`、`0` 非有限值、`0` 旧补丁禁用词命中）** 上完成的三轮严格受控科学研究：**10 臂逐项减法消融（Study 1） -> 6 臂 × 5 种子压缩与仅读出对照（Study 2） -> `NoRec_8_diag` 无循环 8 参底牌对决 + OOD 三联压力测试（Study 3）**。
 >
 > - **实验协议**：全部演化候选统一只在隔离开发种子 `DEV_WORLD_SEEDS = (5101, 5102, 5103, 5104, 5105)` 上使用相同 CRN `Init256 + 140 代对偶秩效用 Adam-SNES`（`birth_reps=2`）优化；锁定基因后全程关闭梯度（`torch.no_grad()`），在未见留出测试种子 `EVAL_WORLD_SEEDS = (5201..5220)`（`n=20` 世界 × `4` 出生重复 `birth_seed`）上执行盲测，并报告 $2^{20}$ 精确配对置换检验、Holm-Bonferroni / BH-FDR 多重校正与 `n=5` 独立训练种子分布。

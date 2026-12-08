@@ -21,7 +21,10 @@ import numpy as np
 import torch
 
 from experiments.genomic_agent import mac_ns_v2_abc as v2
+from experiments.genomic_agent import mac_ns_v6_ioflow as v6
+from experiments.genomic_agent import mac_ns_v7_pure as v7
 from experiments.genomic_agent.mac_ns_interface import (
+    MacNSAdapter,
     get_mac_ns_variant,
 )
 
@@ -31,10 +34,25 @@ DEFAULT_K_FRAMES: tuple[int, ...] = (
 )
 
 GROUP_CATALOG: dict[str, dict[str, str]] = {
+    "V7": {
+        "id": "V7",
+        "label": "V7 纯净 NS (16³, 14D)",
+        "desc": "14D 纯不可压缩 Chorin 投影 + 16³ 封闭盒 + 768/K=8 局部图 + 零暗自激 (mirror_a4 盲测 24.08%/24.62%，omit_S=0.0%)",
+    },
+    "V6_16": {
+        "id": "V6_16",
+        "label": "V6 16³ Mirror A",
+        "desc": "29D 16³ 封闭盒 768/K=32 在旧 2 类不平衡 Mirror A 的诊断对照（50% 盲猜天花板）",
+    },
+    "V6_A": {
+        "id": "V6_A",
+        "label": "V6 Mirror A (8³)",
+        "desc": "29D 8³ 封闭盒 192/K=32 在旧 Mirror A 的 3 种子诊断对照（揭示 50% 盲猜与 v_sat/c_s 退化）",
+    },
     "V6": {
         "id": "V6",
-        "label": "V6 虚空源汇封闭盒",
-        "desc": "29D 六壁封闭盒 + S(x=0)/M(x=1) 虚空流源汇 (4 基因) + 中层体力（56.33% / 59.85%）",
+        "label": "V6 虚空源汇 (Mirror S)",
+        "desc": "29D 8³ 六壁封闭盒 + S(x=0)/M(x=1) 虚空流源汇 (4 基因) + 中层体力（56.33% / 59.85%）",
     },
     "V4": {
         "id": "V4",
@@ -77,6 +95,7 @@ class ModelTrajectorySpec:
     ckpt_path: Path
     results_json_path: Path
     diag_note: str
+    world_tag: str = "mirror_s_long"
 
 
 def _finite(val: float, name: str = "") -> float:
@@ -139,10 +158,19 @@ def default_mac_ns_specs(repo_root: Path | str, preset: str = "all") -> tuple[li
         label: str,
         short_label: str,
         diag_note: str,
+        *,
+        world_tag: str = "mirror_s_long",
+        ckpt_relpath: str | None = None,
+        results_relpath: str | None = None,
     ) -> ModelTrajectorySpec:
         adapter = get_mac_ns_variant(variant_id)
-        rel = adapter.spec.default_results_relpath
+        rel = results_relpath if results_relpath is not None else adapter.spec.default_results_relpath
         res_path = (ev_dir / rel) if (ev_dir / rel).is_file() else (data_dir / rel)
+        ckpt_path = (
+            (data_dir / ckpt_relpath)
+            if ckpt_relpath is not None
+            else (data_dir / adapter.spec.default_ckpt_dir_relpath / adapter.spec.default_ckpt_pattern.format(seed=seed))
+        )
         return ModelTrajectorySpec(
             model_id=model_id,
             variant_id=variant_id,
@@ -150,12 +178,55 @@ def default_mac_ns_specs(repo_root: Path | str, preset: str = "all") -> tuple[li
             group=group,
             label=label,
             short_label=short_label,
-            ckpt_path=data_dir / adapter.spec.default_ckpt_dir_relpath / adapter.spec.default_ckpt_pattern.format(seed=seed),
+            ckpt_path=ckpt_path,
             results_json_path=res_path,
             diag_note=diag_note,
+            world_tag=world_tag,
         )
 
     catalog: dict[str, ModelTrajectorySpec] = {
+        "V7_0": _mk(
+            "V7_0", "v7_pure_768", 0, "V7",
+            "V7_s0 (16³ 纯净NS★)", "V7_s0 纯NS★",
+            "14D 纯不可压缩 Chorin 投影（16³ / 768 / K=8 纯局部，mirror_a4 平衡四选一：EVAL-1200=0.2408, 2400=0.2462, D=55）。"
+            "零暗自激（omit_sensory=0.00%），盒内维持强 3D 湍涡 v=(1.07/1.01/0.73), curl=12.71, sp_dir_div=0.990；"
+            "去 IO 流掉 -24.08%，冻结流场掉 -11.48%，去中层体力掉 -5.13%，屏蔽 Cue1 掉 -0.79%。",
+            world_tag="mirror_a4",
+        ),
+        "V6G16_0": _mk(
+            "V6G16_0", "v6_grid16_768", 0, "V6_16",
+            "V6G16_s0 (16³ 768/K32 Mirror A)", "V6_16 s0",
+            "16³ 768/K=32 在旧 2 类不平衡 Mirror A 上的诊断个体（EVAL-1200=0.4885, 2400=0.4936, D=1）。"
+            "演化将 c_s=0, nu=0, gamma_p=0 关闭流场驱动（v=0, curl=0），omit_cue1=+0.38% 证实其利用二分类不平衡走 50% 盲猜捷径。",
+            world_tag="mirror_a",
+        ),
+        "V6A_0": _mk(
+            "V6A_0", "v6_ioflow_192", 0, "V6_A",
+            "V6A_s0 (8³ Mirror A 强涡解耦)", "V6A_s0 强涡",
+            "8³ 192/K=32 在旧 Mirror A 的 seed 0（EVAL-1200=0.4811, 2400=0.4927, D=1）。"
+            "盒内自发形成高速三维涡旋（v=16.06, curl=139.75, sp_dir_div=0.949），但演化将 v_sat=4.35e10, beta_flow_pl=0 解耦神经路由（冻结 +0.60%，zero_io=0.00%，omit_cue1=+0.77%）。",
+            world_tag="mirror_a",
+            ckpt_relpath="ioflow_v6_runs/ioflow_box192_k32_mirror_a_s0.pt",
+            results_relpath="ioflow_v6_runs/ns_mac_v6_box192_k32_mirror_a_results.json",
+        ),
+        "V6A_1": _mk(
+            "V6A_1", "v6_ioflow_192", 1, "V6_A",
+            "V6A_s1 (8³ Mirror A 停流盲猜)", "V6A_s1 停流",
+            "8³ 192/K=32 在旧 Mirror A 的 seed 1（EVAL-1200=0.4939, 2400=0.4997, D=1）。"
+            "演化将 c_s=0, nu=0 彻底关闭流场（v=0, curl=0），冻结/去流均 0.00% 变化，停留在 50% 盲猜上限。",
+            world_tag="mirror_a",
+            ckpt_relpath="ioflow_v6_runs/ioflow_box192_k32_mirror_a_s1.pt",
+            results_relpath="ioflow_v6_runs/ns_mac_v6_box192_k32_mirror_a_results.json",
+        ),
+        "V6A_2": _mk(
+            "V6A_2", "v6_ioflow_192", 2, "V6_A",
+            "V6A_s2 (8³ Mirror A 停流盲猜)", "V6A_s2 停流",
+            "8³ 192/K=32 在旧 Mirror A 的 seed 2（EVAL-1200=0.4919, 2400=0.4910, D=1）。"
+            "mu_visc=0、流场趋零（v=0, curl=0），冻结与去流变化均为 0.00%，omit_cue1=-0.86%。",
+            world_tag="mirror_a",
+            ckpt_relpath="ioflow_v6_runs/ioflow_box192_k32_mirror_a_s2.pt",
+            results_relpath="ioflow_v6_runs/ns_mac_v6_box192_k32_mirror_a_results.json",
+        ),
         "V6_2": _mk(
             "V6_2", "v6_ioflow_192", 2, "V6",
             "V6_s2 (瞬时Stokes势流★)", "V6_s2 势流★",
@@ -249,8 +320,19 @@ def default_mac_ns_specs(repo_root: Path | str, preset: str = "all") -> tuple[li
     }
 
     if preset == "all":
-        order = ["V6_2", "V6_1", "V6_0", "V4_2", "V4_1", "V4_0", "V3_1", "V3_2", "V3_0", "C_2", "C_0", "C_1", "B_0", "B_1", "B_2", "A_0", "A_1", "A_2"]
-        default_id = "V6_2"
+        order = [
+            "V7_0", "V6G16_0", "V6A_0", "V6A_1", "V6A_2",
+            "V6_2", "V6_1", "V6_0",
+            "V4_2", "V4_1", "V4_0",
+            "V3_1", "V3_2", "V3_0",
+            "C_2", "C_0", "C_1",
+            "B_0", "B_1", "B_2",
+            "A_0", "A_1", "A_2",
+        ]
+        default_id = "V7_0"
+    elif preset == "v7_vs_v6":
+        order = ["V7_0", "V6G16_0", "V6A_0", "V6_2", "V6_0"]
+        default_id = "V7_0"
     elif preset == "v6_vs_v4":
         order = ["V6_2", "V6_1", "V6_0", "V4_2", "V4_1", "V3_1"]
         default_id = "V6_2"
@@ -258,10 +340,10 @@ def default_mac_ns_specs(repo_root: Path | str, preset: str = "all") -> tuple[li
         order = ["V4_2", "V4_1", "V4_0", "V3_1"]
         default_id = "V4_2"
     elif preset == "champions":
-        order = ["V6_2", "V6_1", "V4_2", "V4_1", "V3_1", "V3_2", "C_2", "A_0"]
-        default_id = "V6_2"
+        order = ["V7_0", "V6_2", "V6_1", "V4_2", "V4_1", "V3_1", "V3_2", "C_2", "A_0"]
+        default_id = "V7_0"
     else:
-        raise ValueError(f"Unknown preset={preset!r}; expected 'all', 'v6_vs_v4', 'v4_vs_v3', or 'champions'")
+        raise ValueError(f"Unknown preset={preset!r}; expected 'all', 'v7_vs_v6', 'v6_vs_v4', 'v4_vs_v3', or 'champions'")
 
     return [catalog[k] for k in order], default_id
 
@@ -276,6 +358,7 @@ def _extract_ablations(m12: dict[str, Any]) -> tuple[float | None, float | None,
         ("zero_io_only_1200", "去 IO 流 zero_io"),
         ("zero_mid_force_only_1200", "去中层体力 zero_mid"),
         ("zero_all_forcing_1200", "全去流 zero_all"),
+        ("omit_cue1_1200", "屏蔽 Cue1 (omit_cue1)"),
         ("zero_cfneg_1200", "去抑制体力 zero_cfneg"),
         ("zero_csgn_1200", "去符号驱动 zero_csgn"),
         ("zero_dye_all_1200", "去全染色 zero_dye"),
@@ -289,44 +372,49 @@ def _extract_ablations(m12: dict[str, Any]) -> tuple[float | None, float | None,
     return frz, zf, extras
 
 
-def _curl_max_on_grid(ux: np.ndarray, uy: np.ndarray, uz: np.ndarray, boundary_mode: str) -> float:
-    u3 = ux.reshape(8, 8, 8)
-    v3 = uy.reshape(8, 8, 8)
-    w3 = uz.reshape(8, 8, 8)
+def _curl_max_on_grid(
+    ux: np.ndarray, uy: np.ndarray, uz: np.ndarray, boundary_mode: str, grid_n: int = 8
+) -> float:
+    gn = int(grid_n)
+    inv1 = float(gn)
+    inv2 = 0.5 * float(gn)
+    u3 = ux.reshape(gn, gn, gn)
+    v3 = uy.reshape(gn, gn, gn)
+    w3 = uz.reshape(gn, gn, gn)
 
     # x always has solid sensory/motor end walls
     dvdx = np.empty_like(v3)
     dwdx = np.empty_like(w3)
-    dvdx[0] = (v3[1] - v3[0]) * 8.0
-    dvdx[-1] = (v3[-1] - v3[-2]) * 8.0
-    dvdx[1:-1] = (v3[2:] - v3[:-2]) * 4.0
-    dwdx[0] = (w3[1] - w3[0]) * 8.0
-    dwdx[-1] = (w3[-1] - w3[-2]) * 8.0
-    dwdx[1:-1] = (w3[2:] - w3[:-2]) * 4.0
+    dvdx[0] = (v3[1] - v3[0]) * inv1
+    dvdx[-1] = (v3[-1] - v3[-2]) * inv1
+    dvdx[1:-1] = (v3[2:] - v3[:-2]) * inv2
+    dwdx[0] = (w3[1] - w3[0]) * inv1
+    dwdx[-1] = (w3[-1] - w3[-2]) * inv1
+    dwdx[1:-1] = (w3[2:] - w3[:-2]) * inv2
 
     if boundary_mode == "periodic_yz":
-        dudy = (np.roll(u3, -1, axis=1) - np.roll(u3, 1, axis=1)) * 4.0
-        dwdy = (np.roll(w3, -1, axis=1) - np.roll(w3, 1, axis=1)) * 4.0
-        dudz = (np.roll(u3, -1, axis=2) - np.roll(u3, 1, axis=2)) * 4.0
-        dvdz = (np.roll(v3, -1, axis=2) - np.roll(v3, 1, axis=2)) * 4.0
+        dudy = (np.roll(u3, -1, axis=1) - np.roll(u3, 1, axis=1)) * inv2
+        dwdy = (np.roll(w3, -1, axis=1) - np.roll(w3, 1, axis=1)) * inv2
+        dudz = (np.roll(u3, -1, axis=2) - np.roll(u3, 1, axis=2)) * inv2
+        dvdz = (np.roll(v3, -1, axis=2) - np.roll(v3, 1, axis=2)) * inv2
     else:
         dudy = np.empty_like(u3)
         dwdy = np.empty_like(w3)
-        dudy[:, 0, :] = (u3[:, 1, :] - u3[:, 0, :]) * 8.0
-        dudy[:, -1, :] = (u3[:, -1, :] - u3[:, -2, :]) * 8.0
-        dudy[:, 1:-1, :] = (u3[:, 2:, :] - u3[:, :-2, :]) * 4.0
-        dwdy[:, 0, :] = (w3[:, 1, :] - w3[:, 0, :]) * 8.0
-        dwdy[:, -1, :] = (w3[:, -1, :] - w3[:, -2, :]) * 8.0
-        dwdy[:, 1:-1, :] = (w3[:, 2:, :] - w3[:, :-2, :]) * 4.0
+        dudy[:, 0, :] = (u3[:, 1, :] - u3[:, 0, :]) * inv1
+        dudy[:, -1, :] = (u3[:, -1, :] - u3[:, -2, :]) * inv1
+        dudy[:, 1:-1, :] = (u3[:, 2:, :] - u3[:, :-2, :]) * inv2
+        dwdy[:, 0, :] = (w3[:, 1, :] - w3[:, 0, :]) * inv1
+        dwdy[:, -1, :] = (w3[:, -1, :] - w3[:, -2, :]) * inv1
+        dwdy[:, 1:-1, :] = (w3[:, 2:, :] - w3[:, :-2, :]) * inv2
 
         dudz = np.empty_like(u3)
         dvdz = np.empty_like(v3)
-        dudz[:, :, 0] = (u3[:, :, 1] - u3[:, :, 0]) * 8.0
-        dudz[:, :, -1] = (u3[:, :, -1] - u3[:, :, -2]) * 8.0
-        dudz[:, :, 1:-1] = (u3[:, :, 2:] - u3[:, :, :-2]) * 4.0
-        dvdz[:, :, 0] = (v3[:, :, 1] - v3[:, :, 0]) * 8.0
-        dvdz[:, :, -1] = (v3[:, :, -1] - v3[:, :, -2]) * 8.0
-        dvdz[:, :, 1:-1] = (v3[:, :, 2:] - v3[:, :, :-2]) * 4.0
+        dudz[:, :, 0] = (u3[:, :, 1] - u3[:, :, 0]) * inv1
+        dudz[:, :, -1] = (u3[:, :, -1] - u3[:, :, -2]) * inv1
+        dudz[:, :, 1:-1] = (u3[:, :, 2:] - u3[:, :, :-2]) * inv2
+        dvdz[:, :, 0] = (v3[:, :, 1] - v3[:, :, 0]) * inv1
+        dvdz[:, :, -1] = (v3[:, :, -1] - v3[:, :, -2]) * inv1
+        dvdz[:, :, 1:-1] = (v3[:, :, 2:] - v3[:, :, :-2]) * inv2
 
     cx = dwdy - dvdz
     cy = dudz - dwdx
@@ -335,6 +423,7 @@ def _curl_max_on_grid(ux: np.ndarray, uy: np.ndarray, uz: np.ndarray, boundary_m
 
 
 def _extract_top_syn_edges(
+    adapter: MacNSAdapter,
     sb: dict[str, Any],
     pb: dict[str, Any],
     *,
@@ -343,11 +432,10 @@ def _extract_top_syn_edges(
     top_k: int = 160,
 ) -> list[list[Any]]:
     """Extract top-K strongest directed effective synapses `[src, dst, g_norm, dx, dist, sign_w]`."""
-    v2.sync_W_T_from_L(sb, pb)
+    adapter.sync_W_T(sb, pb)
     g_idx0 = int(pb["geom_id_b"][0].item())
     pos0 = pb["pos_src_u"][g_idx0].detach().cpu().numpy().astype(np.float64)
     nb0 = pb["syn_nb_uT"][g_idx0].transpose(0, 1).detach().cpu().numpy()
-    k_hat0 = pb["k_syn_hat_T"][0].transpose(0, 1).detach().cpu().numpy().astype(np.float64)
     W0 = sb["W_T"][0].transpose(0, 1).detach().cpu().numpy().astype(np.float64)
     vel0 = np.stack(
         [
@@ -357,8 +445,6 @@ def _extract_top_syn_edges(
         ],
         axis=-1,
     ).astype(np.float64)
-    ca0 = float(pb["c_alpha_b"][0].item())
-    vs0 = float(pb["v_sat_b"][0].item())
 
     d_vec0 = pos0[p_dim:, None, :] - pos0[nb0]
     if boundary_mode == "periodic_yz":
@@ -367,12 +453,19 @@ def _extract_top_syn_edges(
     dist0 = np.sqrt(d20)
     inv_d0 = np.where(d20 > 1e-12, 1.0 / np.sqrt(np.maximum(d20, 1e-12)), 0.0)
     u_ji0 = np.rint(np.clip(d_vec0 * inv_d0[..., None], -1.0, 1.0) * 32767.0) * (1.0 / 32767.0)
-    vh0 = vel0 / np.sqrt((vel0 * vel0).sum(axis=-1, keepdims=True) + vs0 * vs0)
-    dot_a0 = ca0 * (vh0[:, None, :] * u_ji0).sum(axis=-1)
-    a_raw0 = np.exp(dot_a0 - dot_a0.max(axis=-1, keepdims=True))
-    a2_sum0 = np.maximum((k_hat0 * a_raw0) ** 2, 0.0).sum(axis=-1, keepdims=True)
-    alpha0 = a_raw0 / np.sqrt(np.maximum(a2_sum0, 1e-12))
-    geff0 = np.abs(W0) * k_hat0 * alpha0
+    if "k_syn_hat_T" in pb:
+        k_hat0 = pb["k_syn_hat_T"][0].transpose(0, 1).detach().cpu().numpy().astype(np.float64)
+        ca0 = float(pb["c_alpha_b"][0].item())
+        vs0 = float(pb["v_sat_b"][0].item())
+        vh0 = vel0 / np.sqrt((vel0 * vel0).sum(axis=-1, keepdims=True) + vs0 * vs0)
+        dot_a0 = ca0 * (vh0[:, None, :] * u_ji0).sum(axis=-1)
+        a_raw0 = np.exp(dot_a0 - dot_a0.max(axis=-1, keepdims=True))
+        a2_sum0 = np.maximum((k_hat0 * a_raw0) ** 2, 0.0).sum(axis=-1, keepdims=True)
+        alpha0 = a_raw0 / np.sqrt(np.maximum(a2_sum0, 1e-12))
+        geff0 = np.abs(W0) * k_hat0 * alpha0
+    else:
+        g_r = np.maximum(0.0, (vel0[:, None, :] * u_ji0).sum(axis=-1))
+        geff0 = np.abs(W0) * g_r
 
     flat_g = geff0.ravel()
     k_edge = min(int(top_k), int(flat_g.size))
@@ -403,11 +496,11 @@ def extract_unified_payload(
     world_seed: int | None = None,
     k_frames: Sequence[int] = DEFAULT_K_FRAMES,
     device: torch.device | None = None,
-    title: str = "MAC Navier-Stokes V2 / V3 / V4 / V6 统一 3D 流场对比浏览器",
-    subtitle: str = "统一覆盖 V6 (S/M 虚空源汇) · V4 (封闭盒) · V3 (闭环 Y/Z 周期) · V2 (Arm A/B/C)，同一盲测世界实时对比边界拓扑、3D 涡旋、IO 源汇与有效长边突触",
+    title: str = "MAC Navier-Stokes V2–V7 统一 3D 流场对比浏览器",
+    subtitle: str = "统一覆盖 V7 (16³ 纯不可压缩 NS 14D) · V6 (虚空源汇 8³/16³) · V4 (封闭盒) · V3 (闭环 Y/Z 周期) · V2 (Arm A/B/C)，实时对比边界拓扑、3D 涡旋、IO 源汇与有效长边突触",
     default_model_id: str | None = None,
 ) -> dict[str, Any]:
-    """Run all specified checkpoints on one canonical ``mirror_s_long`` world and package compact payload JSON."""
+    """Run all specified checkpoints across their target worlds and package a compact payload JSON."""
     if not specs:
         raise ValueError("specs must contain at least one ModelTrajectorySpec")
     k_list = tuple(int(k) for k in k_frames)
@@ -422,40 +515,69 @@ def extract_unified_payload(
         raise RuntimeError(f"Refusing unauthorized GPU {gpu_name}")
 
     w_seed = int(v2.EVAL_WORLD_SEEDS[0] if world_seed is None else world_seed)
-    stream = v2.build_dynamic_dev_stream("mirror_s_long", [w_seed], split="eval", era_len=1200, device=device)
-    score_mask = v2.build_late_score_mask(stream.total_ticks, stream.world_ref.era_bounds, device=device)
-    b_size = int(stream.b_unit)
-    p_dim = int(stream.world_ref.port_dim)
-    n_mid = 192
-    a_dim = int(stream.world_ref.action_dim)
-    seeds = list(stream.unit_seeds)
     max_k = k_list[-1]
 
-    obs_cpu = stream.obs_unit[:, 0].detach().cpu().numpy()
-    tgt_cpu = stream.target_unit[:, 0].detach().cpu().numpy()
-    rdy_cpu = stream.ready_unit[:, 0].detach().cpu().numpy()
+    world_cache: dict[str, dict[str, Any]] = {}
+    worlds_frames: dict[str, dict[str, Any]] = {}
 
-    world_frames: list[dict[str, Any]] = []
-    for k_cur in k_list:
-        if k_cur == 0:
-            world_frames.append({"k": 0, "era": 0, "obs": [0.0] * p_dim, "tgt": int(tgt_cpu[0]), "rdy": int(rdy_cpu[0])})
+    def _get_world_ctx(world_tag: str) -> dict[str, Any]:
+        wt = str(world_tag)
+        if wt in world_cache:
+            return world_cache[wt]
+        if wt == "mirror_s_long":
+            stream = v2.build_dynamic_dev_stream("mirror_s_long", [w_seed], split="eval", era_len=1200, device=device)
+        elif wt == "mirror_a":
+            stream = v6.build_v6_stream("mirror_a", [w_seed], split="eval", era_len=1200, device=device)
+        elif wt == "mirror_a4":
+            stream = v7.build_v7_stream("mirror_a4", [w_seed], split="eval", era_len=1200, device=device)
         else:
-            ti = k_cur - 1
-            era = 0 if ti < 1200 else (1 if ti < 2400 else 2)
-            world_frames.append(
-                {
-                    "k": int(k_cur),
-                    "era": int(era),
-                    "obs": [round(float(v), 3) for v in obs_cpu[ti].tolist()],
-                    "tgt": int(tgt_cpu[ti]),
-                    "rdy": int(rdy_cpu[ti]),
-                }
-            )
+            raise ValueError(f"Unsupported world_tag={wt!r}")
 
-    ref_pos_np: np.ndarray | None = None
+        score_mask = v2.build_late_score_mask(stream.total_ticks, stream.world_ref.era_bounds, device=device)
+        obs_cpu = stream.obs_unit[:, 0].detach().cpu().numpy()
+        tgt_cpu = stream.target_unit[:, 0].detach().cpu().numpy()
+        rdy_cpu = stream.ready_unit[:, 0].detach().cpu().numpy()
+        p_dim_w = int(stream.world_ref.port_dim)
+
+        w_frames: list[dict[str, Any]] = []
+        for k_cur in k_list:
+            if k_cur == 0:
+                w_frames.append({"k": 0, "era": 0, "obs": [0.0] * p_dim_w, "tgt": int(tgt_cpu[0]), "rdy": int(rdy_cpu[0])})
+            else:
+                ti = k_cur - 1
+                era = 0 if ti < 1200 else (1 if ti < 2400 else 2)
+                w_frames.append(
+                    {
+                        "k": int(k_cur),
+                        "era": int(era),
+                        "obs": [round(float(v), 3) for v in obs_cpu[ti].tolist()],
+                        "tgt": int(tgt_cpu[ti]),
+                        "rdy": int(rdy_cpu[ti]),
+                    }
+                )
+        ctx = {
+            "stream": stream,
+            "score_mask": score_mask,
+            "b_size": int(stream.b_unit),
+            "p_dim": p_dim_w,
+            "a_dim": int(stream.world_ref.action_dim),
+            "seeds": list(stream.unit_seeds),
+            "obs_cpu": obs_cpu,
+            "tgt_cpu": tgt_cpu,
+            "rdy_cpu": rdy_cpu,
+            "frames": w_frames,
+        }
+        world_cache[wt] = ctx
+        worlds_frames[wt] = {"frames": w_frames}
+        return ctx
+
+    ref_s_np: np.ndarray | None = None
+    ref_mot_np: np.ndarray | None = None
     pos_s: list[list[float]] = []
-    pos_mid: list[list[float]] = []
     pos_mot: list[list[float]] = []
+    default_pos_mid: list[list[float]] = []
+    geom_bank: list[tuple[str, np.ndarray]] = []
+    extra_geoms: dict[str, list[list[float]]] = {}
 
     models: dict[str, dict[str, Any]] = {}
     groups_seen: dict[str, dict[str, str]] = {}
@@ -464,7 +586,20 @@ def extract_unified_payload(
     for spec in specs:
         if spec.model_id in models:
             raise ValueError(f"Duplicate model_id={spec.model_id!r}")
+        w_ctx = _get_world_ctx(spec.world_tag)
+        stream = w_ctx["stream"]
+        score_mask = w_ctx["score_mask"]
+        b_size = int(w_ctx["b_size"])
+        p_dim = int(w_ctx["p_dim"])
+        a_dim = int(w_ctx["a_dim"])
+        seeds = w_ctx["seeds"]
+        obs_cpu = w_ctx["obs_cpu"]
+        tgt_cpu = w_ctx["tgt_cpu"]
+        rdy_cpu = w_ctx["rdy_cpu"]
+
         adapter = get_mac_ns_variant(spec.variant_id)
+        grid_n = int(adapter.spec.grid_shape[0])
+        n_mid = int(adapter.spec.default_n_mid)
         genome = adapter.load_genome_checkpoint(spec.ckpt_path)
         dec_1d = adapter.decode_genome(genome)
         g_sum = adapter.format_genome_summary(dec_1d)
@@ -475,14 +610,32 @@ def extract_unified_payload(
             raw_genomes=g_batch, birth_seeds=seeds, port_dim=p_dim, n_mid=n_mid, action_dim=a_dim, device=device
         )
         pos_np = pb["pos_src_u"][pb["geom_id_b"].long()][0].detach().cpu().numpy().copy()
-        if ref_pos_np is None:
-            ref_pos_np = pos_np
-            pos_s = [[round(float(x), 4), round(float(y), 4), round(float(z), 4)] for x, y, z in pos_np[:p_dim]]
-            pos_mid = [[round(float(x), 4), round(float(y), 4), round(float(z), 4)] for x, y, z in pos_np[p_dim : p_dim + n_mid]]
-            pos_mot = [[round(float(x), 4), round(float(y), 4), round(float(z), 4)] for x, y, z in pos_np[p_dim + n_mid :]]
+        cur_s_np = pos_np[:p_dim]
+        cur_mid_np = pos_np[p_dim : p_dim + n_mid]
+        cur_mot_np = pos_np[p_dim + n_mid :]
+        if ref_s_np is None or ref_mot_np is None:
+            ref_s_np = cur_s_np
+            ref_mot_np = cur_mot_np
+            pos_s = [[round(float(x), 4), round(float(y), 4), round(float(z), 4)] for x, y, z in cur_s_np]
+            pos_mot = [[round(float(x), 4), round(float(y), 4), round(float(z), 4)] for x, y, z in cur_mot_np]
         else:
-            if not np.allclose(pos_np, ref_pos_np, atol=1e-6):
-                raise AssertionError(f"Neuron coordinate mismatch in {spec.model_id} ({spec.variant_id})")
+            if not np.allclose(cur_s_np, ref_s_np, atol=1e-6) or not np.allclose(cur_mot_np, ref_mot_np, atol=1e-6):
+                raise AssertionError(f"S/M port coordinate mismatch in {spec.model_id} ({spec.variant_id})")
+
+        gkey: str | None = None
+        for existing_key, existing_arr in geom_bank:
+            if existing_arr.shape == cur_mid_np.shape and np.allclose(existing_arr, cur_mid_np, atol=1e-6):
+                gkey = existing_key
+                break
+        if gkey is None:
+            mid_list = [[round(float(x), 4), round(float(y), 4), round(float(z), 4)] for x, y, z in cur_mid_np]
+            if not geom_bank:
+                gkey = "default"
+                default_pos_mid = mid_list
+            else:
+                gkey = f"g{len(extra_geoms) + 1}"
+                extra_geoms[gkey] = mid_list
+            geom_bank.append((gkey, cur_mid_np))
 
         rec_rew = torch.empty((max_k, b_size), dtype=torch.float32, device=device)
         rec_cm = torch.empty((max_k, b_size), dtype=torch.uint8, device=device)
@@ -506,7 +659,9 @@ def extract_unified_payload(
 
             vmag_cell = _finite(float(np.sqrt(ux_np * ux_np + uy_np * uy_np + uz_np * uz_np).max()), "vmag_cell")
             g_vmax = max(g_vmax, vmag_cell)
-            g_curl_max = max(g_curl_max, _curl_max_on_grid(ux_np, uy_np, uz_np, adapter.spec.boundary_mode))
+            g_curl_max = max(
+                g_curl_max, _curl_max_on_grid(ux_np, uy_np, uz_np, adapter.spec.boundary_mode, grid_n=grid_n)
+            )
 
             b_vx, s_vx = quantize_sym_u8(ux_np)
             b_vy, s_vy = quantize_sym_u8(uy_np)
@@ -531,12 +686,18 @@ def extract_unified_payload(
                 ht_w = int(rec_ht[k0_w:k_cur, 0].sum().item())
                 acc_val = _round_finite(float(ht_w) / float(cm_w), 4, "acc") if cm_w > 0 else None
                 hit_val = int(rec_ht[ti, 0].item()) if int(rdy_cpu[ti]) else -1
-                act_val = int(np.argmax(snap["u_eff"][n_mid:]))
+                mot_scores = snap["u_eff"][n_mid:]
+                if spec.variant_id == "v7_pure_768":
+                    best_v = float(mot_scores.max())
+                    tie_cnt = int((mot_scores == best_v).sum())
+                    act_val = int(np.argmax(mot_scores)) if (best_v > 0.0 and tie_cnt == 1) else -1
+                else:
+                    act_val = int(np.argmax(mot_scores))
                 if hit_val == 1:
                     act_val = int(tgt_cpu[ti])
 
-            p3d = p_np.reshape(8, 8, 8)
-            p_io_drop = _round_finite(float(p3d[0].mean() - p3d[7].mean()), 5, "p_io_drop")
+            p3d = p_np.reshape(grid_n, grid_n, grid_n)
+            p_io_drop = _round_finite(float(p3d[0].mean() - p3d[grid_n - 1].mean()), 5, "p_io_drop")
 
             f_entry: dict[str, Any] = {
                 "k": int(k_cur),
@@ -569,11 +730,16 @@ def extract_unified_payload(
                     ti = k_cur - 1
                     cio_sp = float(dec_1d["c_io_s_pos"].item())
                     cio_sn = float(dec_1d["c_io_s_neg"].item())
-                    cio_mp = float(dec_1d["c_io_m_pos"].item())
-                    cio_mn = float(dec_1d["c_io_m_neg"].item())
                     f_entry["q_s"] = [_round_finite(cio_sp * max(float(v), 0.0) + cio_sn * max(-float(v), 0.0), 3, "q_s") for v in obs_cpu[ti]]
-                    u_m = np.tanh(snap["u_eff"][n_mid:])
-                    f_entry["q_m"] = [_round_finite(cio_mp * max(float(v), 0.0) + cio_mn * max(-float(v), 0.0), 3, "q_m") for v in u_m]
+                    if "c_io_m" in dec_1d:
+                        cio_m = float(dec_1d["c_io_m"].item())
+                        h_mot = snap["h_node"][n_mid:]
+                        f_entry["q_m"] = [_round_finite(cio_m * float(v), 3, "q_m") for v in h_mot]
+                    else:
+                        cio_mp = float(dec_1d["c_io_m_pos"].item())
+                        cio_mn = float(dec_1d["c_io_m_neg"].item())
+                        u_m = np.tanh(snap["u_eff"][n_mid:])
+                        f_entry["q_m"] = [_round_finite(cio_mp * max(float(v), 0.0) + cio_mn * max(-float(v), 0.0), 3, "q_m") for v in u_m]
 
             if adapter.spec.has_dye and snap["dp_grid"] is not None and snap["dm_grid"] is not None:
                 b_dp, dp_max = quantize_nonneg_u8(snap["dp_grid"])
@@ -596,6 +762,7 @@ def extract_unified_payload(
             raw_chunks.append(chunk)
             frame_meta.append(f_entry)
 
+        chunk_cap = 10 if (grid_n >= 16 and device.type == "cuda" and sys.platform == "win32") else 1200
         _capture(0)
         k_prev = 0
         for k_cur in k_list[1:]:
@@ -619,7 +786,7 @@ def extract_unified_payload(
                 rec_rew=rec_rew,
                 rec_cm=rec_cm,
                 rec_ht=rec_ht,
-                chunk_trials=min(1200, max(1, k_cur - k_prev)),
+                chunk_trials=min(chunk_cap, max(1, k_cur - k_prev)),
                 backend="auto",
             )
             _capture(k_cur)
@@ -631,6 +798,13 @@ def extract_unified_payload(
 
         m_diag = res_seed.get("mac_flow_diag_E1_val4") or res_seed.get("live_flow_diag") or {}
         frz_delta, zf_delta, extra_abls = _extract_ablations(res_seed["mechanism_ablations_1200_reps4"])
+        cc_node = res_seed.get("causal_controls_1200_reps2") or {}
+        omit_s_node = cc_node.get("omit_sensory") or cc_node.get("omit_sensory_1200")
+        omit_s_acc = (
+            round(float(omit_s_node["late3_mean_acc_300"]["mean"]), 4)
+            if isinstance(omit_s_node, dict) and "late3_mean_acc_300" in omit_s_node
+            else None
+        )
         late_frames = [fm for fm in frame_meta if fm["k"] >= 100] or [fm for fm in frame_meta if fm["k"] > 0]
 
         def _diag_or_traj(diag_keys: tuple[str, ...], frame_key: str) -> float:
@@ -643,7 +817,9 @@ def extract_unified_payload(
         sp_div_m = _diag_or_traj(("spatial_dir_diversity", "sp_dir_div"), "spatial_div")
         curl_m = _diag_or_traj(("curl_rms",), "curl_rms")
         dir_disp_m = round(float(m_diag.get("mid_v_dir_trial_dispersion", 0.0)), 4)
-        syn_edges = _extract_top_syn_edges(sb, pb, p_dim=p_dim, boundary_mode=adapter.spec.boundary_mode, top_k=160)
+        syn_edges = _extract_top_syn_edges(
+            adapter, sb, pb, p_dim=p_dim, boundary_mode=adapter.spec.boundary_mode, top_k=160
+        )
 
         m_obj: dict[str, Any] = {
             "id": spec.model_id,
@@ -656,9 +832,15 @@ def extract_unified_payload(
             "boundary_mode": adapter.spec.boundary_mode,
             "forcing_mode": adapter.spec.forcing_mode,
             "has_dye": bool(adapter.spec.has_dye),
+            "grid_n": grid_n,
+            "n_mid": n_mid,
+            "n_tis": n_mid + a_dim,
+            "world_tag": spec.world_tag,
+            "geom_id": gkey,
             "stride": int(stride),
             "eval_1200_late3": round(float(res_seed["eval_1200"]["late3_mean_acc_300"]["mean"]), 4),
             "eval_2400_late3": round(float(res_seed["eval_2400"]["late3_mean_acc_300"]["mean"]), 4),
+            "omit_sensory_acc": omit_s_acc,
             "frz_delta": frz_delta,
             "zf_delta": zf_delta,
             "extra_ablations": extra_abls,
@@ -690,12 +872,14 @@ def extract_unified_payload(
             )
         frz_txt = f"{frz_delta:+.4f}" if frz_delta is not None else (f"{extra_abls[0]['delta']:+.4f}" if extra_abls else "n/a")
         print(
-            f"  [{spec.model_id}] e12={m_obj['eval_1200_late3']:.4f} e24={m_obj['eval_2400_late3']:.4f} "
+            f"  [{spec.model_id} {grid_n}^3/{spec.world_tag}] e12={m_obj['eval_1200_late3']:.4f} e24={m_obj['eval_2400_late3']:.4f} "
             f"abl0={frz_txt} curl={curl_m:.4f} spDiv={sp_div_m:.4f} vxE={vx_ef_m:.3f}",
             flush=True,
         )
 
     def_id = default_model_id if (default_model_id and default_model_id in models) else model_order[0]
+    default_wtag = "mirror_s_long" if "mirror_s_long" in worlds_frames else specs[0].world_tag
+    default_world_frames = worlds_frames[default_wtag]["frames"]
     return {
         "meta": {
             "schema_version": "mac_ns_flow_v2",
@@ -705,14 +889,16 @@ def extract_unified_payload(
             "groups": list(groups_seen.values()),
             "model_order": model_order,
             "world_seed": w_seed,
-            "world_tag": "mirror_s_long",
+            "world_tag": default_wtag,
             "gpu": gpu_name,
             "k_frames": list(k_list),
             "n_frames": len(k_list),
             "era_bounds": [0, 1200, 2400, 3600],
             "extract_sec": round(time.perf_counter() - t0, 2),
         },
-        "world": {"pos_s": pos_s, "pos_mid": pos_mid, "pos_mot": pos_mot, "frames": world_frames},
+        "world": {"pos_s": pos_s, "pos_mid": default_pos_mid, "pos_mot": pos_mot, "frames": default_world_frames},
+        "worlds": worlds_frames,
+        "geoms": extra_geoms,
         "models": models,
     }
 
@@ -722,7 +908,7 @@ _HTML_TEMPLATE = r'''<!DOCTYPE html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <!-- BUILD_STATUS: UNIFIED_V2_V3_V4_V6 -->
+  <!-- BUILD_STATUS: UNIFIED_V2_V3_V4_V6_V7 -->
   <title>__HTML_TITLE__</title>
   <script>
 (function () {
@@ -1413,7 +1599,7 @@ table.ui-table tbody tr:hover {
     </div>
     <div class="nav-links">
       <a href="convergence_curves.html" class="nav-link">1. V0–V2 收敛曲线</a>
-      <a href="flow_3d_unified.html" class="nav-link active">2. 统一 3D 流场 (V2–V6)</a>
+      <a href="flow_3d_unified.html" class="nav-link active">2. 统一 3D 流场 (V2–V7)</a>
       <a href="v6_convergence_depth.html" class="nav-link">3. V6 收敛与深度诊断</a>
     </div>
     <div class="topbar-right">
@@ -1727,10 +1913,11 @@ table.ui-table tbody tr:hover {
         <section class="card stack" style="gap:6px;">
           <h2 class="h2">统一对比观测指引</h2>
           <div class="muted" style="font-size:12px;line-height:1.55;">
-            <p style="margin:0 0 4px;">• <strong>V6 虚空源汇封闭盒 (59.85%)</strong>：<code>V6_s2</code> 退化为瞬时 Stokes 势流指南针（<code>curl=0</code>），<code>V6_s1</code> 为无粘壁面强流而 <code>V6_s0</code> 保留温和涡旋；开「Top 长边突触」+「IO 源/汇光晕」可见壁面压差将 93% 有效突触扭向前向（去 IO 掉 24.5%，去中层体力仅 -0.1%～-0.9%）。</p>
-            <p style="margin:0 0 4px;">• <strong>V4 六壁封闭盒 vs V3 周期环面</strong>：点击「双屏对比」，可切换 <code>V3_1</code> vs <code>V4_2</code>，切到「涡量 <code>|∇×v|</code>」和「双向轴向 <code>vx</code>」并点 <code>k=100→103</code>，直观看封闭盒如何消除 <code>y/z</code> 周期直流风并分化出真 3D 涡旋。</p>
-            <p style="margin:0 0 4px;">• <strong>边界线框与边色编码</strong>：<code>closed_box</code>（V4/V6）全盒 12 条棱为实线并执行六壁粒子碰撞；<code>periodic_yz</code>（V2/V3）沿周期方向显示虚线并执行环面回卷；突触长边蓝=前向/红=反向，IO 绿/红光晕=S/M 源汇。</p>
-            <p style="margin:0;">• <strong>V2 Arm C 染色诊断</strong>：单屏或双屏对比 <code>C_0</code>（异质衰减）vs <code>C_2</code>（全盒静态积分），切换标量「正染色 <code>dp</code>」即可一目了然。</p>
+            <p style="margin:0 0 4px;">• <strong>V7 纯净不可压缩 NS (16³ / 14D / mirror_a4 ★)</strong>：仅保留 5 项纯净机制（无稳态阈值/可压缩补丁/二阶学习）。在平衡四选一任务上取得 <code>EVAL=0.2408/0.2462</code> 且零暗自激（<code>omit_sensory=0.00%</code>）；切换至 <code>16³</code> 切片热图与涡量场，可见全盒三维涡旋（<code>curl=12.71, sp_dir_div=0.990</code>），冻结流场掉 <code>-11.48%</code>、去中层体力掉 <code>-5.13%</code>。</p>
+            <p style="margin:0 0 4px;">• <strong>V6 Mirror A 诊断对照 (8³ 与 16³)</strong>：可在 <code>V6_A</code>（<code>V6A_s0..s2</code>）与 <code>V6_16</code> 查看旧 2 类不平衡 Mirror A 下的 50% 盲猜退化：<code>V6A_s0</code> 虽涌现高速涡旋（<code>curl=139.75</code>）却用 <code>v_sat=4.35e10</code> 解耦；<code>V6A_s1/s2</code> 与 <code>V6G16_s0</code> 则直接压零流场（<code>v=0</code>）。</p>
+            <p style="margin:0 0 4px;">• <strong>V6 虚空源汇封闭盒 (Mirror S, 59.85%)</strong>：<code>V6_s2</code> 退化为瞬时 Stokes 势流指南针（<code>curl=0</code>），<code>V6_s1</code> 为无粘壁面强流而 <code>V6_s0</code> 保留温和涡旋；开「Top 长边突触」+「IO 源/汇光晕」可见壁面压差将 93% 有效突触扭向前向。</p>
+            <p style="margin:0 0 4px;">• <strong>边界线框与边色编码</strong>：<code>closed_box</code>（V4/V6/V7）全盒 12 条棱为实线并执行六壁粒子碰撞；<code>periodic_yz</code>（V2/V3）沿周期方向显示虚线并执行环面回卷；突触长边蓝=前向/红=反向，IO 绿/红光晕=S/M 源汇。</p>
+            <p style="margin:0;">• <strong>V2 Arm C 染色与 V3/V4 对照</strong>：双屏可自由混比 <code>8³</code> 与 <code>16³</code>；查看 <code>C_0</code> vs <code>C_2</code> 选「正染色 <code>dp</code>」，查看 <code>V3_1</code> vs <code>V4_2</code> 选「涡量 <code>|∇×v|</code>」。</p>
           </div>
         </section>
       </div>
@@ -1747,15 +1934,44 @@ table.ui-table tbody tr:hover {
       const DATA = JSON.parse(document.getElementById("flow3d-data").textContent);
       const META = DATA.meta || {};
       const WORLD = DATA.world;
+      const WORLDS = DATA.worlds || {};
+      const GEOMS = DATA.geoms || {};
       const MODELS = DATA.models;
       const GROUPS = META.groups || [];
       const K_FRAMES = META.k_frames || [0];
       const MODEL_ORDER = META.model_order || Object.keys(MODELS);
-      const ALL_POS = WORLD.pos_s.concat(WORLD.pos_mid, WORLD.pos_mot);
+
+      const allPosCache = {};
+      function getGridN(m) { return (m && m.grid_n) ? Number(m.grid_n) : 8; }
+      function getNMid(m) { return (m && m.n_mid) ? Number(m.n_mid) : WORLD.pos_mid.length; }
+      function getNTis(m) { return (m && m.n_tis) ? Number(m.n_tis) : (getNMid(m) + WORLD.pos_mot.length); }
+      function getPosMid(m) {
+        const gid = (m && m.geom_id && GEOMS[m.geom_id]) ? m.geom_id : "default";
+        return (gid !== "default" && GEOMS[gid]) ? GEOMS[gid] : WORLD.pos_mid;
+      }
+      function getAllPos(m) {
+        const gid = (m && m.geom_id && GEOMS[m.geom_id]) ? m.geom_id : "default";
+        if (!allPosCache[gid]) allPosCache[gid] = WORLD.pos_s.concat(getPosMid(m), WORLD.pos_mot);
+        return allPosCache[gid];
+      }
+      function getWorldFrames(m) {
+        const wt = m && m.world_tag;
+        return (wt && WORLDS[wt] && WORLDS[wt].frames) ? WORLDS[wt].frames : WORLD.frames;
+      }
+      function activeSliceMax() {
+        const mA = MODELS[state.compareMode ? state.leftId : state.modelId];
+        const mB = state.compareMode ? MODELS[state.rightId] : null;
+        return Math.max(getGridN(mA), mB ? getGridN(mB) : 8) - 1;
+      }
+      function mapSliceIdxForGrid(G) {
+        const sMax = Math.max(1, activeSliceMax());
+        const frac = Math.max(0, Math.min(1, state.sliceIdx / sMax));
+        return Math.max(0, Math.min(G - 1, Math.round(frac * (G - 1))));
+      }
 
       const defaultSingle = (META.default_model_id && MODELS[META.default_model_id]) ? META.default_model_id : MODEL_ORDER[0];
-      const defaultLeft = MODELS.V6_2 ? "V6_2" : (MODELS.V3_1 ? "V3_1" : MODEL_ORDER[0]);
-      const defaultRight = MODELS.V4_2 ? "V4_2" : (MODEL_ORDER[1] || MODEL_ORDER[0]);
+      const defaultLeft = MODELS.V7_0 ? "V7_0" : (MODELS.V6_2 ? "V6_2" : (MODELS.V3_1 ? "V3_1" : MODEL_ORDER[0]));
+      const defaultRight = MODELS.V6_2 ? "V6_2" : (MODELS.V4_2 ? "V4_2" : (MODEL_ORDER[1] || MODEL_ORDER[0]));
       const k100Idx = K_FRAMES.indexOf(100);
       const defaultFrameIdx = k100Idx >= 0 ? k100Idx : Math.min(6, K_FRAMES.length - 1);
 
@@ -1871,30 +2087,34 @@ table.ui-table tbody tr:hover {
         return arr;
       }
 
-      function computeCurlMag(vx, vy, vz, isPer) {
-        const curl = new Float32Array(512);
+      function computeCurlMag(vx, vy, vz, isPer, gridN) {
+        const G = gridN || 8;
+        const G2 = G * G;
+        const N3 = G2 * G;
+        const gm1 = G - 1;
+        const curl = new Float32Array(N3);
         let sumSq = 0, mx = 0;
-        const inv2 = 1.0 / 0.25;
-        const inv1 = 1.0 / 0.125;
-        for (let ix = 0; ix < 8; ix++) {
-          const xp = ix < 7 ? ix + 1 : 7;
+        const inv1 = G;
+        const inv2 = G * 0.5;
+        for (let ix = 0; ix < G; ix++) {
+          const xp = ix < gm1 ? ix + 1 : gm1;
           const xm = ix > 0 ? ix - 1 : 0;
-          const xs = (ix === 0 || ix === 7) ? inv1 : inv2;
-          for (let iy = 0; iy < 8; iy++) {
-            const yp = isPer ? ((iy + 1) & 7) : (iy < 7 ? iy + 1 : 7);
-            const ym = isPer ? ((iy + 7) & 7) : (iy > 0 ? iy - 1 : 0);
-            const ys = (!isPer && (iy === 0 || iy === 7)) ? inv1 : inv2;
-            for (let iz = 0; iz < 8; iz++) {
-              const zp = isPer ? ((iz + 1) & 7) : (iz < 7 ? iz + 1 : 7);
-              const zm = isPer ? ((iz + 7) & 7) : (iz > 0 ? iz - 1 : 0);
-              const zs = (!isPer && (iz === 0 || iz === 7)) ? inv1 : inv2;
-              const idx = (ix << 6) | (iy << 3) | iz;
-              const dVz_dy = (vz[(ix << 6) | (yp << 3) | iz] - vz[(ix << 6) | (ym << 3) | iz]) * ys;
-              const dVy_dz = (vy[(ix << 6) | (iy << 3) | zp] - vy[(ix << 6) | (iy << 3) | zm]) * zs;
-              const dVx_dz = (vx[(ix << 6) | (iy << 3) | zp] - vx[(ix << 6) | (iy << 3) | zm]) * zs;
-              const dVz_dx = (vz[(xp << 6) | (iy << 3) | iz] - vz[(xm << 6) | (iy << 3) | iz]) * xs;
-              const dVy_dx = (vy[(xp << 6) | (iy << 3) | iz] - vy[(xm << 6) | (iy << 3) | iz]) * xs;
-              const dVx_dy = (vx[(ix << 6) | (yp << 3) | iz] - vx[(ix << 6) | (ym << 3) | iz]) * ys;
+          const xs = (ix === 0 || ix === gm1) ? inv1 : inv2;
+          for (let iy = 0; iy < G; iy++) {
+            const yp = isPer ? ((iy + 1) % G) : (iy < gm1 ? iy + 1 : gm1);
+            const ym = isPer ? ((iy + gm1) % G) : (iy > 0 ? iy - 1 : 0);
+            const ys = (!isPer && (iy === 0 || iy === gm1)) ? inv1 : inv2;
+            for (let iz = 0; iz < G; iz++) {
+              const zp = isPer ? ((iz + 1) % G) : (iz < gm1 ? iz + 1 : gm1);
+              const zm = isPer ? ((iz + gm1) % G) : (iz > 0 ? iz - 1 : 0);
+              const zs = (!isPer && (iz === 0 || iz === gm1)) ? inv1 : inv2;
+              const idx = ix * G2 + iy * G + iz;
+              const dVz_dy = (vz[ix * G2 + yp * G + iz] - vz[ix * G2 + ym * G + iz]) * ys;
+              const dVy_dz = (vy[ix * G2 + iy * G + zp] - vy[ix * G2 + iy * G + zm]) * zs;
+              const dVx_dz = (vx[ix * G2 + iy * G + zp] - vx[ix * G2 + iy * G + zm]) * zs;
+              const dVz_dx = (vz[xp * G2 + iy * G + iz] - vz[xm * G2 + iy * G + iz]) * xs;
+              const dVy_dx = (vy[xp * G2 + iy * G + iz] - vy[xm * G2 + iy * G + iz]) * xs;
+              const dVx_dy = (vx[ix * G2 + yp * G + iz] - vx[ix * G2 + ym * G + iz]) * ys;
               const cx = dVz_dy - dVy_dz;
               const cy = dVx_dz - dVz_dx;
               const cz = dVy_dx - dVx_dy;
@@ -1905,7 +2125,7 @@ table.ui-table tbody tr:hover {
             }
           }
         }
-        return { curl, curl_rms: Math.sqrt(sumSq / 512), curl_max: mx };
+        return { curl, curl_rms: Math.sqrt(sumSq / N3), curl_max: mx };
       }
 
       function decodeRawFrame(id, fIdx) {
@@ -1915,43 +2135,49 @@ table.ui-table tbody tr:hover {
         const raw = decodeModelBytes(id);
         const fm = m.frames[fIdx];
         const base = fIdx * m.stride;
+        const G = getGridN(m);
+        const N3 = G * G * G;
+        const nTis = getNTis(m);
 
-        const vx = new Float32Array(512);
-        const vy = new Float32Array(512);
-        const vz = new Float32Array(512);
-        const p = new Float32Array(512);
-        const h = new Float32Array(196);
+        const vx = new Float32Array(N3);
+        const vy = new Float32Array(N3);
+        const vz = new Float32Array(N3);
+        const p = new Float32Array(N3);
+        const h = new Float32Array(nTis);
         const svx = fm.s_vx / 127.0;
         const svy = fm.s_vy / 127.0;
         const svz = fm.s_vz / 127.0;
         const pSpan = (fm.p_max - fm.p_min) / 255.0;
+        const offVy = N3, offVz = N3 * 2, offP = N3 * 3, offH = N3 * 4;
 
         let vSq = 0;
-        for (let i = 0; i < 512; i++) {
+        for (let i = 0; i < N3; i++) {
           vx[i] = (raw[base + i] - 128) * svx;
-          vy[i] = (raw[base + 512 + i] - 128) * svy;
-          vz[i] = (raw[base + 1024 + i] - 128) * svz;
-          p[i] = fm.p_min + raw[base + 1536 + i] * pSpan;
+          vy[i] = (raw[base + offVy + i] - 128) * svy;
+          vz[i] = (raw[base + offVz + i] - 128) * svz;
+          p[i] = fm.p_min + raw[base + offP + i] * pSpan;
           vSq += vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i];
         }
-        for (let i = 0; i < 196; i++) h[i] = raw[base + 2048 + i] / 255.0;
+        for (let i = 0; i < nTis; i++) h[i] = raw[base + offH + i] / 255.0;
 
         let dp = null, dm = null;
         if (m.has_dye) {
-          dp = new Float32Array(512);
-          dm = new Float32Array(512);
+          dp = new Float32Array(N3);
+          dm = new Float32Array(N3);
           const sdp = (fm.dp_max || 0) / 255.0;
           const sdm = (fm.dm_max || 0) / 255.0;
-          for (let i = 0; i < 512; i++) {
-            dp[i] = raw[base + 2244 + i] * sdp;
-            dm[i] = raw[base + 2756 + i] * sdm;
+          const offDp = offH + nTis, offDm = offDp + N3;
+          for (let i = 0; i < N3; i++) {
+            dp[i] = raw[base + offDp + i] * sdp;
+            dm[i] = raw[base + offDm + i] * sdm;
           }
         }
         const isPer = m.boundary_mode === "periodic_yz";
-        const { curl, curl_rms, curl_max } = computeCurlMag(vx, vy, vz, isPer);
+        const { curl, curl_rms, curl_max } = computeCurlMag(vx, vy, vz, isPer, G);
         const res = {
           vx, vy, vz, p, h, dp, dm, curl, curl_rms, curl_max,
-          v_grid_rms: Math.sqrt(vSq / 512),
+          gridN: G, nCells: N3, nTis,
+          v_grid_rms: Math.sqrt(vSq / N3),
           dv_rms: 0, rel_change: 0, isDelta: false,
           meta: fm,
         };
@@ -1967,14 +2193,15 @@ table.ui-table tbody tr:hover {
         const m = MODELS[id];
         const curr = decodeRawFrame(id, fIdx);
         const prev = decodeRawFrame(id, fIdx - 1);
-        const vx = new Float32Array(512);
-        const vy = new Float32Array(512);
-        const vz = new Float32Array(512);
-        const p = new Float32Array(512);
-        const h = new Float32Array(196);
+        const G = curr.gridN, N3 = curr.nCells, nTis = curr.nTis;
+        const vx = new Float32Array(N3);
+        const vy = new Float32Array(N3);
+        const vz = new Float32Array(N3);
+        const p = new Float32Array(N3);
+        const h = new Float32Array(nTis);
         let dvSq = 0;
         let pMin = Infinity, pMax = -Infinity, sVx = 0, sVy = 0, sVz = 0;
-        for (let i = 0; i < 512; i++) {
+        for (let i = 0; i < N3; i++) {
           vx[i] = curr.vx[i] - prev.vx[i];
           vy[i] = curr.vy[i] - prev.vy[i];
           vz[i] = curr.vz[i] - prev.vz[i];
@@ -1986,14 +2213,14 @@ table.ui-table tbody tr:hover {
           if (Math.abs(vy[i]) > sVy) sVy = Math.abs(vy[i]);
           if (Math.abs(vz[i]) > sVz) sVz = Math.abs(vz[i]);
         }
-        for (let i = 0; i < 196; i++) h[i] = curr.h[i] - prev.h[i];
+        for (let i = 0; i < nTis; i++) h[i] = curr.h[i] - prev.h[i];
 
         let dp = null, dm = null, dpMin = 0, dpMax = 0, dmMin = 0, dmMax = 0;
         if (curr.dp && prev.dp) {
-          dp = new Float32Array(512);
-          dm = new Float32Array(512);
+          dp = new Float32Array(N3);
+          dm = new Float32Array(N3);
           dpMin = Infinity; dpMax = -Infinity; dmMin = Infinity; dmMax = -Infinity;
-          for (let i = 0; i < 512; i++) {
+          for (let i = 0; i < N3; i++) {
             dp[i] = curr.dp[i] - prev.dp[i];
             dm[i] = curr.dm[i] - prev.dm[i];
             if (dp[i] < dpMin) dpMin = dp[i];
@@ -2003,11 +2230,12 @@ table.ui-table tbody tr:hover {
           }
         }
         const isPer = m.boundary_mode === "periodic_yz";
-        const { curl, curl_rms, curl_max } = computeCurlMag(vx, vy, vz, isPer);
-        const dv_rms = Math.sqrt(dvSq / 512);
+        const { curl, curl_rms, curl_max } = computeCurlMag(vx, vy, vz, isPer, G);
+        const dv_rms = Math.sqrt(dvSq / N3);
         const rel_change = dv_rms / Math.max(curr.v_grid_rms, 1e-12);
         const res = {
           vx, vy, vz, p, h, dp, dm, curl, curl_rms, curl_max,
+          gridN: G, nCells: N3, nTis,
           v_grid_rms: dv_rms,
           dv_rms, rel_change, isDelta: true,
           deltaMeta: { pMin, pMax, sVx, sVy, sVz, dpMin, dpMax, dmMin, dmMax },
@@ -2018,17 +2246,27 @@ table.ui-table tbody tr:hover {
       }
 
       const pDim = (WORLD.frames[0] && WORLD.frames[0].obs) ? WORLD.frames[0].obs.length : 16;
-      function makeInterpBuf() {
+      function makeInterpBuf(nCells, nTis) {
+        const nc = nCells || 512;
+        const nt = nTis || 196;
         return {
-          vx: new Float32Array(512),
-          vy: new Float32Array(512),
-          vz: new Float32Array(512),
-          p: new Float32Array(512),
-          h: new Float32Array(196),
-          dp: new Float32Array(512),
-          dm: new Float32Array(512),
+          nCells: nc,
+          nTis: nt,
+          vx: new Float32Array(nc),
+          vy: new Float32Array(nc),
+          vz: new Float32Array(nc),
+          p: new Float32Array(nc),
+          h: new Float32Array(nt),
+          dp: new Float32Array(nc),
+          dm: new Float32Array(nc),
           obs: new Float32Array(pDim),
         };
+      }
+      function ensureInterpBuf(vp, nCells, nTis) {
+        if (!vp.interpBuf || vp.interpBuf.nCells !== nCells || vp.interpBuf.nTis !== nTis) {
+          vp.interpBuf = makeInterpBuf(nCells, nTis);
+        }
+        return vp.interpBuf;
       }
 
       function lerpMeta(m0, m1, s, u, i0, i1) {
@@ -2081,13 +2319,15 @@ table.ui-table tbody tr:hover {
       }
 
       function getInterpolatedFrame(vp, id, playhead) {
+        const m = MODELS[id];
+        const wfList = getWorldFrames(m);
         const n = K_FRAMES.length;
         const clamped = Math.max(0, Math.min(n - 1, playhead));
         const i0 = Math.floor(clamped);
         const i1 = Math.min(n - 1, i0 + 1);
         const u = clamped - i0;
         const f0 = getEffectiveField(id, i0);
-        const wf0 = WORLD.frames[i0];
+        const wf0 = wfList[i0];
         if (u <= 1e-4 || i0 === i1) {
           return {
             field: f0,
@@ -2101,23 +2341,24 @@ table.ui-table tbody tr:hover {
         }
         const s = u * u * (3 - 2 * u);
         const f1 = getEffectiveField(id, i1);
-        const wf1 = WORLD.frames[i1];
-        const buf = vp.interpBuf;
-        const isPer = MODELS[id].boundary_mode === "periodic_yz";
+        const wf1 = wfList[i1];
+        const G = f0.gridN, N3 = f0.nCells, nTis = f0.nTis;
+        const buf = ensureInterpBuf(vp, N3, nTis);
+        const isPer = m.boundary_mode === "periodic_yz";
 
-        for (let i = 0; i < 512; i++) {
+        for (let i = 0; i < N3; i++) {
           buf.vx[i] = f0.vx[i] + (f1.vx[i] - f0.vx[i]) * s;
           buf.vy[i] = f0.vy[i] + (f1.vy[i] - f0.vy[i]) * s;
           buf.vz[i] = f0.vz[i] + (f1.vz[i] - f0.vz[i]) * s;
           buf.p[i] = f0.p[i] + (f1.p[i] - f0.p[i]) * s;
         }
-        for (let i = 0; i < 196; i++) {
+        for (let i = 0; i < nTis; i++) {
           buf.h[i] = f0.h[i] + (f1.h[i] - f0.h[i]) * s;
         }
         let dp = null, dm = null;
         if (f0.dp && f1.dp) {
           dp = buf.dp; dm = buf.dm;
-          for (let i = 0; i < 512; i++) {
+          for (let i = 0; i < N3; i++) {
             dp[i] = f0.dp[i] + (f1.dp[i] - f0.dp[i]) * s;
             dm[i] = f0.dm[i] + (f1.dm[i] - f0.dm[i]) * s;
           }
@@ -2126,7 +2367,7 @@ table.ui-table tbody tr:hover {
           buf.obs[q] = (wf0.obs[q] || 0) + ((wf1.obs[q] || 0) - (wf0.obs[q] || 0)) * s;
         }
 
-        const { curl, curl_rms, curl_max } = computeCurlMag(buf.vx, buf.vy, buf.vz, isPer);
+        const { curl, curl_rms, curl_max } = computeCurlMag(buf.vx, buf.vy, buf.vz, isPer, G);
         const isDelta = f0.isDelta || f1.isDelta;
         let deltaMeta = null;
         if (isDelta) {
@@ -2149,6 +2390,7 @@ table.ui-table tbody tr:hover {
         const field = {
           vx: buf.vx, vy: buf.vy, vz: buf.vz, p: buf.p, h: buf.h, dp, dm,
           curl, curl_rms, curl_max,
+          gridN: G, nCells: N3, nTis,
           v_grid_rms: f0.v_grid_rms + (f1.v_grid_rms - f0.v_grid_rms) * s,
           dv_rms: f0.dv_rms + (f1.dv_rms - f0.dv_rms) * s,
           rel_change: f0.rel_change + (f1.rel_change - f0.rel_change) * s,
@@ -2169,39 +2411,45 @@ table.ui-table tbody tr:hover {
       function wrap01(v) { return v - Math.floor(v); }
       function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
-      function sampleTrilinear(arr, x, y, z, isPer) {
-        const sx = Math.max(0.0, Math.min(7.0, x * 8.0 - 0.5));
-        const i0 = Math.min(6, Math.floor(sx)), tx = sx - i0, i1 = i0 + 1;
+      function sampleTrilinear(arr, x, y, z, isPer, gridN) {
+        const G = gridN || 8;
+        const G2 = G * G;
+        const gm1 = G - 1.0, gm2 = Math.max(0, G - 2);
+        const sx = Math.max(0.0, Math.min(gm1, x * G - 0.5));
+        const i0 = Math.min(gm2, Math.floor(sx)), tx = sx - i0, i1 = i0 + 1;
         let j0, j1, ty, k0, k1, tz;
         if (isPer) {
-          const sy = wrap01(y) * 8.0 - 0.5, j0f = Math.floor(sy);
-          ty = sy - j0f; j0 = (j0f + 8) & 7; j1 = (j0 + 1) & 7;
-          const sz = wrap01(z) * 8.0 - 0.5, k0f = Math.floor(sz);
-          tz = sz - k0f; k0 = (k0f + 8) & 7; k1 = (k0 + 1) & 7;
+          const sy = wrap01(y) * G - 0.5, j0f = Math.floor(sy);
+          ty = sy - j0f; j0 = ((j0f % G) + G) % G; j1 = (j0 + 1) % G;
+          const sz = wrap01(z) * G - 0.5, k0f = Math.floor(sz);
+          tz = sz - k0f; k0 = ((k0f % G) + G) % G; k1 = (k0 + 1) % G;
         } else {
-          const sy = Math.max(0.0, Math.min(7.0, y * 8.0 - 0.5));
-          j0 = Math.min(6, Math.floor(sy)); ty = sy - j0; j1 = j0 + 1;
-          const sz = Math.max(0.0, Math.min(7.0, z * 8.0 - 0.5));
-          k0 = Math.min(6, Math.floor(sz)); tz = sz - k0; k1 = k0 + 1;
+          const sy = Math.max(0.0, Math.min(gm1, y * G - 0.5));
+          j0 = Math.min(gm2, Math.floor(sy)); ty = sy - j0; j1 = j0 + 1;
+          const sz = Math.max(0.0, Math.min(gm1, z * G - 0.5));
+          k0 = Math.min(gm2, Math.floor(sz)); tz = sz - k0; k1 = k0 + 1;
         }
         const wx0 = 1.0 - tx, wy0 = 1.0 - ty, wz0 = 1.0 - tz;
-        const v00 = wz0 * arr[(i0 << 6) | (j0 << 3) | k0] + tz * arr[(i0 << 6) | (j0 << 3) | k1];
-        const v01 = wz0 * arr[(i0 << 6) | (j1 << 3) | k0] + tz * arr[(i0 << 6) | (j1 << 3) | k1];
-        const v10 = wz0 * arr[(i1 << 6) | (j0 << 3) | k0] + tz * arr[(i1 << 6) | (j0 << 3) | k1];
-        const v11 = wz0 * arr[(i1 << 6) | (j1 << 3) | k0] + tz * arr[(i1 << 6) | (j1 << 3) | k1];
+        const v00 = wz0 * arr[i0 * G2 + j0 * G + k0] + tz * arr[i0 * G2 + j0 * G + k1];
+        const v01 = wz0 * arr[i0 * G2 + j1 * G + k0] + tz * arr[i0 * G2 + j1 * G + k1];
+        const v10 = wz0 * arr[i1 * G2 + j0 * G + k0] + tz * arr[i1 * G2 + j0 * G + k1];
+        const v11 = wz0 * arr[i1 * G2 + j1 * G + k0] + tz * arr[i1 * G2 + j1 * G + k1];
         return wx0 * (wy0 * v00 + ty * v01) + tx * (wy0 * v10 + ty * v11);
       }
 
-      function sampleSliceBilinear(arr, axis, sIdx, uNorm, vNorm) {
-        const fa = Math.max(0, Math.min(7, uNorm * 8 - 0.5));
-        const fb = Math.max(0, Math.min(7, vNorm * 8 - 0.5));
-        const a0 = Math.min(6, Math.floor(fa)), ta = fa - a0, a1 = a0 + 1;
-        const b0 = Math.min(6, Math.floor(fb)), tb = fb - b0, b1 = b0 + 1;
+      function sampleSliceBilinear(arr, axis, sIdx, uNorm, vNorm, gridN) {
+        const G = gridN || 8;
+        const G2 = G * G;
+        const gm1 = G - 1.0, gm2 = Math.max(0, G - 2);
+        const fa = Math.max(0, Math.min(gm1, uNorm * G - 0.5));
+        const fb = Math.max(0, Math.min(gm1, vNorm * G - 0.5));
+        const a0 = Math.min(gm2, Math.floor(fa)), ta = fa - a0, a1 = a0 + 1;
+        const b0 = Math.min(gm2, Math.floor(fb)), tb = fb - b0, b1 = b0 + 1;
         const getV = (a, b) => {
           const ix = axis === "x" ? sIdx : a;
           const iy = axis === "y" ? sIdx : (axis === "x" ? a : b);
           const iz = axis === "z" ? sIdx : b;
-          return arr[(ix << 6) | (iy << 3) | iz];
+          return arr[ix * G2 + iy * G + iz];
         };
         const v00 = getV(a0, b0), v10 = getV(a1, b0), v01 = getV(a0, b1), v11 = getV(a1, b1);
         return (1 - ta) * ((1 - tb) * v00 + tb * v01) + ta * ((1 - tb) * v10 + tb * v11);
@@ -2237,11 +2485,12 @@ table.ui-table tbody tr:hover {
           return { arr: field.curl, minV: 0, maxV, signed: false, mode: "curl", title: field.isDelta ? "Δ涡量 |∇×Δv|" : "涡量 |∇×v|" };
         }
         if (state.scalarMode === "vmag") {
-          const out = new Float32Array(512);
+          const N3 = field.nCells || field.vx.length;
+          const out = new Float32Array(N3);
           let mx = 0;
           const tScale = state.velMode === "transv5" ? 5.0 : 1.0;
           const xOn = state.velMode === "transv_only" ? 0.0 : 1.0;
-          for (let i = 0; i < 512; i++) {
+          for (let i = 0; i < N3; i++) {
             const vx = field.vx[i] * xOn, vy = field.vy[i] * tScale, vz = field.vz[i] * tScale;
             const mag = Math.sqrt(vx * vx + vy * vy + vz * vz);
             out[i] = mag;
@@ -2307,7 +2556,7 @@ table.ui-table tbody tr:hover {
           canvas: document.getElementById("canvas-3d-a"),
           sliceCanvas: document.getElementById("canvas-slice-a"),
           particles: makeParticlePool(state.particleCount, MODELS[defaultSingle].boundary_mode === "periodic_yz"),
-          interpBuf: makeInterpBuf(),
+          interpBuf: makeInterpBuf(Math.pow(getGridN(MODELS[defaultSingle]), 3), getNTis(MODELS[defaultSingle])),
           streamCache: null,
           hitTargets: [],
           hoverTarget: null,
@@ -2320,7 +2569,7 @@ table.ui-table tbody tr:hover {
           canvas: document.getElementById("canvas-3d-b"),
           sliceCanvas: document.getElementById("canvas-slice-b"),
           particles: makeParticlePool(state.particleCount, MODELS[defaultRight].boundary_mode === "periodic_yz"),
-          interpBuf: makeInterpBuf(),
+          interpBuf: makeInterpBuf(Math.pow(getGridN(MODELS[defaultRight]), 3), getNTis(MODELS[defaultRight])),
           streamCache: null,
           hitTargets: [],
           hoverTarget: null,
@@ -2344,6 +2593,7 @@ table.ui-table tbody tr:hover {
         const cacheKey = `${modelId}:${Math.round(state.playhead * 100)}:${state.velMode}:${state.deltaMode ? 1 : 0}:${isPer ? 1 : 0}`;
         if (vp.streamCache && vp.streamCache.key === cacheKey) return vp.streamCache.lines;
 
+        const G = field.gridN || getGridN(model);
         const transvOnly = state.velMode === "transv_only";
         const transvMult = state.velMode === "transv5" ? 5.0 : 1.0;
         const refV = Math.max(field.isDelta ? field.dv_rms : field.meta.v_norm, field.meta.transv, 1e-12);
@@ -2352,9 +2602,9 @@ table.ui-table tbody tr:hover {
           const cx = clamp01(px);
           const cy = isPer ? py : clamp01(py);
           const cz = isPer ? pz : clamp01(pz);
-          const ux = transvOnly ? 0.0 : sampleTrilinear(field.vx, cx, cy, cz, isPer);
-          const uy = sampleTrilinear(field.vy, cx, cy, cz, isPer) * transvMult;
-          const uz = sampleTrilinear(field.vz, cx, cy, cz, isPer) * transvMult;
+          const ux = transvOnly ? 0.0 : sampleTrilinear(field.vx, cx, cy, cz, isPer, G);
+          const uy = sampleTrilinear(field.vy, cx, cy, cz, isPer, G) * transvMult;
+          const uz = sampleTrilinear(field.vz, cx, cy, cz, isPer, G) * transvMult;
           const mag = Math.sqrt(ux * ux + uy * uy + uz * uz);
           if (mag < 1e-9) return null;
           return [ux / mag, uy / mag, uz / mag, ux, mag];
@@ -2457,14 +2707,15 @@ table.ui-table tbody tr:hover {
         else if (!field.isDelta && state.scaleMode === "global") refV = Math.max(model.global_v_max * 0.55, 1e-12);
         else refV = Math.max(refBase, 1e-12);
 
+        const G = field.gridN || getGridN(model);
         const speedGain = (0.48 / refV) * dt;
         const sampleVel = (px, py, pz) => {
           const cx = clamp01(px);
           const cy = isPer ? py : clamp01(py);
           const cz = isPer ? pz : clamp01(pz);
-          const ux = transvOnly ? 0.0 : sampleTrilinear(field.vx, cx, cy, cz, isPer);
-          const uy = sampleTrilinear(field.vy, cx, cy, cz, isPer) * transvMult;
-          const uz = sampleTrilinear(field.vz, cx, cy, cz, isPer) * transvMult;
+          const ux = transvOnly ? 0.0 : sampleTrilinear(field.vx, cx, cy, cz, isPer, G);
+          const uy = sampleTrilinear(field.vy, cx, cy, cz, isPer, G) * transvMult;
+          const uz = sampleTrilinear(field.vz, cx, cy, cz, isPer, G) * transvMult;
           return [ux, uy, uz];
         };
 
@@ -2593,14 +2844,18 @@ table.ui-table tbody tr:hover {
         const items = [];
         const newHits = [];
 
+        const G = field.gridN || getGridN(model);
+        const G2 = G * G;
+        const invG = 1.0 / G;
+
         if (sc) {
           const span = Math.max(1e-30, sc.maxV - sc.minV);
           if (state.fieldStyle === "slice") {
-            const sIdx = state.sliceIdx, coordC = (sIdx + 0.5) * 0.125, N = 16, step = 1.0 / N;
+            const sIdx = mapSliceIdxForGrid(G), coordC = (sIdx + 0.5) * invG, N = G >= 16 ? 24 : 16, step = 1.0 / N;
             for (let ia = 0; ia < N; ia++) for (let ib = 0; ib < N; ib++) {
               const u0 = ia * step, u1 = (ia + 1) * step, uc = (ia + 0.5) * step;
               const v0 = ib * step, v1 = (ib + 1) * step, vc = (ib + 0.5) * step;
-              const val = sampleSliceBilinear(sc.arr, state.sliceAxis, sIdx, uc, vc);
+              const val = sampleSliceBilinear(sc.arr, state.sliceAxis, sIdx, uc, vc, G);
               const t = Math.max(0, Math.min(1, (val - sc.minV) / span));
               const mag = sc.signed ? Math.abs(t - 0.5) * 2.0 : t;
               let pts;
@@ -2612,16 +2867,17 @@ table.ui-table tbody tr:hover {
               items.push({ kind: "quad", depth, pp, fill: rgbStr(sampleColormap(t, sc.mode, sc.signed), 0.28 + 0.56 * mag) });
             }
           } else {
-            for (let ix = 0; ix < 8; ix++) for (let iy = 0; iy < 8; iy++) for (let iz = 0; iz < 8; iz++) {
-              const val = sc.arr[(ix << 6) | (iy << 3) | iz];
+            const vRadScale = 8.0 / G;
+            for (let ix = 0; ix < G; ix++) for (let iy = 0; iy < G; iy++) for (let iz = 0; iz < G; iz++) {
+              const val = sc.arr[ix * G2 + iy * G + iz];
               const t = Math.max(0, Math.min(1, (val - sc.minV) / span));
               const mag = sc.signed ? Math.abs(t - 0.5) * 2.0 : t;
               if (mag < state.voxelThresh) continue;
-              const pProj = cam.proj((ix + 0.5) * 0.125, (iy + 0.5) * 0.125, (iz + 0.5) * 0.125);
+              const pProj = cam.proj((ix + 0.5) * invG, (iy + 0.5) * invG, (iz + 0.5) * invG);
               const normMag = (mag - state.voxelThresh) / Math.max(0.05, 1.0 - state.voxelThresh);
               items.push({
                 kind: "voxel", depth: pProj.depth + 0.02, sx: pProj.sx, sy: pProj.sy,
-                r: (0.008 + 0.026 * mag) * pProj.k,
+                r: (0.008 + 0.026 * mag) * vRadScale * pProj.k,
                 fill: rgbStr(sampleColormap(t, sc.mode, sc.signed), state.voxelOpacity * (0.14 + 0.76 * normMag * normMag)),
               });
             }
@@ -2629,10 +2885,11 @@ table.ui-table tbody tr:hover {
         }
 
         if (state.showSynEdges && Array.isArray(model.syn_edges)) {
+          const allPos = getAllPos(model);
           const lim = Math.min(state.edgeTopK, model.syn_edges.length);
           for (let ei = 0; ei < lim; ei++) {
             const e = model.syn_edges[ei];
-            const pSrc = ALL_POS[e[0]], pDst = ALL_POS[e[1]];
+            const pSrc = allPos[e[0]], pDst = allPos[e[1]];
             if (!pSrc || !pDst) continue;
             if (isPer && (Math.abs(pSrc[1] - pDst[1]) > 0.5 || Math.abs(pSrc[2] - pDst[2]) > 0.5)) continue;
             const q0 = cam.proj(pSrc[0], pSrc[1], pSrc[2]), q1 = cam.proj(pDst[0], pDst[1], pDst[2]);
@@ -2651,13 +2908,17 @@ table.ui-table tbody tr:hover {
         if (state.showArrows && (vCheck > 1e-12 || field.meta.transv > 1e-12)) {
           const transvOnly = state.velMode === "transv_only";
           const tMult = state.velMode === "transv5" ? 5.0 : 1.0;
-          const axX = state.fieldStyle === "slice" && state.sliceAxis === "x" ? [state.sliceIdx] : [0, 2, 4, 6];
-          const axY = state.fieldStyle === "slice" && state.sliceAxis === "y" ? [state.sliceIdx] : [0, 2, 4, 6];
-          const axZ = state.fieldStyle === "slice" && state.sliceAxis === "z" ? [state.sliceIdx] : [0, 2, 4, 6];
+          const sIdxA = mapSliceIdxForGrid(G);
+          const volAx = G >= 16 ? [1, 5, 9, 13] : [0, 2, 4, 6];
+          const slcAx = G >= 16 ? [1, 3, 5, 7, 9, 11, 13, 15] : [0, 2, 4, 6];
+          const isSlice = state.fieldStyle === "slice";
+          const axX = isSlice && state.sliceAxis === "x" ? [sIdxA] : (isSlice ? slcAx : volAx);
+          const axY = isSlice && state.sliceAxis === "y" ? [sIdxA] : (isSlice ? slcAx : volAx);
+          const axZ = isSlice && state.sliceAxis === "z" ? [sIdxA] : (isSlice ? slcAx : volAx);
 
           let refMax = 1e-12;
           for (const ix of axX) for (const iy of axY) for (const iz of axZ) {
-            const id = (ix << 6) | (iy << 3) | iz;
+            const id = ix * G2 + iy * G + iz;
             const vx = transvOnly ? 0 : field.vx[id], vy = field.vy[id] * tMult, vz = field.vz[id] * tMult;
             const m = Math.sqrt(vx * vx + vy * vy + vz * vz);
             if (m > refMax) refMax = m;
@@ -2668,12 +2929,12 @@ table.ui-table tbody tr:hover {
           const arrowScale = 0.155 / refMax;
           const isClosedLoop = model.forcing_mode === "closed_loop_neuron_body_force" || model.forcing_mode === "closed_loop_io_source_sink";
           for (const ix of axX) for (const iy of axY) for (const iz of axZ) {
-            const id = (ix << 6) | (iy << 3) | iz;
+            const id = ix * G2 + iy * G + iz;
             const vx = transvOnly ? 0 : field.vx[id], vy = field.vy[id] * tMult, vz = field.vz[id] * tMult;
             const m = Math.sqrt(vx * vx + vy * vy + vz * vz);
             const t = Math.min(1, m / refMax);
             if (t < 0.03) continue;
-            const x0 = (ix + 0.5) * 0.125, y0 = (iy + 0.5) * 0.125, z0 = (iz + 0.5) * 0.125;
+            const x0 = (ix + 0.5) * invG, y0 = (iy + 0.5) * invG, z0 = (iz + 0.5) * invG;
             const p0 = cam.proj(x0, y0, z0), p1 = cam.proj(x0 + vx * arrowScale, y0 + vy * arrowScale, z0 + vz * arrowScale);
             const col = isClosedLoop ? (vx >= 0 ? PAL.c1Rgb : PAL.negRgb) : sampleColormap(t, "vmag", false);
             items.push({ kind: "arrow", depth: (p0.depth + p1.depth) * 0.5, x0: p0.sx, y0: p0.sy, x1: p1.sx, y1: p1.sy, stroke: rgbStr(col, 0.65 + 0.32 * t), lw: 1.1 + 1.15 * t });
@@ -2684,7 +2945,9 @@ table.ui-table tbody tr:hover {
           const wf = snap.wf;
           const fm = field.meta;
           const obsArr = snap.obs;
-          const nMid = WORLD.pos_mid.length;
+          const posMid = getPosMid(model);
+          const nMid = posMid.length;
+          const midRadScale = nMid > 300 ? 0.68 : 1.0;
           let maxQ = 1e-6;
           if (Array.isArray(fm.q_s)) for (const v of fm.q_s) maxQ = Math.max(maxQ, Math.abs(v));
           if (Array.isArray(fm.q_m)) for (const v of fm.q_m) maxQ = Math.max(maxQ, Math.abs(v));
@@ -2705,12 +2968,12 @@ table.ui-table tbody tr:hover {
           }
           if (state.showNeurons) {
             for (let i = 0; i < nMid; i++) {
-              const pt = WORLD.pos_mid[i], pr = cam.proj(pt[0], pt[1], pt[2]);
+              const pt = posMid[i], pr = cam.proj(pt[0], pt[1], pt[2]);
               const hv = field.h[i] || 0;
               const mag = Math.min(1, Math.abs(hv) * (field.isDelta ? 3.0 : 1.5));
               const col = field.isDelta ? (hv >= 0 ? PAL.posRgb : PAL.negRgb) : mixRgb(PAL.mutedRgb, PAL.warnRgb, mag);
               const isHover = vp.hoverTarget && vp.hoverTarget.kind === "N" && vp.hoverTarget.idx === i;
-              items.push({ kind: "dot", depth: pr.depth, sx: pr.sx, sy: pr.sy, r: (0.005 + 0.012 * Math.min(1, Math.abs(hv))) * pr.k, fill: rgbStr(col, 0.28 + 0.68 * Math.min(1, Math.abs(hv))), isHover });
+              items.push({ kind: "dot", depth: pr.depth, sx: pr.sx, sy: pr.sy, r: (0.005 + 0.012 * Math.min(1, Math.abs(hv))) * midRadScale * pr.k, fill: rgbStr(col, 0.28 + 0.68 * Math.min(1, Math.abs(hv))), isHover });
               newHits.push({ kind: "N", idx: i, pt, sx: pr.sx, sy: pr.sy, val: hv });
             }
           }
@@ -2866,11 +3129,13 @@ table.ui-table tbody tr:hover {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
 
-        const sIdx = state.sliceIdx, N = 32, cellW = w / N, cellH = h / N;
+        const G = field.gridN || getGridN(MODELS[modelId]);
+        const G2 = G * G;
+        const sIdx = mapSliceIdxForGrid(G), N = G >= 16 ? 48 : 32, cellW = w / N, cellH = h / N;
         if (sc) {
           const span = Math.max(1e-30, sc.maxV - sc.minV);
           for (let ia = 0; ia < N; ia++) for (let ib = 0; ib < N; ib++) {
-            const val = sampleSliceBilinear(sc.arr, state.sliceAxis, sIdx, (ia + 0.5) / N, (ib + 0.5) / N);
+            const val = sampleSliceBilinear(sc.arr, state.sliceAxis, sIdx, (ia + 0.5) / N, (ib + 0.5) / N, G);
             const t = Math.max(0, Math.min(1, (val - sc.minV) / span));
             ctx.fillStyle = rgbStr(sampleColormap(t, sc.mode, sc.signed));
             ctx.fillRect(ia * cellW, h - (ib + 1) * cellH, Math.ceil(cellW), Math.ceil(cellH));
@@ -2880,11 +3145,11 @@ table.ui-table tbody tr:hover {
         const xOn = state.velMode === "transv_only" ? 0 : 1;
         let maxV = 1e-12;
         const vecs = [];
-        for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) {
+        for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) {
           const ix = state.sliceAxis === "x" ? sIdx : a;
           const iy = state.sliceAxis === "y" ? sIdx : (state.sliceAxis === "x" ? a : b);
           const iz = state.sliceAxis === "z" ? sIdx : b;
-          const id = (ix << 6) | (iy << 3) | iz;
+          const id = ix * G2 + iy * G + iz;
           const vx = field.vx[id] * xOn, vy = field.vy[id] * tMult, vz = field.vz[id] * tMult;
           const va = state.sliceAxis === "x" ? vy : vx;
           const vb = state.sliceAxis === "z" ? vy : vz;
@@ -2892,12 +3157,12 @@ table.ui-table tbody tr:hover {
           if (m > maxV) maxV = m;
           vecs.push({ a, b, va, vb, m });
         }
-        const scale = (w / 8) * 0.42 / maxV;
+        const scale = (w / G) * 0.42 / maxV;
         ctx.strokeStyle = "rgba(255,255,255,0.85)";
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = G >= 16 ? 0.9 : 1.1;
         for (const v of vecs) {
           if (v.m / maxV < 0.03) continue;
-          const x0 = ((v.a + 0.5) / 8) * w, y0 = h - ((v.b + 0.5) / 8) * h;
+          const x0 = ((v.a + 0.5) / G) * w, y0 = h - ((v.b + 0.5) / G) * h;
           ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + v.va * scale, y0 - v.vb * scale); ctx.stroke();
         }
       }
@@ -3097,14 +3362,19 @@ table.ui-table tbody tr:hover {
           const field = snapA.field;
           const f = field.meta;
           const topoStr = m.boundary_mode === "closed_box" ? "6壁封闭盒 [0,1]³" : "Y/Z 周期环面";
-          const forceStr = m.forcing_mode === "closed_loop_io_source_sink" ? "S/M 虚空源汇 (29D)" : (m.forcing_mode === "closed_loop_neuron_body_force" ? "闭环神经体力" : "开环感觉壁泵");
-          document.getElementById("hdr-badge-topo").textContent = `${topoStr} · ${forceStr}`;
+          const forceStr = m.variant_id === "v7_pure_768"
+            ? "纯不可压缩 NS + 虚空流 (14D)"
+            : (m.forcing_mode === "closed_loop_io_source_sink" ? "S/M 虚空源汇 (29D)" : (m.forcing_mode === "closed_loop_neuron_body_force" ? "闭环神经体力" : "开环感觉壁泵"));
+          document.getElementById("hdr-badge-topo").textContent = `${topoStr} · ${getGridN(m)}³/${getNMid(m)}N · ${m.world_tag || "mirror_s_long"} · ${forceStr}`;
           document.getElementById("hdr-badge-score").textContent = `EVAL-1200: ${m.eval_1200_late3.toFixed(4)} · EVAL-2400: ${m.eval_2400_late3.toFixed(4)}`;
           const pAbl = primaryAblation(m);
           document.getElementById("hdr-badge-frz").textContent = pAbl ? `${pAbl.shortName}: ${pAbl.delta >= 0 ? "+" : ""}${pAbl.delta.toFixed(4)}` : "—";
 
           let decText = "出生静止态";
-          if (f.k > 0) decText = wf.rdy ? `动作 M${f.act} / 目标 M${wf.tgt} · ${f.hit === 1 ? "命中✓" : "未中✗"}` : `非计分步 (act=M${f.act})`;
+          if (f.k > 0) {
+            const actStr = f.act >= 0 ? `M${f.act}` : "无输出";
+            decText = wf.rdy ? `动作 ${actStr} / 目标 M${wf.tgt} · ${f.hit === 1 ? "命中✓" : "未中✗"}` : `非计分步 (${f.act >= 0 ? "act=" + actStr : "无输出"})`;
+          }
           const decEl = document.getElementById("tel-decision");
           decEl.textContent = decText;
           decEl.className = "badge tabular " + (f.k === 0 || !wf.rdy ? "" : (f.hit === 1 ? "badge-good" : "badge-bad"));
@@ -3150,6 +3420,9 @@ table.ui-table tbody tr:hover {
           const causal = [];
           if (m.frz_delta !== null && m.frz_delta !== undefined) {
             causal.push(["冻结流场 frz", `${m.frz_delta >= 0 ? "+" : ""}${m.frz_delta.toFixed(4)}`]);
+          }
+          if (m.omit_sensory_acc !== null && m.omit_sensory_acc !== undefined) {
+            causal.push(["无输入盲跑 omit_S", `${(m.omit_sensory_acc * 100).toFixed(2)}%`]);
           }
           if (m.zf_delta !== null && m.zf_delta !== undefined) {
             causal.push(["去神经体力 zeroF", `${m.zf_delta >= 0 ? "+" : ""}${m.zf_delta.toFixed(4)}`]);
@@ -3261,11 +3534,13 @@ table.ui-table tbody tr:hover {
 
         if (state.fieldStyle === "slice") {
           const mA = MODELS[state.compareMode ? state.leftId : state.modelId];
-          document.getElementById("slice-lbl-a").textContent = `${mA.short_label || mA.id} (${state.sliceAxis.toUpperCase()}=${state.sliceIdx})`;
+          const gA = getGridN(mA);
+          document.getElementById("slice-lbl-a").textContent = `${mA.short_label || mA.id} (${state.sliceAxis.toUpperCase()}=${mapSliceIdxForGrid(gA)}/${gA - 1})`;
           document.getElementById("slice-meta-a").textContent = `v_norm=${fmtNum(snapA.field.meta.v_norm)} · curl=${fmtNum(snapA.field.curl_rms)}`;
           if (state.compareMode && snapB) {
             const mB = MODELS[state.rightId];
-            document.getElementById("slice-lbl-b").textContent = `${mB.short_label || mB.id} (${state.sliceAxis.toUpperCase()}=${state.sliceIdx})`;
+            const gB = getGridN(mB);
+            document.getElementById("slice-lbl-b").textContent = `${mB.short_label || mB.id} (${state.sliceAxis.toUpperCase()}=${mapSliceIdxForGrid(gB)}/${gB - 1})`;
             document.getElementById("slice-meta-b").textContent = `v_norm=${fmtNum(snapB.field.meta.v_norm)} · curl=${fmtNum(snapB.field.curl_rms)}`;
           }
         }
@@ -3384,8 +3659,8 @@ table.ui-table tbody tr:hover {
         populateSelect(selR);
         selL.value = state.leftId;
         selR.value = state.rightId;
-        selL.onchange = () => { state.leftId = selL.value; viewports.a.streamCache = null; setPlayhead(state.playhead); syncButtons(); };
-        selR.onchange = () => { state.rightId = selR.value; viewports.b.streamCache = null; setPlayhead(state.playhead); syncButtons(); };
+        selL.onchange = () => { state.leftId = selL.value; viewports.a.streamCache = null; syncParticlePoolSize(); setPlayhead(state.playhead); syncButtons(); };
+        selR.onchange = () => { state.rightId = selR.value; viewports.b.streamCache = null; syncParticlePoolSize(); setPlayhead(state.playhead); syncButtons(); };
       }
 
       function syncButtons() {
@@ -3425,7 +3700,14 @@ table.ui-table tbody tr:hover {
         document.getElementById("slice-2d-panel").classList.toggle("hidden", !isSlice);
         document.getElementById("slice-panel-grid").classList.toggle("is-split", state.compareMode);
         document.getElementById("slice-card-b").classList.toggle("hidden", !state.compareMode);
-        document.getElementById("lbl-slice").textContent = `层 ${state.sliceIdx}/7`;
+        const sMax = activeSliceMax();
+        if (state.sliceIdx > sMax) state.sliceIdx = sMax;
+        const rngSlice = document.getElementById("rng-slice");
+        if (rngSlice) {
+          rngSlice.max = String(sMax);
+          rngSlice.value = String(state.sliceIdx);
+        }
+        document.getElementById("lbl-slice").textContent = `层 ${state.sliceIdx}/${sMax}`;
       }
 
       function updateChapterButtons() {
@@ -3531,12 +3813,13 @@ table.ui-table tbody tr:hover {
           const activeMod = MODELS[state.compareMode ? (vp.key === "a" ? state.leftId : state.rightId) : state.modelId];
           const isPer = activeMod.boundary_mode === "periodic_yz";
           const f = vp.lastField;
+          const activeG = f.gridN || getGridN(activeMod);
           const [px, py, pz] = best.pt;
-          const vx = sampleTrilinear(f.vx, px, py, pz, isPer);
-          const vy = sampleTrilinear(f.vy, px, py, pz, isPer);
-          const vz = sampleTrilinear(f.vz, px, py, pz, isPer);
+          const vx = sampleTrilinear(f.vx, px, py, pz, isPer, activeG);
+          const vy = sampleTrilinear(f.vy, px, py, pz, isPer, activeG);
+          const vz = sampleTrilinear(f.vz, px, py, pz, isPer, activeG);
           const vm = Math.sqrt(vx * vx + vy * vy + vz * vz);
-          const pv = sampleTrilinear(f.p, px, py, pz, isPer);
+          const pv = sampleTrilinear(f.p, px, py, pz, isPer, activeG);
           const nodeName = best.kind === "S" ? `感觉端口 S${best.idx}` : (best.kind === "M" ? `运动端口 M${best.idx}` : `中间神经元 N${best.idx}`);
           const valLbl = best.kind === "S" ? `刺激 obs = ${fmtNum(best.val)}` : `激活 h = ${fmtNum(best.val)}`;
           let ioRow = "";
@@ -3553,7 +3836,7 @@ table.ui-table tbody tr:hover {
           }
           let dyeRow = "";
           if (f.dp && f.dm) {
-            dyeRow = `<div class="mono" style="margin-top:2px;">dp=${fmtNum(sampleTrilinear(f.dp, px, py, pz, isPer))} · dm=${fmtNum(sampleTrilinear(f.dm, px, py, pz, isPer))}</div>`;
+            dyeRow = `<div class="mono" style="margin-top:2px;">dp=${fmtNum(sampleTrilinear(f.dp, px, py, pz, isPer, activeG))} · dm=${fmtNum(sampleTrilinear(f.dm, px, py, pz, isPer, activeG))}</div>`;
           }
           probeTip.innerHTML = `
             <div style="font-weight:700;margin-bottom:3px;">${nodeName}</div>
@@ -3579,13 +3862,16 @@ table.ui-table tbody tr:hover {
           const rect = vp.sliceCanvas.getBoundingClientRect();
           const u = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / rect.width));
           const v = Math.max(0, Math.min(0.999, 1.0 - (e.clientY - rect.top) / rect.height));
-          const a = Math.floor(u * 8), b = Math.floor(v * 8);
-          const s = state.sliceIdx;
+          const f = vp.lastField;
+          const activeMod = MODELS[state.compareMode ? (vp.key === "a" ? state.leftId : state.rightId) : state.modelId];
+          const G = f.gridN || getGridN(activeMod);
+          const G2 = G * G;
+          const a = Math.floor(u * G), b = Math.floor(v * G);
+          const s = mapSliceIdxForGrid(G);
           const ix = state.sliceAxis === "x" ? s : a;
           const iy = state.sliceAxis === "y" ? s : (state.sliceAxis === "x" ? a : b);
           const iz = state.sliceAxis === "z" ? s : b;
-          const id = (ix << 6) | (iy << 3) | iz;
-          const f = vp.lastField;
+          const id = ix * G2 + iy * G + iz;
           const sVal = vp.lastScalar ? vp.lastScalar.arr[id] : null;
           const sTxt = vp.lastScalar ? `${vp.lastScalar.title}=${fmtNum(sVal)} · ` : "";
           document.getElementById("slice-hover-readout").textContent =
@@ -3825,7 +4111,7 @@ def _parse_custom_spec(spec_str: str) -> ModelTrajectorySpec:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Extract MAC NS trajectories and render unified 3D interactive HTML dashboard.")
-    parser.add_argument("--preset", choices=("all", "v6_vs_v4", "v4_vs_v3", "champions"), default="all", help="Built-in model set preset")
+    parser.add_argument("--preset", choices=("all", "v7_vs_v6", "v6_vs_v4", "v4_vs_v3", "champions"), default="all", help="Built-in model set preset")
     parser.add_argument("--spec", action="append", default=[], help="Custom model spec 'variant_id:ckpt:results_json:seed[:model_id[:group[:label[:diag_note]]]]'")
     parser.add_argument("--out", default="", help="Output HTML path (defaults to docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html)")
     parser.add_argument("--payload-out", default="", help="Optional intermediate JSON payload path")

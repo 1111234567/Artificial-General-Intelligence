@@ -1,5 +1,7 @@
 # 极简真步进稠密有向图基线证据（`true-step-act-wb-v1`）
 
+> **正式实验公式与源码文档**：本目录仅归档冻结原始 JSON 证据包（受 `.gitattributes` 字节保护）。真展开 $D\in\{1,4,8\}$、`AllTick / RewTick`、`PosTanh / BiTanh` 完整方程与 3D/4D 基因编码表见 [**`true-step-act-wb.md`**](../../experiments/03-minimal-graph/true-step-act-wb.md)。
+
 > 本证据包归档在 **RTX 4060 Ti（纯 FP32 `allow_tf32=False`、`0` 非有限值、`zero_banned_hits = True`、`dual_perm_max_diff = 0.0`）** 上完成的极简 `3D / 4D` 基因真步进有向图 `act(W h + b)` 基线研究：检验在完全不加空间流场、保持全连接有向拓扑与全局节点微扰三因子律的前提下，真内步展开深度 $D \in \{1, 4, 8\}$、持续更新节奏（`AllTick` vs `RewTick`）与激活极性（`PosTanh` vs `BiTanh`）在严格 `4` 动作平衡基准 `mirror_b4` 与 `mirror_s_long` 上的真实性能上限，以及内部塑性与读出端各自的因果贡献。
 >
 > - **理论架构与全仓口径**见 [核心设计文档 `docs/design.md`](../../design.md) 与 [参数术语表 `graph-parameter-terms.md`](../../graph-parameter-terms.md)；

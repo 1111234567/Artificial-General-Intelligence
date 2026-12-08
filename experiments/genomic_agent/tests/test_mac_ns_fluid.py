@@ -94,8 +94,19 @@ def test_mac_ns_evidence_jsons_and_html_dashboards_integrity() -> None:
     e_idx = unified_txt.index("</script>", s_idx)
     u_payload = json.loads(unified_txt[s_idx + len(tag) : e_idx].replace("<\\/", "</"))
     assert u_payload["meta"]["schema_version"] == "mac_ns_flow_v2"
-    assert len(u_payload["meta"]["model_order"]) == 18
-    assert "V6_2" in u_payload["models"]
+    assert len(u_payload["meta"]["model_order"]) == 23
+    for expected_mid in ("V7_0", "V6G16_0", "V6A_0", "V6_2"):
+        assert expected_mid in u_payload["models"], expected_mid
+    assert u_payload["models"]["V7_0"]["grid_n"] == 16
+    assert u_payload["models"]["V7_0"]["n_mid"] == 768
+    assert u_payload["models"]["V7_0"]["world_tag"] == "mirror_a4"
+    assert u_payload["models"]["V7_0"]["omit_sensory_acc"] == 0.0
+    assert u_payload["models"]["V6G16_0"]["grid_n"] == 16
+    assert u_payload["models"]["V6G16_0"]["world_tag"] == "mirror_a"
+    assert u_payload["models"]["V6A_0"]["grid_n"] == 8
+    assert u_payload["models"]["V6_2"]["grid_n"] == 8
+    assert u_payload["models"]["V6_2"]["world_tag"] == "mirror_s_long"
+    assert set(("mirror_s_long", "mirror_a", "mirror_a4")).issubset(set(u_payload.get("worlds", {}).keys()))
     assert int(u_payload["meta"]["n_frames"]) == 32
     for mid in u_payload["meta"]["model_order"]:
         m_obj = u_payload["models"][mid]
@@ -336,48 +347,63 @@ def test_v3_v4_causal_switches_no_plasticity_and_frozen_fluid() -> None:
 def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
     """Verify the unified adapter registry, uniform snapshots, dual-perm helper, and offline HTML renderer."""
     variants = iface.list_mac_ns_variants()
-    assert [a.spec.variant_id for a in variants] == ["v2_arm_a", "v2_arm_b", "v2_arm_c", "v3_neuforce", "v4_box", "v6_ioflow_192"]
+    assert [a.spec.variant_id for a in variants] == [
+        "v2_arm_a",
+        "v2_arm_b",
+        "v2_arm_c",
+        "v3_neuforce",
+        "v4_box",
+        "v6_ioflow_192",
+        "v6_grid16_768",
+        "v7_pure_768",
+    ]
 
     cpu = torch.device("cpu")
     gen = torch.Generator(device="cpu").manual_seed(202612)
-    p_dim, n_mid, a_dim, t_steps = 16, 192, 4, 4
+    p_dim, a_dim, t_steps = 16, 4, 4
     obs = (torch.randint(0, 2, (t_steps, 1, p_dim), generator=gen) * 2 - 1).to(torch.float32)
     tgt = torch.randint(0, a_dim, (t_steps, 1), generator=gen, dtype=torch.int32)
     rdy = torch.tensor([[0], [0], [1], [1]], dtype=torch.uint8)
 
     for adapter in variants:
         vid = adapter.spec.variant_id
+        nx, ny, nz = adapter.spec.grid_shape
+        n_cells = nx * ny * nz
+        n_mid_cur = int(adapter.spec.default_n_mid)
+        t_cur = 2 if nx >= 16 else t_steps
         raw = adapter.make_init_center().unsqueeze(0).clone()
-        raw[0, 0] = math.log(2.0)
+        raw[0, 0] = math.log(4.0 if nx >= 16 else 2.0)
         if vid.startswith("v2_"):
             raw[0, 18] = 1.5
-        elif vid == "v6_ioflow_192":
+        elif vid in ("v6_ioflow_192", "v6_grid16_768"):
             raw[0, 18] = 1.8
             raw[0, 19] = -0.9
             raw[0, 25] = 2.0
             raw[0, 26] = -0.8
             raw[0, 27] = -1.5
             raw[0, 28] = 0.7
+        elif vid == "v7_pure_768":
+            pass
         else:
             raw[0, 18] = 2.0
             raw[0, 19] = -1.2
         dec = adapter.decode_genome(raw[0])
         sb, pb = adapter.init_batch(
-            raw_genomes=raw, birth_seeds=[5201], port_dim=p_dim, n_mid=n_mid, action_dim=a_dim, device=cpu
+            raw_genomes=raw, birth_seeds=[5201], port_dim=p_dim, n_mid=n_mid_cur, action_dim=a_dim, device=cpu
         )
         adapter.rollout(
-            b_size=1, k_start=0, k_end=t_steps, plastic=True, omit_sensory=False, frozen_fluid=False,
-            r_hit=1.0, r_miss=-1.0, r_off=0.0, obs_unit=obs, tgt_unit=tgt, rdy_unit=rdy,
+            b_size=1, k_start=0, k_end=t_cur, plastic=True, omit_sensory=False, frozen_fluid=False,
+            r_hit=1.0, r_miss=-1.0, r_off=0.0, obs_unit=obs[:t_cur], tgt_unit=tgt[:t_cur], rdy_unit=rdy[:t_cur],
             score_mask=None, shuffled_rewards=None, state_bufs=sb, param_bufs=pb, backend="torch",
         )
         snap = adapter.extract_field_snapshot(sb, pb, dec=dec, batch_idx=0)
-        assert snap["ux_c"].shape == (512,)
-        assert snap["u_eff"].shape == (n_mid + a_dim,)
+        assert snap["ux_c"].shape == (n_cells,)
+        assert snap["u_eff"].shape == (n_mid_cur + a_dim,)
         _assert_all_finite(snap["metrics"], f"snap.{vid}")
         if adapter.spec.boundary_mode == "closed_box":
-            assert float(sb["grid_vx"].reshape(8, 8, 8)[0].abs().max().item()) == 0.0
-            assert float(sb["grid_vy"].reshape(8, 8, 8)[:, 0].abs().max().item()) == 0.0
-            assert float(sb["grid_vz"].reshape(8, 8, 8)[:, :, 0].abs().max().item()) == 0.0
+            assert float(sb["grid_vx"].reshape(nx, ny, nz)[0].abs().max().item()) == 0.0
+            assert float(sb["grid_vy"].reshape(nx, ny, nz)[:, 0].abs().max().item()) == 0.0
+            assert float(sb["grid_vz"].reshape(nx, ny, nz)[:, :, 0].abs().max().item()) == 0.0
         if adapter.spec.has_dye:
             assert snap["dp_grid"] is not None and snap["dm_grid"] is not None
             assert "dp_sat" in snap["metrics"]
@@ -386,9 +412,13 @@ def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
 
         iface.assert_variant_dual_perm_equivariance(vid, device=cpu, seed=7788)
 
-    # Pure-CPU offline HTML rendering check with synthetic periodic + closed_box + dye models
+    # Pure-CPU offline HTML rendering check with synthetic 8^3 + 16^3 + periodic + closed_box + dye models
+    n_mid_syn8 = 192
+    n_mid_syn16 = 768
+    stride_g16 = 4096 * 4 + (n_mid_syn16 + a_dim)
     zero_2244 = base64.b64encode(bytes([128] * 2244) * 2).decode("ascii")
     zero_3268 = base64.b64encode(bytes([128] * 3268) * 2).decode("ascii")
+    zero_g16 = base64.b64encode(bytes([128] * stride_g16) * 2).decode("ascii")
 
     def _syn_frame(k_val: int, has_dye: bool) -> dict[str, object]:
         base_f: dict[str, object] = {
@@ -401,12 +431,26 @@ def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
             base_f.update({"dp_max": 0.2, "dm_max": 0.1, "dp_sat": 0.2, "dm_sat": 0.1, "m_dye": 1.0, "m_std": 0.0, "u_bias": 0.0})
         return base_f
 
-    def _syn_model(mid: str, bmode: str, fmode: str, has_dye: bool, grp: str) -> dict[str, object]:
+    def _syn_model(
+        mid: str,
+        bmode: str,
+        fmode: str,
+        has_dye: bool,
+        grp: str,
+        *,
+        grid_n: int = 8,
+        n_mid_m: int = n_mid_syn8,
+        world_tag: str = "mirror_s_long",
+        geom_id: str = "default",
+    ) -> dict[str, object]:
+        is_g16 = grid_n >= 16
         return {
-            "id": mid, "variant_id": "v4_box" if bmode == "closed_box" else "v3_neuforce",
+            "id": mid, "variant_id": "v7_pure_768" if is_g16 else ("v4_box" if bmode == "closed_box" else "v3_neuforce"),
             "version_group": grp, "group": grp, "seed": 0, "label": mid, "short_label": mid,
             "boundary_mode": bmode, "forcing_mode": fmode, "has_dye": has_dye,
-            "stride": 3268 if has_dye else 2244, "eval_1200_late3": 0.5, "eval_2400_late3": 0.55,
+            "grid_n": grid_n, "n_mid": n_mid_m, "n_tis": n_mid_m + a_dim,
+            "world_tag": world_tag, "geom_id": geom_id,
+            "stride": stride_g16 if is_g16 else (3268 if has_dye else 2244), "eval_1200_late3": 0.5, "eval_2400_late3": 0.55,
             "frz_delta": -0.2, "zf_delta": None if fmode == "open_loop_sensory_wall" else -0.2,
             "extra_ablations": [], "dir_disp": 0.5, "vx_efrac": 0.5, "spatial_div": 0.4,
             "curl_rms": 0.1, "era_shift_01": 0.3, "diag_note": f"synthetic {mid}",
@@ -414,30 +458,34 @@ def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
             "global_p_min": -0.1, "global_p_max": 0.1,
             **({"global_dp_max": 0.2, "global_dm_max": 0.1} if has_dye else {}),
             "frames": [_syn_frame(0, has_dye), _syn_frame(1, has_dye)],
-            "bin_b64": zero_3268 if has_dye else zero_2244,
+            "bin_b64": zero_g16 if is_g16 else (zero_3268 if has_dye else zero_2244),
         }
 
+    syn_wframes = [
+        {"k": 0, "era": 0, "obs": [0.0] * p_dim, "tgt": 0, "rdy": 1},
+        {"k": 1, "era": 0, "obs": [1.0] * p_dim, "tgt": 1, "rdy": 1},
+    ]
     syn_payload = {
         "meta": {
             "schema_version": "mac_ns_flow_v2",
             "title": "Synthetic Test Dashboard",
             "subtitle": "Offline renderer check",
-            "default_model_id": "SYN_BOX",
-            "groups": [{"id": "V4", "label": "V4", "desc": "box"}, {"id": "V2_C", "label": "V2_C", "desc": "dye"}],
-            "model_order": ["SYN_BOX", "SYN_PER", "SYN_DYE"],
+            "default_model_id": "SYN_G16",
+            "groups": [{"id": "V7", "label": "V7", "desc": "v7"}, {"id": "V4", "label": "V4", "desc": "box"}, {"id": "V2_C", "label": "V2_C", "desc": "dye"}],
+            "model_order": ["SYN_G16", "SYN_BOX", "SYN_PER", "SYN_DYE"],
             "world_seed": 5201, "world_tag": "mirror_s_long", "gpu": "CPU",
             "k_frames": [0, 1], "n_frames": 2, "era_bounds": [0, 1200, 2400, 3600], "extract_sec": 0.01,
         },
         "world": {
             "pos_s": [[0.0, 0.5, 0.5]] * p_dim,
-            "pos_mid": [[0.5, 0.5, 0.5]] * n_mid,
+            "pos_mid": [[0.5, 0.5, 0.5]] * n_mid_syn8,
             "pos_mot": [[1.0, 0.5, 0.5]] * a_dim,
-            "frames": [
-                {"k": 0, "era": 0, "obs": [0.0] * p_dim, "tgt": 0, "rdy": 1},
-                {"k": 1, "era": 0, "obs": [1.0] * p_dim, "tgt": 1, "rdy": 1},
-            ],
+            "frames": syn_wframes,
         },
+        "worlds": {"mirror_s_long": {"frames": syn_wframes}, "mirror_a4": {"frames": syn_wframes}},
+        "geoms": {"g1": [[0.5, 0.5, 0.5]] * n_mid_syn16},
         "models": {
+            "SYN_G16": _syn_model("SYN_G16", "closed_box", "closed_loop_io_source_sink", False, "V7", grid_n=16, n_mid_m=n_mid_syn16, world_tag="mirror_a4", geom_id="g1"),
             "SYN_BOX": _syn_model("SYN_BOX", "closed_box", "closed_loop_neuron_body_force", False, "V4"),
             "SYN_PER": _syn_model("SYN_PER", "periodic_yz", "closed_loop_neuron_body_force", False, "V4"),
             "SYN_DYE": _syn_model("SYN_DYE", "periodic_yz", "open_loop_sensory_wall", True, "V2_C"),
@@ -445,7 +493,7 @@ def test_mac_ns_unified_interface_and_dashboard_renderer() -> None:
     }
     html_out = dash.render_unified_flow_html(syn_payload)
     assert "<html" in html_out.lower() and '"schema_version":"mac_ns_flow_v2"' in html_out
-    assert all(k in html_out for k in ("SYN_BOX", "SYN_PER", "SYN_DYE"))
+    assert all(k in html_out for k in ("SYN_G16", "SYN_BOX", "SYN_PER", "SYN_DYE"))
     assert np.isfinite(float(len(html_out)))
 
 

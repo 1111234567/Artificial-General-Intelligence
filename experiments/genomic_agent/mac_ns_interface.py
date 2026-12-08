@@ -22,6 +22,8 @@ from experiments.genomic_agent import mac_ns_v2_abc as v2
 from experiments.genomic_agent import mac_ns_v3_neuforce as v3
 from experiments.genomic_agent import mac_ns_v4_box as v4
 from experiments.genomic_agent import mac_ns_v6_ioflow as v6
+from experiments.genomic_agent import mac_ns_v6_grid16 as g16
+from experiments.genomic_agent import mac_ns_v7_pure as v7
 
 BOUNDARY_MODES: tuple[str, ...] = ("periodic_yz", "closed_box")
 FORCING_MODES: tuple[str, ...] = ("open_loop_sensory_wall", "closed_loop_neuron_body_force", "closed_loop_io_source_sink")
@@ -46,6 +48,7 @@ class MacNSVariantSpec:
     forcing_mode: str
     has_dye: bool
     grid_shape: tuple[int, int, int] = (8, 8, 8)
+    default_n_mid: int = 192
     default_results_relpath: str = ""
     default_ckpt_dir_relpath: str = ""
     default_ckpt_pattern: str = ""
@@ -72,7 +75,12 @@ class MacNSAdapter:
     _permute_state_and_params: Callable[..., tuple[dict[str, Any], dict[str, Any]]]
     _rollout_cuda: Callable[..., None]
     _rollout_torch: Callable[..., None]
+    _sync_W_T: Callable[[dict[str, Any], dict[str, Any]], None] = v2.sync_W_T_from_L
     _arm_key: str | None = None
+
+    def sync_W_T(self, state_bufs: dict[str, Any], param_bufs: dict[str, Any]) -> None:
+        """Synchronize packed/interleaved weights back into canonical ``W_T`` view."""
+        self._sync_W_T(state_bufs, param_bufs)
 
     def make_init_center(self) -> torch.Tensor:
         """Return the unconstrained FP32 reference genome center of shape ``(spec.dim,)``."""
@@ -244,7 +252,7 @@ class MacNSAdapter:
         batch_idx: int = 0,
     ) -> dict[str, Any]:
         """Sync packed synapses and extract cell-centered 3D fields and diagnostics for ``batch_idx``."""
-        v2.sync_W_T_from_L(state_bufs, param_bufs)
+        self.sync_W_T(state_bufs, param_bufs)
         nx, ny, nz = self.spec.grid_shape
         n_cells = nx * ny * nz
         if int(state_bufs["grid_vx"].shape[1]) != n_cells:
@@ -285,9 +293,14 @@ class MacNSAdapter:
             gvz_pad = torch.cat([gvz, torch.zeros((nx, ny, 1), dtype=gvz.dtype, device=dev)], dim=2)
             uy_c = 0.5 * (gvy_pad[:, :-1] + gvy_pad[:, 1:])
             uz_c = 0.5 * (gvz_pad[:, :, :-1] + gvz_pad[:, :, 1:])
-            vx_efrac, vy_efrac, vz_efrac, div_rms, curl_rms = v4._compute_box_vorticity_and_energy(
-                gvx[None], gvy[None], gvz[None]
-            )
+            if (nx, ny, nz) == (16, 16, 16):
+                vx_efrac, vy_efrac, vz_efrac, div_rms, curl_rms = g16._compute_box16_vorticity_and_energy(
+                    gvx[None], gvy[None], gvz[None]
+                )
+            else:
+                vx_efrac, vy_efrac, vz_efrac, div_rms, curl_rms = v4._compute_box_vorticity_and_energy(
+                    gvx[None], gvy[None], gvz[None]
+                )
 
         vx_n = state_bufs["vel_x"][batch_idx]
         vy_n = state_bufs["vel_y"][batch_idx]
@@ -301,8 +314,13 @@ class MacNSAdapter:
         n_tis = int(param_bufs["n_tis"])
         p_node = state_bufs["p"][batch_idx]
         h_node = state_bufs["h"][batch_idx]
-        u_node = state_bufs["u"][batch_idx]
-        th_node = state_bufs["theta"][batch_idx]
+        if "u" in state_bufs and "theta" in state_bufs:
+            u_eff_t = state_bufs["u"][batch_idx] + state_bufs["theta"][batch_idx]
+        else:
+            u_eff_t = h_node.clone()
+            if "z_mot" in state_bufs:
+                n_mid_cur = int(param_bufs["n_mid"])
+                u_eff_t[n_mid_cur:] = state_bufs["z_mot"][batch_idx]
         w_t = state_bufs["W_T"][batch_idx]
 
         metrics: dict[str, float] = {
@@ -317,10 +335,10 @@ class MacNSAdapter:
             "div_rms": _finite_float(div_rms, "div_rms"),
             "p_mean": _finite_float(float(p_node.mean().item()), "p_mean"),
             "p_abs_mean": _finite_float(float(gp.abs().mean().item()), "p_abs_mean"),
-            "W_rms": _finite_float(float(w_t.pow(2).mean().sqrt().item()), "W_rms"),
+            "W_rms": _finite_float(float(w_t.to(torch.float64).pow(2).mean().sqrt().item()), "W_rms"),
         }
 
-        u_bias = torch.zeros((n_tis,), dtype=u_node.dtype, device=dev)
+        u_bias = torch.zeros((n_tis,), dtype=u_eff_t.dtype, device=dev)
         dp_np: np.ndarray | None = None
         dm_np: np.ndarray | None = None
         if self.spec.has_dye and "grid_dp" in state_bufs and "grid_dm" in state_bufs:
@@ -368,7 +386,7 @@ class MacNSAdapter:
             "h_node": h_node.detach().cpu().numpy().reshape(n_tis),
             "dp_grid": dp_np,
             "dm_grid": dm_np,
-            "u_eff": (u_node + th_node + u_bias).detach().cpu().numpy().reshape(n_tis),
+            "u_eff": (u_eff_t + u_bias).detach().cpu().numpy().reshape(n_tis),
             "metrics": metrics,
         }
 
@@ -392,6 +410,52 @@ def _init_v6_192_batch(
         action_dim=action_dim,
         device=device,
     )
+
+
+def _init_v6_g16_768_batch(
+    *,
+    raw_genomes: torch.Tensor,
+    birth_seeds: list[int],
+    port_dim: int,
+    n_mid: int,
+    action_dim: int,
+    device: torch.device,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if int(n_mid) != 768:
+        raise ValueError(f"v6_grid16_768 requires n_mid=768, got {n_mid}")
+    return g16.init_mac_v6_g16_batch(
+        topo="box768_k32_local_g16",
+        raw_genomes=raw_genomes,
+        birth_seeds=birth_seeds,
+        port_dim=port_dim,
+        action_dim=action_dim,
+        device=device,
+    )
+
+
+def _init_v7_pure_768_batch(
+    *,
+    raw_genomes: torch.Tensor,
+    birth_seeds: list[int],
+    port_dim: int,
+    n_mid: int,
+    action_dim: int,
+    device: torch.device,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if int(n_mid) != 768:
+        raise ValueError(f"v7_pure_768 requires n_mid=768, got {n_mid}")
+    return v7.init_mac_v7_batch(
+        raw_genomes=raw_genomes,
+        birth_seeds=birth_seeds,
+        port_dim=port_dim,
+        action_dim=action_dim,
+        device=device,
+    )
+
+
+def _sync_v7_W_T(sb: dict[str, Any], pb: dict[str, Any]) -> None:
+    del pb
+    v7.sync_v7_W_T_from_L(sb)
 
 
 _REGISTRY: dict[str, MacNSAdapter] = {}
@@ -432,7 +496,11 @@ def assert_variant_dual_perm_equivariance(
     """Assert pure-FP32 simultaneous ``(S + M)`` permutation equivariance for any registered variant."""
     adapter = get_mac_ns_variant(variant_id)
     gen = torch.Generator(device="cpu").manual_seed(int(seed))
-    p_dim, n_mid, a_dim, b_size, t_steps = 16, 192, 4, 2, 6
+    p_dim = 16
+    n_mid = int(adapter.spec.default_n_mid)
+    a_dim = 4
+    b_size = 2
+    t_steps = 3 if adapter.spec.grid_shape[0] >= 16 else 6
 
     pp = torch.randperm(p_dim, generator=gen).to(device=device)
     ap = torch.randperm(a_dim, generator=gen).to(device=device)
@@ -441,7 +509,10 @@ def assert_variant_dual_perm_equivariance(
 
     obs = (torch.randint(0, 2, (t_steps, b_size, p_dim), generator=gen) * 2 - 1).to(device=device, dtype=torch.float32)
     tgt = torch.randint(0, a_dim, (t_steps, b_size), generator=gen, dtype=torch.int32).to(device=device)
-    rdy = torch.tensor([[0, 0], [0, 0], [1, 1], [0, 0], [1, 1], [1, 1]], dtype=torch.uint8, device=device)
+    if t_steps == 3:
+        rdy = torch.tensor([[0, 0], [1, 1], [1, 1]], dtype=torch.uint8, device=device)
+    else:
+        rdy = torch.tensor([[0, 0], [0, 0], [1, 1], [0, 0], [1, 1], [1, 1]], dtype=torch.uint8, device=device)
     mask = torch.ones((t_steps,), dtype=torch.uint8, device=device)
 
     obs_perm = obs[:, :, pp].contiguous()
@@ -457,13 +528,15 @@ def assert_variant_dual_perm_equivariance(
     elif variant_id in ("v3_neuforce", "v4_box"):
         raw[:, 18] = 1.8
         raw[:, 19] = -0.9
-    elif variant_id == "v6_ioflow_192":
+    elif variant_id in ("v6_ioflow_192", "v6_grid16_768"):
         raw[:, 18] = 1.8
         raw[:, 19] = -0.9
         raw[:, 25] = 2.0
         raw[:, 26] = -0.8
         raw[:, 27] = -1.5
         raw[:, 28] = 0.7
+    elif variant_id == "v7_pure_768":
+        raw[:, 0] = math.log(12.0)
 
     sb_a, pb_a = adapter.init_batch(
         raw_genomes=raw, birth_seeds=[5201, 5202], port_dim=p_dim, n_mid=n_mid, action_dim=a_dim, device=device
@@ -480,8 +553,8 @@ def assert_variant_dual_perm_equivariance(
     adapter.rollout(obs_unit=obs, tgt_unit=tgt, rdy_unit=rdy, state_bufs=sb_a, param_bufs=pb_a, rec_ht=ht_a, **roll_common)
     adapter.rollout(obs_unit=obs_perm, tgt_unit=tgt_perm, rdy_unit=rdy, state_bufs=sb_b, param_bufs=pb_b, rec_ht=ht_b, **roll_common)
 
-    v2.sync_W_T_from_L(sb_a, pb_a)
-    v2.sync_W_T_from_L(sb_b, pb_b)
+    adapter.sync_W_T(sb_a, pb_a)
+    adapter.sync_W_T(sb_b, pb_b)
 
     assert int((ht_a != ht_b).sum().item()) == 0, f"Action parity mismatch for {variant_id}"
     assert float((sb_a["W_T"][:, :, tis_perm] - sb_b["W_T"]).abs().max().item()) < atol, f"W_T drift in {variant_id}"
@@ -605,6 +678,62 @@ def _register_builtin_variants() -> None:
             _permute_state_and_params=v6.permute_mac_v6_state_and_params,
             _rollout_cuda=partial(v6.run_mac_v6_rollout_cuda, layout="v6_192_fast"),
             _rollout_torch=v6.run_mac_v6_rollout_torch,
+            _sync_W_T=v6.sync_v6_W_T_from_L,
+        )
+    )
+    register_mac_ns_variant(
+        MacNSAdapter(
+            spec=MacNSVariantSpec(
+                variant_id="v6_grid16_768",
+                version_group="V6",
+                display_name="V6 高分辨 16³ 封闭盒 (768/K32)",
+                dim=v6.V6_DIM,
+                boundary_mode="closed_box",
+                forcing_mode="closed_loop_io_source_sink",
+                has_dye=False,
+                grid_shape=(16, 16, 16),
+                default_n_mid=768,
+                default_results_relpath="ioflow_v6_runs/ns_mac_v6_box768_k32_local_g16_mirror_a_results.json",
+                default_ckpt_dir_relpath="ioflow_v6_runs",
+                default_ckpt_pattern="ioflow_box768_k32_local_g16_mirror_a_s{seed}.pt",
+                genome_keys_show=v6_keys,
+            ),
+            _make_init_center=partial(v6.make_v6_init_center, "box768_k32_local"),
+            _decode_genome=v6.decode_v6_genome,
+            _genome_to_phenotype=v6.v6_genome_to_phenotype_vec,
+            _init_batch=_init_v6_g16_768_batch,
+            _permute_state_and_params=g16.permute_mac_v6_g16_state_and_params,
+            _rollout_cuda=g16.run_mac_v6_g16_rollout_cuda,
+            _rollout_torch=g16.run_mac_v6_g16_rollout_torch,
+            _sync_W_T=g16.sync_v6_g16_W_T_from_L,
+        )
+    )
+    v7_keys = ("d_ticks", "sigma_w0", "a_act", "c_f", "dt", "mu_visc", "nu", "c_io_s_pos", "c_io_s_neg", "c_io_m", "eta_w", "lam_e", "lam_r", "lam_w")
+    register_mac_ns_variant(
+        MacNSAdapter(
+            spec=MacNSVariantSpec(
+                variant_id="v7_pure_768",
+                version_group="V7",
+                display_name="V7 纯净不可压缩 NS (16³, 768/K8, 14D)",
+                dim=v7.V7_DIM,
+                boundary_mode="closed_box",
+                forcing_mode="closed_loop_io_source_sink",
+                has_dye=False,
+                grid_shape=(16, 16, 16),
+                default_n_mid=768,
+                default_results_relpath="pure_v7_runs/ns_mac_v7_mirror_a4_results.json",
+                default_ckpt_dir_relpath="pure_v7_runs",
+                default_ckpt_pattern="v7_mirror_a4_s{seed}.pt",
+                genome_keys_show=v7_keys,
+            ),
+            _make_init_center=v7.make_v7_init_center,
+            _decode_genome=v7.decode_v7_genome,
+            _genome_to_phenotype=v7.v7_genome_to_phenotype_vec,
+            _init_batch=_init_v7_pure_768_batch,
+            _permute_state_and_params=v7.permute_mac_v7_state_and_params,
+            _rollout_cuda=v7.run_mac_v7_rollout_cuda,
+            _rollout_torch=v7.run_mac_v7_rollout_torch,
+            _sync_W_T=_sync_v7_W_T,
         )
     )
 
