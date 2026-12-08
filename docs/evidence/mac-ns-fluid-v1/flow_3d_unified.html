@@ -693,8 +693,9 @@ table.ui-table tbody tr:hover {
       <span>MAC-NS 科研可视化工作台</span>
     </div>
     <div class="nav-links">
-      <a href="convergence_curves.html" class="nav-link">1. 收敛曲线看板</a>
-      <a href="flow_3d_unified.html" class="nav-link active">2. V2 / V3 / V4 统一 3D 流场</a>
+      <a href="convergence_curves.html" class="nav-link">1. V0–V2 收敛曲线</a>
+      <a href="flow_3d_unified.html" class="nav-link active">2. 统一 3D 流场 (V2–V6)</a>
+      <a href="v6_convergence_depth.html" class="nav-link">3. V6 收敛与深度诊断</a>
     </div>
     <div class="topbar-right">
       <button id="btn-shortcuts" class="btn-sm" title="查看快捷键">? 快捷键</button>
@@ -816,6 +817,7 @@ table.ui-table tbody tr:hover {
                 <button data-topk="40" class="topk-btn btn-sm">40</button>
                 <button data-topk="80" class="topk-btn btn-sm">80</button>
                 <button data-topk="160" class="topk-btn btn-sm">160</button>
+                <span id="edge-stats" class="badge badge-outline tabular" style="font-size:11px;padding:2px 7px;">—</span>
               </div>
             </div>
 
@@ -1920,8 +1922,8 @@ table.ui-table tbody tr:hover {
               kind: "synedge",
               depth: (q0.depth + q1.depth) * 0.5 + 0.01,
               x0: q0.sx, y0: q0.sy, x1: q1.sx, y1: q1.sy,
-              stroke: rgbStr(col, 0.14 + 0.44 * e[2]),
-              lw: 0.7 + 1.4 * e[2],
+              stroke: rgbStr(col, 0.11 + 0.36 * e[2]),
+              lw: 0.65 + 1.15 * e[2],
             });
           }
         }
@@ -2455,6 +2457,17 @@ table.ui-table tbody tr:hover {
             .join("");
 
           document.getElementById("spark-dye-tag").classList.toggle("hidden", !m.has_dye);
+          const edgeStatEl = document.getElementById("edge-stats");
+          if (edgeStatEl) {
+            if (Array.isArray(m.syn_edges) && m.syn_edges.length > 0) {
+              const sub = m.syn_edges.slice(0, state.edgeTopK);
+              const fwdN = sub.filter((e) => e[3] > 0).length;
+              const meanLen = sub.reduce((acc, e) => acc + e[4], 0) / sub.length;
+              edgeStatEl.textContent = `前向 ${((fwdN / sub.length) * 100).toFixed(0)}% · 均长 ${meanLen.toFixed(2)}`;
+            } else {
+              edgeStatEl.textContent = "—";
+            }
+          }
         } else {
           const Am = MODELS[state.leftId], Bm = MODELS[state.rightId];
           const A = { m: Am, field: snapA.field, f: snapA.field.meta };
@@ -2470,6 +2483,16 @@ table.ui-table tbody tr:hover {
           document.getElementById("hdr-badge-frz").textContent = `主消融: ${pA ? pA.delta.toFixed(3) : "—"} vs ${pB ? pB.delta.toFixed(3) : "—"}`;
           document.getElementById("split-k-badge").textContent = `k = ${kVal} · Era ${eraVal}`;
 
+          const edgeStatEl = document.getElementById("edge-stats");
+          if (edgeStatEl) {
+            const fwdPct = (mod) => {
+              if (!Array.isArray(mod.syn_edges) || mod.syn_edges.length === 0) return "—";
+              const sub = mod.syn_edges.slice(0, state.edgeTopK);
+              return `${((sub.filter((e) => e[3] > 0).length / sub.length) * 100).toFixed(0)}%`;
+            };
+            edgeStatEl.textContent = `前向 ${fwdPct(A.m)} vs ${fwdPct(B.m)}`;
+          }
+
           const ratio = Math.max(A.m.global_v_max, 1e-12) / Math.max(B.m.global_v_max, 1e-12);
           document.getElementById("shared-scale-warn").classList.toggle("hidden", !(state.sharedCompareScale && (ratio > 10 || ratio < 0.1)));
 
@@ -2484,6 +2507,9 @@ table.ui-table tbody tr:hover {
             ["主因果消融", pA ? pA.delta : null, pB ? pB.delta : null, true],
             ["dir_disp", A.m.dir_disp, B.m.dir_disp, true],
           ];
+          if (A.f.p_io_drop !== undefined || B.f.p_io_drop !== undefined) {
+            cmpRows.push(["Δp_IO 压差", A.f.p_io_drop ?? null, B.f.p_io_drop ?? null, true]);
+          }
           let th = `<thead><tr><th>指标</th><th style="color:var(--c1)">${lblA}</th><th style="color:var(--c3)">${lblB}</th><th>差值/倍比</th></tr></thead><tbody>`;
           for (const [name, va, vb, showDiff, unit] of cmpRows) {
             const u = unit || "";
@@ -2794,6 +2820,18 @@ table.ui-table tbody tr:hover {
           const pv = sampleTrilinear(f.p, px, py, pz, isPer);
           const nodeName = best.kind === "S" ? `感觉端口 S${best.idx}` : (best.kind === "M" ? `运动端口 M${best.idx}` : `中间神经元 N${best.idx}`);
           const valLbl = best.kind === "S" ? `刺激 obs = ${fmtNum(best.val)}` : `激活 h = ${fmtNum(best.val)}`;
+          let ioRow = "";
+          if (best.kind === "S" && Array.isArray(f.meta.q_s) && best.idx < f.meta.q_s.length) {
+            const qv = f.meta.q_s[best.idx];
+            if (Number.isFinite(qv)) {
+              ioRow = `<div class="mono" style="margin-top:2px;color:${qv >= 0 ? "var(--good)" : "var(--bad)"};">IO q_S = ${qv >= 0 ? "+" : ""}${fmtNum(qv)} (${qv >= 0 ? "喷水入流" : "抽水出流"})</div>`;
+            }
+          } else if (best.kind === "M" && Array.isArray(f.meta.q_m) && best.idx < f.meta.q_m.length) {
+            const qv = f.meta.q_m[best.idx];
+            if (Number.isFinite(qv)) {
+              ioRow = `<div class="mono" style="margin-top:2px;color:${qv >= 0 ? "var(--good)" : "var(--bad)"};">IO q_M = ${qv >= 0 ? "+" : ""}${fmtNum(qv)} (${qv >= 0 ? "喷水入流" : "抽水出流"})</div>`;
+            }
+          }
           let dyeRow = "";
           if (f.dp && f.dm) {
             dyeRow = `<div class="mono" style="margin-top:2px;">dp=${fmtNum(sampleTrilinear(f.dp, px, py, pz, isPer))} · dm=${fmtNum(sampleTrilinear(f.dm, px, py, pz, isPer))}</div>`;
@@ -2802,6 +2840,7 @@ table.ui-table tbody tr:hover {
             <div style="font-weight:700;margin-bottom:3px;">${nodeName}</div>
             <div class="mono" style="opacity:0.85;">pos=(${px.toFixed(2)}, ${py.toFixed(2)}, ${pz.toFixed(2)})</div>
             <div class="mono" style="color:var(--c1);">${valLbl}</div>
+            ${ioRow}
             <div class="mono" style="margin-top:3px;">v=(${fmtNum(vx)}, ${fmtNum(vy)}, ${fmtNum(vz)})</div>
             <div class="mono">|v|=${fmtNum(vm)} · p=${fmtNum(pv)}</div>
             ${dyeRow}
@@ -2869,7 +2908,7 @@ table.ui-table tbody tr:hover {
         syncButtons();
       };
       document.querySelectorAll(".saxis-btn").forEach((b) => { b.onclick = () => { state.sliceAxis = b.dataset.saxis; syncButtons(); }; });
-      document.querySelectorAll(".topk-btn").forEach((b) => { b.onclick = () => { state.edgeTopK = Number(b.dataset.topk); syncButtons(); }; });
+      document.querySelectorAll(".topk-btn").forEach((b) => { b.onclick = () => { state.edgeTopK = Number(b.dataset.topk); syncButtons(); renderTelemetryAndMeta(true); }; });
       document.getElementById("rng-slice").oninput = (e) => { state.sliceIdx = Number(e.target.value); syncButtons(); };
       document.getElementById("chk-particles").onchange = (e) => { state.showParticles = e.target.checked; };
       document.getElementById("chk-arrows").onchange = (e) => { state.showArrows = e.target.checked; };

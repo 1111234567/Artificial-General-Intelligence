@@ -140,7 +140,7 @@
 
 ## 二、统一接口与交互式 HTML 面板说明
 
-本证据目录保留 `3` 份零外部重型计算依赖的纯本地交互式 HTML 面板（双击浏览器即可运行），全部 3D 流场模型均通过通用 Python 代码接口生成：
+本证据目录保留 `3` 份零外部重型计算依赖、共用统一离线交互工作台 UI（三页顶部导航互通 + 深浅色主题切换）的纯本地交互式 HTML 面板（双击浏览器即可运行），全部 3D 流场模型均通过通用 Python 代码接口生成：
 
 1. **[统一 3D 流场对比浏览器 `flow_3d_unified.html`](flow_3d_unified.html)**（由通用抽取与渲染器 [mac_ns_dashboard.py](../../../experiments/genomic_agent/mac_ns_dashboard.py) 调用统一变体注册表 [mac_ns_interface.py](../../../experiments/genomic_agent/mac_ns_interface.py) 自动构建）：
    - **单页/双屏横向对比全套 `18` 个演化个体**：覆盖 **V6 虚空源汇封闭盒（`V6_2 / V6_1 / V6_0`）**、**V4 六壁封闭盒（`V4_2 / V4_1 / V4_0`）**、**V3 闭环周期（`V3_1 / V3_2 / V3_0`）**、**V2 Arm C 双染色（`C_2 / C_0 / C_1`）**、**V2 Arm B（`B_0 / B_1 / B_2`）** 与 **V2 Arm A 开环对照（`A_0 / A_1 / A_2`）**，支持单/双屏对比、深浅主题、全寿命 `32` 关键帧 **60fps 连续插值回放**、章节循环与 2D 正交切片检验；
@@ -162,9 +162,9 @@
 | [ns_mac_v3_neuforce_results.json](ns_mac_v3_neuforce_results.json) | V3：闭环神经体力 25D 3 种子盲测、对 Arm A 配对置换与因果崩塌证据 | `91,644` | `88a1bf80f8266649474c906d7ef4eacc1a9b3f9cdaeab00bdbd67666d2b07473` |
 | [ns_mac_v4_box_results.json](ns_mac_v4_box_results.json) | V4：六壁封闭盒 `[0, 1]^3` 25D 3 种子完整盲测、配对 V3/Arm A、涡量与消融证据 | `97,465` | `f6fab30a33e0f694ff25d5c211baf24e6227a55903b291461d24196e0bfc282a` |
 | [ns_mac_v6_box192_k32_results.json](ns_mac_v6_box192_k32_results.json) | V6：S/M 虚空源汇封闭盒 29D `192/K=32` 3 种子 × 160 代全盲测与 `zero_io/zero_mid` 消融证据 | `107,579` | `d425348f01b1f72ebeaa087ccccf341edd2d8bfbfe7c33bcec44cdfdbe547a0c` |
-| [convergence_curves.html](convergence_curves.html) | V0–V2 基因进化与个体生命滑窗收敛曲线交互面板（离线交互工作台版） | `135,291` | `424974e27507411c5752ec58e1ec2d23766ed00d40d081ef854872d7be811fe3` |
-| [v6_convergence_depth.html](v6_convergence_depth.html) | V6 160 代演化收敛、轴向剖面、长边跳数深度与 `tau` 波前专项诊断看板 | `209,391` | `d61a4130add375ba5809dc55ed6f18f068884eb8974af8f2cd8b8464e7920d67` |
-| [flow_3d_unified.html](flow_3d_unified.html) | V6 + V4 + V3 + V2 (`A/B/C`) 全 `18` 模型统一 3D 流场/涡量/IO 源汇/长边/60fps 双屏对比浏览器 | `2,319,780` | `4b75972459b015b2414dc161c40235b0fcc858b338862ccc02612a78bfed48a3` |
+| [convergence_curves.html](convergence_curves.html) | V0–V2 基因进化与个体生命滑窗收敛曲线交互面板（离线交互工作台版） | `135,381` | `ae43fb2af9aba227e808fbb85bee3bbb7c30445a659db3403ad673ba9cc8a1d9` |
+| [v6_convergence_depth.html](v6_convergence_depth.html) | V6 160 代演化收敛、轴向剖面、长边跳数深度与 `tau` 波前专项诊断看板（离线工作台 + 联动准星） | `232,222` | `f27e0670b6a1dac2109d91474bf7a1523241a2385aa99538fa5f017eade71ef3` |
+| [flow_3d_unified.html](flow_3d_unified.html) | V6 + V4 + V3 + V2 (`A/B/C`) 全 `18` 模型统一 3D 流场/涡量/IO 源汇/长边/60fps 双屏对比浏览器 | `2,322,182` | `ab36c13e26fbdbe55777dba853034448d6adef2b251197a183d2ef51373723ea` |
 
 ---
 
