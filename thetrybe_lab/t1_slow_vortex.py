@@ -1222,13 +1222,17 @@ def evaluate_t1_with_ablations(
         shuf_t = None
         if shuffled:
             g_sh = torch.Generator(device="cpu").manual_seed(424242)
-            perm = torch.randperm(stream.total_ticks, generator=g_sh)
+            perm = torch.randperm(stream.total_ticks, generator=g_sh).to(device)
+            rnd_hit = (torch.rand(stream.ready_unit.shape, generator=g_sh) < 0.25).to(device)
+            r_hit_t = torch.tensor(float(stream.r_hit), dtype=torch.float32, device=device)
+            r_miss_t = torch.tensor(float(stream.r_miss), dtype=torch.float32, device=device)
+            r_off_t = torch.tensor(float(stream.r_off), dtype=torch.float32, device=device)
             raw_r = torch.where(
                 stream.ready_unit,
-                torch.where(torch.rand(stream.ready_unit.shape, generator=g_sh) < 0.25, stream.r_hit, stream.r_miss),
-                stream.r_off,
+                torch.where(rnd_hit, r_hit_t, r_miss_t),
+                r_off_t,
             )
-            shuf_t = raw_r[perm].to(device)
+            shuf_t = raw_r[perm]
         res = run_t1_rollout(
             state=st, geom=gm, stream=stream,
             plastic=plastic, frozen_fluid=frozen_fluid, zero_force=zero_force,
@@ -1388,6 +1392,15 @@ def main() -> None:
             max_lsyn=args.max_lsyn, fluid_substeps=args.fluid_substeps, device=device,
         )
         raw_best = torch.tensor(tr["best_raw_genome"], dtype=torch.float32)
+        print("Best decoded genome:", json.dumps(tr["decoded_genome"]), flush=True)
+        tag = f"t1_{args.mode}_{args.world}_s{args.seed}"
+        ckpt_path = out_dir / f"{tag}.json"
+        ckpt_path.write_text(
+            json.dumps({"config": vars(args), "train": tr, "ablations": None}, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        print(f"Saved training checkpoint to {ckpt_path}", flush=True)
+
         print("=== Running Held-Out Blind Eval & Built-in Causal Ablations ===", flush=True)
         abls = evaluate_t1_with_ablations(
             raw_genome=raw_best, world_tag=args.world, era_len=era_len, eval_seeds=eval_seeds,
@@ -1409,8 +1422,6 @@ def main() -> None:
             flush=True,
         )
 
-        tag = f"t1_{args.mode}_{args.world}_s{args.seed}"
-        ckpt_path = out_dir / f"{tag}.json"
         payload = {"config": vars(args), "train": tr, "ablations": abls}
         ckpt_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"Saved results to {ckpt_path}", flush=True)
