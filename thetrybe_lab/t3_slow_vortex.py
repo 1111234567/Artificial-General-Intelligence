@@ -21,6 +21,7 @@ Clean 18D pure-PyTorch architecture distilled from T1, T2 (6-seed 4060 Ti diagno
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 import json
 from pathlib import Path
 import sys
@@ -33,6 +34,8 @@ import torch.nn.functional as F
 _LAB_DIR = Path(__file__).resolve().parent
 if str(_LAB_DIR) not in sys.path:
     sys.path.insert(0, str(_LAB_DIR))
+
+import t3_nvrtc_kernel as t3_cuda  # noqa: E402
 
 from t1_slow_vortex import (  # noqa: E402
     ACTION_DIM,
@@ -322,6 +325,112 @@ def mac_box_echo_step(
 # Tissue Geometry, State Initialization, and (S+M) Dual-Permutation
 # ---------------------------------------------------------------------------
 
+_T3_GEOM_CACHE: OrderedDict[
+    tuple[int, int, int],
+    tuple[
+        torch.Tensor,  # pos_tis_1 (n_tis, 3)
+        torch.Tensor,  # zw_1 (n_tis, k_syn)
+        torch.Tensor,  # syn_nb_1 (n_tis, k_syn)
+        torch.Tensor,  # syn_d2_1 (n_tis, k_syn)
+        torch.Tensor,  # u_ji_1 (n_tis, k_syn, 3)
+        torch.Tensor,  # p2g_idx_1 (n_tis, 8)
+        torch.Tensor,  # p2g_w_1 (n_tis, 8)
+        int,           # s_to_m_shortcuts_1
+    ],
+] = OrderedDict()
+MAX_T3_GEOM_CACHE: int = 512
+
+
+def _build_single_t3_geom(n_mid: int, k_syn: int, seed: int) -> tuple[
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    int,
+]:
+    """Build and cache Euclidean closed-box [0, 1]^3 geometry for one birth seed on CPU."""
+    ckey = (int(n_mid), int(k_syn), int(seed))
+    if ckey in _T3_GEOM_CACHE:
+        _T3_GEOM_CACHE.move_to_end(ckey)
+        return _T3_GEOM_CACHE[ckey]
+
+    n_tis = int(n_mid) + ACTION_DIM
+    pos_s_1 = default_sensory_coords(PORT_DIM, 3, device=torch.device("cpu"))
+    pos_m_1 = default_motor_coords(ACTION_DIM, 3, device=torch.device("cpu"))
+    g = torch.Generator(device="cpu").manual_seed(int(seed))
+    pos_mid_1 = torch.rand((int(n_mid), 3), generator=g, dtype=torch.float32)
+    zw_1 = torch.randn((n_tis, int(k_syn)), generator=g, dtype=torch.float32)
+
+    pos_tis_1 = torch.cat([pos_mid_1, pos_m_1], dim=0)
+    pos_src_1 = torch.cat([pos_s_1, pos_tis_1], dim=0)
+
+    d_ts = pos_src_1[None, :, :] - pos_tis_1[:, None, :]
+    d2_ts = (d_ts * d_ts).sum(dim=-1)
+    ti = torch.arange(n_tis, dtype=torch.long)
+    d2_ts[ti, PORT_DIM + ti] = float("inf")
+    d2_ts[int(n_mid) :, :PORT_DIM] = float("inf")
+    syn_d2_1, syn_nb_1 = torch.topk(d2_ts, int(k_syn), dim=-1, largest=False, sorted=True)
+
+    vec_ji = pos_tis_1[:, None, :] - pos_src_1[syn_nb_1]
+    dist_ji = torch.sqrt((vec_ji * vec_ji).sum(dim=-1, keepdim=True).clamp_min(1e-12))
+    u_ji_1 = (vec_ji / dist_ji).contiguous()
+
+    px_t, py_t, pz_t = pos_tis_1[:, 0], pos_tis_1[:, 1], pos_tis_1[:, 2]
+    sx = torch.clamp(px_t * 8.0 - 0.5, 0.0, 7.0)
+    sy = torch.clamp(py_t * 8.0 - 0.5, 0.0, 7.0)
+    sz = torch.clamp(pz_t * 8.0 - 0.5, 0.0, 7.0)
+    i0 = torch.clamp(torch.floor(sx).to(torch.long), 0, 6); tx = sx - i0.to(torch.float32); i1 = i0 + 1
+    j0 = torch.clamp(torch.floor(sy).to(torch.long), 0, 6); ty = sy - j0.to(torch.float32); j1 = j0 + 1
+    k0 = torch.clamp(torch.floor(sz).to(torch.long), 0, 6); tz = sz - k0.to(torch.float32); k1 = k0 + 1
+    wx0, wy0, wz0 = 1.0 - tx, 1.0 - ty, 1.0 - tz
+    p2g_idx_1 = torch.stack(
+        [
+            (i0 << 6) | (j0 << 3) | k0,
+            (i0 << 6) | (j0 << 3) | k1,
+            (i0 << 6) | (j1 << 3) | k0,
+            (i0 << 6) | (j1 << 3) | k1,
+            (i1 << 6) | (j0 << 3) | k0,
+            (i1 << 6) | (j0 << 3) | k1,
+            (i1 << 6) | (j1 << 3) | k0,
+            (i1 << 6) | (j1 << 3) | k1,
+        ],
+        dim=-1,
+    ).contiguous()
+    p2g_w_1 = torch.stack(
+        [
+            wx0 * wy0 * wz0,
+            wx0 * wy0 * tz,
+            wx0 * ty * wz0,
+            wx0 * ty * tz,
+            tx * wy0 * wz0,
+            tx * wy0 * tz,
+            tx * ty * wz0,
+            tx * ty * tz,
+        ],
+        dim=-1,
+    ).contiguous()
+    sc_1 = int((syn_nb_1[int(n_mid) :, :] < PORT_DIM).sum().item())
+
+    entry = (
+        pos_tis_1.contiguous(),
+        zw_1.contiguous(),
+        syn_nb_1.contiguous(),
+        syn_d2_1.contiguous(),
+        u_ji_1,
+        p2g_idx_1,
+        p2g_w_1,
+        sc_1,
+    )
+    _T3_GEOM_CACHE[ckey] = entry
+    _T3_GEOM_CACHE.move_to_end(ckey)
+    while len(_T3_GEOM_CACHE) > MAX_T3_GEOM_CACHE:
+        _T3_GEOM_CACHE.popitem(last=False)
+    return entry
+
+
 def init_t3_batch(
     *,
     raw_genomes: torch.Tensor,
@@ -340,32 +449,34 @@ def init_t3_batch(
     n_tis = int(n_mid) + ACTION_DIM
     dec = decode_t3_genome(raw_genomes.to(device=device, dtype=torch.float32), max_d=max_d, max_lsyn=max_lsyn)
 
-    pos_s_1 = default_sensory_coords(PORT_DIM, 3, device=torch.device("cpu"))
-    pos_m_1 = default_motor_coords(ACTION_DIM, 3, device=torch.device("cpu"))
-    pos_s = pos_s_1[None, :, :].expand(b_size, PORT_DIM, 3).to(device=device).contiguous()
+    uniq_map: dict[int, int] = {}
+    uniq_entries: list[tuple[Any, ...]] = []
+    seed_idx_list: list[int] = []
+    for sk_raw in birth_seeds:
+        sk = int(sk_raw)
+        if sk not in uniq_map:
+            uniq_map[sk] = len(uniq_entries)
+            uniq_entries.append(_build_single_t3_geom(int(n_mid), int(k_syn), sk))
+        seed_idx_list.append(uniq_map[sk])
 
-    pos_mid_l, zw_l = [], []
-    for sk in birth_seeds:
-        g = torch.Generator(device="cpu").manual_seed(int(sk))
-        pos_mid_l.append(torch.rand((int(n_mid), 3), generator=g, dtype=torch.float32))
-        zw_l.append(torch.randn((n_tis, int(k_syn)), generator=g, dtype=torch.float32))
-    pos_mid = torch.stack(pos_mid_l, dim=0).to(device=device)
-    pos_m = pos_m_1[None, :, :].expand(b_size, ACTION_DIM, 3).to(device=device).contiguous()
-    pos_tis = torch.cat([pos_mid, pos_m], dim=1)
-    pos_src = torch.cat([pos_s, pos_tis], dim=1)
+    pos_tis_u = torch.stack([e[0] for e in uniq_entries], dim=0).to(device=device)
+    zw_u = torch.stack([e[1] for e in uniq_entries], dim=0).to(device=device)
+    syn_nb_u = torch.stack([e[2] for e in uniq_entries], dim=0).to(device=device)
+    syn_d2_u = torch.stack([e[3] for e in uniq_entries], dim=0).to(device=device)
+    u_ji_u = torch.stack([e[4] for e in uniq_entries], dim=0).to(device=device)
+    p2g_idx_u = torch.stack([e[5] for e in uniq_entries], dim=0).to(device=device)
+    p2g_w_u = torch.stack([e[6] for e in uniq_entries], dim=0).to(device=device)
+    sc_u = [int(e[7]) for e in uniq_entries]
 
-    # Pure Euclidean K-NN with zero self-loops and zero S->M direct shortcuts
-    d_ts = pos_src[:, None, :, :] - pos_tis[:, :, None, :]
-    d2_ts = (d_ts * d_ts).sum(dim=-1)
-    ti = torch.arange(n_tis, dtype=torch.long, device=device)
-    d2_ts[:, ti, PORT_DIM + ti] = float("inf")
-    d2_ts[:, int(n_mid) :, :PORT_DIM] = float("inf")
-    syn_d2, syn_nb = torch.topk(d2_ts, int(k_syn), dim=-1, largest=False, sorted=True)
-
-    b_idx = torch.arange(b_size, device=device)[:, None, None]
-    vec_ji = pos_tis[:, :, None, :] - pos_src[b_idx, syn_nb]
-    dist_ji = torch.sqrt((vec_ji * vec_ji).sum(dim=-1, keepdim=True).clamp_min(1e-12))
-    u_ji = (vec_ji / dist_ji).contiguous()
+    seed_idx_t = torch.tensor(seed_idx_list, dtype=torch.long, device=device)
+    pos_tis = pos_tis_u[seed_idx_t].contiguous()
+    zw = zw_u[seed_idx_t].contiguous()
+    syn_nb = syn_nb_u[seed_idx_t].contiguous()
+    syn_d2 = syn_d2_u[seed_idx_t].contiguous()
+    u_ji = u_ji_u[seed_idx_t].contiguous()
+    p2g_idx = p2g_idx_u[seed_idx_t].contiguous()
+    p2g_w = p2g_w_u[seed_idx_t].contiguous()
+    s_to_m_shortcuts = sum(sc_u[idx] for idx in seed_idx_list)
 
     l_syn2 = (2.0 * (dec["l_syn"] ** 2))[:, None, None]
     raw_k = torch.exp(-syn_d2 / l_syn2.clamp_min(1e-12))
@@ -373,43 +484,7 @@ def init_t3_batch(
     k_syn_hat = (raw_k * inv_z).contiguous()
 
     # CRITICAL FIX vs T2: unit-variance W multiplied by sigma_w0 ONLY (no double inv_z!)
-    zw = torch.stack(zw_l, dim=0).to(device=device)
     W = dec["sigma_w0"][:, None, None] * zw
-
-    px_t, py_t, pz_t = pos_tis[..., 0], pos_tis[..., 1], pos_tis[..., 2]
-    sx = torch.clamp(px_t * 8.0 - 0.5, 0.0, 7.0)
-    sy = torch.clamp(py_t * 8.0 - 0.5, 0.0, 7.0)
-    sz = torch.clamp(pz_t * 8.0 - 0.5, 0.0, 7.0)
-    i0 = torch.clamp(torch.floor(sx).to(torch.long), 0, 6); tx = sx - i0.to(torch.float32); i1 = i0 + 1
-    j0 = torch.clamp(torch.floor(sy).to(torch.long), 0, 6); ty = sy - j0.to(torch.float32); j1 = j0 + 1
-    k0 = torch.clamp(torch.floor(sz).to(torch.long), 0, 6); tz = sz - k0.to(torch.float32); k1 = k0 + 1
-    wx0, wy0, wz0 = 1.0 - tx, 1.0 - ty, 1.0 - tz
-    p2g_idx = torch.stack(
-        [
-            (i0 << 6) | (j0 << 3) | k0,
-            (i0 << 6) | (j0 << 3) | k1,
-            (i0 << 6) | (j1 << 3) | k0,
-            (i0 << 6) | (j1 << 3) | k1,
-            (i1 << 6) | (j0 << 3) | k0,
-            (i1 << 6) | (j0 << 3) | k1,
-            (i1 << 6) | (j1 << 3) | k0,
-            (i1 << 6) | (j1 << 3) | k1,
-        ],
-        dim=-1,
-    )
-    p2g_w = torch.stack(
-        [
-            wx0 * wy0 * wz0,
-            wx0 * wy0 * tz,
-            wx0 * ty * wz0,
-            wx0 * ty * tz,
-            tx * wy0 * wz0,
-            tx * wy0 * tz,
-            tx * ty * wz0,
-            tx * ty * tz,
-        ],
-        dim=-1,
-    )
 
     state = {
         "W": W,
@@ -437,7 +512,12 @@ def init_t3_batch(
         "k_syn_hat": k_syn_hat,
         "p2g_idx": p2g_idx,
         "p2g_w": p2g_w,
-        "s_to_m_shortcuts": int((syn_nb[:, int(n_mid) :, :] < PORT_DIM).sum().item()),
+        "s_to_m_shortcuts": s_to_m_shortcuts,
+        "_geom_id_b": seed_idx_t.to(torch.int32).contiguous(),
+        "_pos_tis_u": pos_tis_u,
+        "_syn_nb_u": syn_nb_u,
+        "_u_ji_u": u_ji_u,
+        "_t3_geom_dedup_valid": True,
         **dec,
     }
     return state, geom
@@ -481,7 +561,35 @@ def permute_t3_state_and_params(
     new_geom["k_syn_hat"] = geom["k_syn_hat"][:, tis_perm, :].clone()
     new_geom["p2g_idx"] = geom["p2g_idx"][:, tis_perm, :].clone()
     new_geom["p2g_w"] = geom["p2g_w"][:, tis_perm, :].clone()
+    new_geom["_t3_geom_dedup_valid"] = False
+    new_geom.pop("_nvrtc_packed", None)
     return new_state, new_geom
+
+
+def resolve_t3_backend(
+    backend: str,
+    *,
+    device: torch.device,
+    n_mid: int,
+    k_syn: int,
+) -> str:
+    """Resolve active execution backend (`cuda` NVRTC kernel vs `pytorch` reference)."""
+    req = str(backend).strip().lower()
+    if req not in ("auto", "cuda", "pytorch"):
+        raise ValueError(f"Unsupported backend={backend!r}; expected 'auto', 'cuda', or 'pytorch'")
+    if req == "pytorch":
+        return "pytorch"
+    if req == "cuda":
+        if device.type != "cuda":
+            raise RuntimeError(f"backend='cuda' requested, but device is {device}")
+        return "cuda"
+    if device.type == "cuda" and int(k_syn) in (8, 16, 32) and int(n_mid) <= 256:
+        try:
+            t3_cuda._t3_layout_candidates(int(n_mid), int(k_syn))
+            return "cuda"
+        except ValueError:
+            return "pytorch"
+    return "pytorch"
 
 
 # ---------------------------------------------------------------------------
@@ -511,6 +619,8 @@ def run_t3_rollout(
     echo_steps: int = 2,
     mid_glob_weight: float = 0.0,
     record_traces: bool = False,
+    backend: str = "auto",
+    gpu_profile: str = "auto",
 ) -> dict[str, Any]:
     """Run T3 dual-role slow-vortex memory + background-advected volumetric reward echo rollout."""
     dev = state["W"].device
@@ -519,6 +629,35 @@ def run_t3_rollout(
     n_tis = int(geom["n_tis"])
     k_syn = int(geom["k_syn"])
     t_end = int(stream.total_ticks if k_end is None else k_end)
+
+    active_backend = resolve_t3_backend(backend, device=dev, n_mid=n_mid, k_syn=k_syn)
+    if active_backend == "cuda":
+        return t3_cuda.run_t3_rollout_cuda(
+            state=state,
+            geom=geom,
+            stream=stream,
+            k_start=k_start,
+            k_end=k_end,
+            plastic=plastic,
+            frozen_fluid=frozen_fluid,
+            zero_force=zero_force,
+            no_fwd_flow=no_fwd_flow,
+            zero_echo=zero_echo,
+            omit_cue1=omit_cue1,
+            omit_sensory=omit_sensory,
+            use_gumbel=use_gumbel,
+            gumbel_seed=gumbel_seed,
+            paired_halves=paired_halves,
+            shuffled_rewards=shuffled_rewards,
+            fluid_substeps=fluid_substeps,
+            echo_steps=echo_steps,
+            mid_glob_weight=mid_glob_weight,
+            record_traces=record_traces,
+            gpu_profile=gpu_profile,
+        )
+
+    if dev.type == "cuda":
+        t3_cuda.enforce_pure_fp32()
 
     if paired_halves and b_size % 2 != 0:
         raise ValueError(f"paired_halves=True requires even batch size, got {b_size}")
@@ -862,8 +1001,12 @@ def _eval_population_t3(
     gen_seed: int,
     device: torch.device,
     paired_halves: bool = False,
+    stream: T1Stream | None = None,
+    backend: str = "auto",
+    gpu_profile: str = "auto",
 ) -> tuple[torch.Tensor, dict[str, float]]:
-    stream = build_t1_stream(world_tag, world_seeds, split="dev", era_len=era_len, device=device)
+    if stream is None:
+        stream = build_t1_stream(world_tag, world_seeds, split="dev", era_len=era_len, device=device)
     n_pop = int(pop.shape[0])
     n_dev = len(world_seeds)
     rep_pop = pop.repeat_interleave(n_dev, dim=0)
@@ -890,6 +1033,8 @@ def _eval_population_t3(
         echo_steps=echo_steps,
         mid_glob_weight=mid_glob_weight,
         record_traces=True,
+        backend=backend,
+        gpu_profile=gpu_profile,
     )
     met = compute_late_metrics(res["rec_cm"], res["rec_ht"], res["rec_rew"], era_len=era_len)
     fit = met["late3_mean_acc"].reshape(n_pop, n_dev).mean(dim=1)
@@ -912,7 +1057,11 @@ def train_t3_shade(
     echo_steps: int,
     mid_glob_weight: float,
     device: torch.device,
+    backend: str = "auto",
+    gpu_profile: str = "auto",
 ) -> dict[str, Any]:
+    if device.type == "cuda":
+        t3_cuda.enforce_pure_fp32()
     rng = torch.Generator(device="cpu").manual_seed(int(train_seed) * 7919 + 42)
     center = make_t3_init_center()
     pop = (center[None, :] + 0.55 * torch.randn((n_pop, T3_DIM), generator=rng, dtype=torch.float32)).to(device)
@@ -925,6 +1074,7 @@ def train_t3_shade(
     archive: list[torch.Tensor] = []
 
     val_seeds = list(VAL_DEV_SEEDS[: max(2, min(8, n_dev * 2))])
+    val_stream = build_t1_stream(world_tag, val_seeds, split="dev", era_len=era_len, device=device)
     best_val = -1.0
     best_genome = center.clone()
     trace: list[dict[str, Any]] = []
@@ -935,7 +1085,7 @@ def train_t3_shade(
         pop=pop, world_seeds=dev0, world_tag=world_tag, era_len=era_len,
         n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn,
         fluid_substeps=fluid_substeps, echo_steps=echo_steps, mid_glob_weight=mid_glob_weight,
-        gen_seed=train_seed * 1000, device=device,
+        gen_seed=train_seed * 1000, device=device, backend=backend, gpu_profile=gpu_profile,
     )
 
     for gen in range(1, evo_gens + 1):
@@ -975,6 +1125,7 @@ def train_t3_shade(
             n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn,
             fluid_substeps=fluid_substeps, echo_steps=echo_steps, mid_glob_weight=mid_glob_weight,
             gen_seed=train_seed * 1000 + gen, device=device, paired_halves=True,
+            backend=backend, gpu_profile=gpu_profile,
         )
         par_fit = both_fit[:n_pop]
         ch_fit = both_fit[n_pop:]
@@ -1011,7 +1162,8 @@ def train_t3_shade(
                 pop=top4, world_seeds=val_seeds, world_tag=world_tag, era_len=era_len,
                 n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn,
                 fluid_substeps=fluid_substeps, echo_steps=echo_steps, mid_glob_weight=mid_glob_weight,
-                gen_seed=9000 + train_seed, device=device,
+                gen_seed=9000 + train_seed, device=device, stream=val_stream,
+                backend=backend, gpu_profile=gpu_profile,
             )
             vi = int(torch.argmax(v_fit).item())
             vs = float(v_fit[vi].item())
@@ -1062,8 +1214,12 @@ def evaluate_t3_with_ablations(
     mid_glob_weight: float,
     eval_reps: int = 2,
     device: torch.device,
+    backend: str = "auto",
+    gpu_profile: str = "auto",
 ) -> dict[str, Any]:
     """Run held-out evaluation PLUS built-in T3 7-arm causal ablations."""
+    if device.type == "cuda":
+        t3_cuda.enforce_pure_fp32()
     stream = build_t1_stream(world_tag, eval_seeds, split="eval", era_len=era_len, device=device)
     n_w = len(eval_seeds)
     b_tot = n_w * int(eval_reps)
@@ -1105,6 +1261,7 @@ def evaluate_t3_with_ablations(
             use_gumbel=True, gumbel_seed=424242, shuffled_rewards=shuf_t,
             fluid_substeps=fluid_substeps, echo_steps=echo_steps,
             mid_glob_weight=mid_glob_weight, record_traces=True,
+            backend=backend, gpu_profile=gpu_profile,
         )
         met = compute_late_metrics(res["rec_cm"], res["rec_ht"], res["rec_rew"], era_len=era_len)
         late_pw = [float(x) for x in met["late3_mean_acc"].reshape(int(eval_reps), n_w).mean(dim=0).tolist()]
@@ -1157,7 +1314,10 @@ def run_t3_smoke_checks(
     echo_steps: int,
     mid_glob_weight: float,
     device: torch.device,
+    backend: str = "auto",
+    gpu_profile: str = "auto",
 ) -> dict[str, Any]:
+    active_backend = resolve_t3_backend(backend, device=device, n_mid=n_mid, k_syn=k_syn)
     g = make_t3_init_center()
     raw = torch.stack([g, g + 0.1 * torch.randn(T3_DIM)], dim=0).to(device)
     st, gm = init_t3_batch(
@@ -1171,7 +1331,7 @@ def run_t3_smoke_checks(
     res = run_t3_rollout(
         state=st, geom=gm, stream=stream, use_gumbel=True, gumbel_seed=12345,
         fluid_substeps=fluid_substeps, echo_steps=echo_steps, mid_glob_weight=mid_glob_weight,
-        record_traces=True,
+        record_traces=True, backend=active_backend, gpu_profile=gpu_profile,
     )
     if device.type == "cuda":
         torch.cuda.synchronize()
@@ -1186,7 +1346,10 @@ def run_t3_smoke_checks(
     # Zero-dark-self-excitation check (`omit_sensory=True`)
     st_os, gm_os = init_t3_batch(raw_genomes=raw, birth_seeds=[5101, 5102], n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn, device=device)
     w_os0 = st_os["W"].clone()
-    r_os = run_t3_rollout(state=st_os, geom=gm_os, stream=stream, omit_sensory=True, fluid_substeps=fluid_substeps, echo_steps=echo_steps, record_traces=True)
+    r_os = run_t3_rollout(
+        state=st_os, geom=gm_os, stream=stream, omit_sensory=True, fluid_substeps=fluid_substeps,
+        echo_steps=echo_steps, record_traces=True, backend=active_backend, gpu_profile=gpu_profile,
+    )
     omit_dark_max = max(
         float(st_os["u"].abs().max().item()),
         float(st_os["h"].abs().max().item()),
@@ -1199,30 +1362,50 @@ def run_t3_smoke_checks(
 
     # Causal switches: frozen_fluid, zero_force, no_fwd_flow, zero_echo, no_plasticity
     st_f, gm_f = init_t3_batch(raw_genomes=raw, birth_seeds=[5101, 5102], n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn, device=device)
-    r_f = run_t3_rollout(state=st_f, geom=gm_f, stream=stream, frozen_fluid=True, fluid_substeps=fluid_substeps, echo_steps=echo_steps)
+    r_f = run_t3_rollout(
+        state=st_f, geom=gm_f, stream=stream, frozen_fluid=True, fluid_substeps=fluid_substeps,
+        echo_steps=echo_steps, backend=active_backend, gpu_profile=gpu_profile,
+    )
     assert float(st_f["vel"].abs().max().item()) == 0.0 and r_f["flow_diag"]["echo_v_rms"] == 0.0
 
     st_z, gm_z = init_t3_batch(raw_genomes=raw, birth_seeds=[5101, 5102], n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn, device=device)
-    r_z = run_t3_rollout(state=st_z, geom=gm_z, stream=stream, zero_force=True, fluid_substeps=fluid_substeps, echo_steps=echo_steps)
+    r_z = run_t3_rollout(
+        state=st_z, geom=gm_z, stream=stream, zero_force=True, fluid_substeps=fluid_substeps,
+        echo_steps=echo_steps, backend=active_backend, gpu_profile=gpu_profile,
+    )
     assert float(st_z["vel"].abs().max().item()) == 0.0 and r_z["flow_diag"]["echo_v_rms"] > 0.0
 
     st_ne, gm_ne = init_t3_batch(raw_genomes=raw, birth_seeds=[5101, 5102], n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn, device=device)
     w_ne0 = st_ne["W"].clone()
-    r_ne = run_t3_rollout(state=st_ne, geom=gm_ne, stream=stream, zero_echo=True, mid_glob_weight=0.0, fluid_substeps=fluid_substeps, echo_steps=echo_steps)
+    r_ne = run_t3_rollout(
+        state=st_ne, geom=gm_ne, stream=stream, zero_echo=True, mid_glob_weight=0.0,
+        fluid_substeps=fluid_substeps, echo_steps=echo_steps, backend=active_backend, gpu_profile=gpu_profile,
+    )
     assert r_ne["flow_diag"]["echo_v_rms"] == 0.0
     assert float((st_ne["W"][:, :n_mid] - w_ne0[:, :n_mid]).abs().max().item()) == 0.0
 
     st_np, gm_np = init_t3_batch(raw_genomes=raw, birth_seeds=[5101, 5102], n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn, device=device)
     w_np0 = st_np["W"].clone()
-    run_t3_rollout(state=st_np, geom=gm_np, stream=stream, plastic=False, fluid_substeps=fluid_substeps, echo_steps=echo_steps)
+    run_t3_rollout(
+        state=st_np, geom=gm_np, stream=stream, plastic=False, fluid_substeps=fluid_substeps,
+        echo_steps=echo_steps, backend=active_backend, gpu_profile=gpu_profile,
+    )
     assert float((st_np["W"] - w_np0).abs().max().item()) == 0.0
 
     # Intermediate-neuron permutation equivariance (deterministic under use_gumbel=False, 16 active ticks)
     st_a, gm_a = init_t3_batch(raw_genomes=raw[:1], birth_seeds=[5101], n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn, device=device)
     perm_mid = torch.randperm(n_mid, generator=torch.Generator(device="cpu").manual_seed(77))
     st_b, gm_b = permute_t3_state_and_params(st_a, gm_a, perm_mid)
-    r_a = run_t3_rollout(state=st_a, geom=gm_a, stream=stream, k_end=16, use_gumbel=False, fluid_substeps=fluid_substeps, echo_steps=echo_steps, mid_glob_weight=mid_glob_weight, record_traces=True)
-    r_b = run_t3_rollout(state=st_b, geom=gm_b, stream=stream, k_end=16, use_gumbel=False, fluid_substeps=fluid_substeps, echo_steps=echo_steps, mid_glob_weight=mid_glob_weight, record_traces=True)
+    r_a = run_t3_rollout(
+        state=st_a, geom=gm_a, stream=stream, k_end=16, use_gumbel=False, fluid_substeps=fluid_substeps,
+        echo_steps=echo_steps, mid_glob_weight=mid_glob_weight, record_traces=True,
+        backend=active_backend, gpu_profile=gpu_profile,
+    )
+    r_b = run_t3_rollout(
+        state=st_b, geom=gm_b, stream=stream, k_end=16, use_gumbel=False, fluid_substeps=fluid_substeps,
+        echo_steps=echo_steps, mid_glob_weight=mid_glob_weight, record_traces=True,
+        backend=active_backend, gpu_profile=gpu_profile,
+    )
     assert int((r_a["rec_ht"] != r_b["rec_ht"]).sum().item()) == 0
     assert float((st_a["grid_p"] - st_b["grid_p"]).abs().max().item()) < 1e-5
     h_diff = float((st_a["h"][:, perm_mid] - st_b["h"][:, :n_mid]).abs().max().item())
@@ -1231,6 +1414,7 @@ def run_t3_smoke_checks(
     return {
         "world": world_tag,
         "device": str(device),
+        "backend": active_backend,
         "smoke_sec": round(smoke_sec, 4),
         "s_to_m_shortcuts": gm["s_to_m_shortcuts"],
         "omit_sensory_max": omit_dark_max,
@@ -1239,9 +1423,32 @@ def run_t3_smoke_checks(
     }
 
 
+def _collect_backend_info(device: torch.device, *, backend: str, gpu_profile: str, n_mid: int, k_syn: int) -> dict[str, Any]:
+    active = resolve_t3_backend(backend, device=device, n_mid=n_mid, k_syn=k_syn)
+    info: dict[str, Any] = {"backend": active, "device": str(device)}
+    if device.type == "cuda":
+        props = torch.cuda.get_device_properties(torch.cuda.current_device())
+        prof = t3_cuda.resolve_t3_gpu_profile(gpu_profile, props)
+        info.update(
+            {
+                "gpu_name": props.name,
+                "gpu_profile": prof,
+                "sm_count": int(props.multi_processor_count),
+                "vram_gb": round(float(props.total_memory) / float(1024 ** 3), 2),
+                "recommended_parallel_seeds": t3_cuda.recommended_parallel_seeds(props, gpu_profile=prof),
+            }
+        )
+        if active == "cuda":
+            _, _, attrs = t3_cuda.compile_t3_nvrtc_kernel(
+                n_mid=n_mid, k_syn=k_syn, plastic=True, frozen_fluid=False, gpu_profile=prof, strict_fp32=True
+            )
+            info["cuda_attrs"] = attrs
+    return info
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="T3 Route 1A: Dual-Role Slow-Vortex Memory + Advected Volumetric Echo")
-    parser.add_argument("--mode", choices=["smoke", "fast", "train", "eval"], default="smoke")
+    parser.add_argument("--mode", choices=["smoke", "fast", "train", "eval", "parity"], default="smoke")
     parser.add_argument("--world", choices=["mirror_s_long", "mirror_a"], default="mirror_a")
     parser.add_argument("--n-mid", type=int, default=192)
     parser.add_argument("--k-syn", type=int, default=32)
@@ -1257,11 +1464,36 @@ def main() -> None:
     parser.add_argument("--ckpt", type=str, default="", help="Checkpoint path for --mode eval")
     parser.add_argument("--out-dir", type=str, default=str(_LAB_DIR / "runs"))
     parser.add_argument("--device", type=str, default="auto")
+    parser.add_argument("--backend", choices=["auto", "cuda", "pytorch"], default="auto")
+    parser.add_argument("--gpu-profile", choices=list(t3_cuda.ALL_T3_GPU_PROFILES), default="auto")
     args = parser.parse_args()
 
     device = _pick_device(args.device)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.mode == "parity":
+        if device.type != "cuda":
+            raise RuntimeError("--mode parity requires a CUDA GPU.")
+        print(f"=== T3 Pure-FP32 NVRTC CUDA Parity Audit + 1-Gen Bench (profile={args.gpu_profile}) ===", flush=True)
+        parity_rep = t3_cuda.verify_t3_cuda_parity(
+            era_len=args.era_len or 80,
+            n_mid=args.n_mid,
+            k_syn=args.k_syn,
+            max_d=args.max_d,
+            gpu_profile=args.gpu_profile,
+        )
+        bench_rep = t3_cuda.bench_t3_cuda_gen(
+            world_tag=args.world,
+            n_pop=args.n_pop or 48,
+            era_len=args.era_len or 1200,
+            n_mid=args.n_mid,
+            k_syn=args.k_syn,
+            max_d=args.max_d,
+            gpu_profile=args.gpu_profile,
+        )
+        print("T3 PARITY PASS:", json.dumps({"variants": len(parity_rep), "bench": bench_rep}, ensure_ascii=False), flush=True)
+        return
 
     if args.mode == "smoke":
         sm = run_t3_smoke_checks(
@@ -1269,6 +1501,7 @@ def main() -> None:
             max_d=args.max_d, max_lsyn=args.max_lsyn,
             fluid_substeps=args.fluid_substeps, echo_steps=args.echo_steps,
             mid_glob_weight=args.mid_glob_weight, device=device,
+            backend=args.backend, gpu_profile=args.gpu_profile,
         )
         print("T3 SMOKE PASS:", json.dumps(sm, ensure_ascii=False))
         return
@@ -1280,10 +1513,13 @@ def main() -> None:
         n_dev = 2 if is_fast else 4
         era_len = args.era_len or (400 if is_fast else 1200)
         eval_seeds = list(EVAL_WORLD_SEEDS[:8] if is_fast else EVAL_WORLD_SEEDS)
+        b_info = _collect_backend_info(
+            device, backend=args.backend, gpu_profile=args.gpu_profile, n_mid=args.n_mid, k_syn=args.k_syn
+        )
 
         print(
-            f"=== T3 {args.mode.upper()} | world={args.world} device={device} "
-            f"gens={gens} pop={n_pop}x{n_dev} era={era_len} echo_steps={args.echo_steps} ===",
+            f"=== T3 {args.mode.upper()} | world={args.world} seed={args.seed} device={device} "
+            f"backend={b_info['backend']} gens={gens} pop={n_pop}x{n_dev} era={era_len} echo_steps={args.echo_steps} ===",
             flush=True,
         )
         tr = train_t3_shade(
@@ -1291,6 +1527,7 @@ def main() -> None:
             era_len=era_len, n_mid=args.n_mid, k_syn=args.k_syn, max_d=args.max_d,
             max_lsyn=args.max_lsyn, fluid_substeps=args.fluid_substeps,
             echo_steps=args.echo_steps, mid_glob_weight=args.mid_glob_weight, device=device,
+            backend=args.backend, gpu_profile=args.gpu_profile,
         )
         raw_best = torch.tensor(tr["best_raw_genome"], dtype=torch.float32)
         print("Best decoded genome:", json.dumps(tr["decoded_genome"]), flush=True)
@@ -1298,7 +1535,11 @@ def main() -> None:
         tag = f"t3_{args.mode}_{args.world}_s{args.seed}"
         ckpt_path = out_dir / f"{tag}.json"
         ckpt_path.write_text(
-            json.dumps({"config": vars(args), "train": tr, "ablations": None}, indent=2, ensure_ascii=False),
+            json.dumps(
+                {"config": vars(args), "backend_info": b_info, "train": tr, "ablations": None},
+                indent=2,
+                ensure_ascii=False,
+            ),
             encoding="utf-8",
         )
         print(f"Saved training checkpoint to {ckpt_path}", flush=True)
@@ -1309,6 +1550,7 @@ def main() -> None:
             n_mid=args.n_mid, k_syn=args.k_syn, max_d=args.max_d, max_lsyn=args.max_lsyn,
             fluid_substeps=args.fluid_substeps, echo_steps=args.echo_steps,
             mid_glob_weight=args.mid_glob_weight, eval_reps=2, device=device,
+            backend=args.backend, gpu_profile=args.gpu_profile,
         )
         full_l3 = abls["full"]["late3_mean_acc"]["mean"]
         frz_d = abls["frozen_fluid"]["delta_vs_full"]["diff_mean"]
@@ -1329,7 +1571,7 @@ def main() -> None:
             flush=True,
         )
 
-        payload = {"config": vars(args), "train": tr, "ablations": abls}
+        payload = {"config": vars(args), "backend_info": b_info, "train": tr, "ablations": abls}
         ckpt_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"Saved results to {ckpt_path}", flush=True)
         return
@@ -1345,6 +1587,7 @@ def main() -> None:
             n_mid=args.n_mid, k_syn=args.k_syn, max_d=args.max_d, max_lsyn=args.max_lsyn,
             fluid_substeps=args.fluid_substeps, echo_steps=args.echo_steps,
             mid_glob_weight=args.mid_glob_weight, eval_reps=4, device=device,
+            backend=args.backend, gpu_profile=args.gpu_profile,
         )
         print(json.dumps(abls, indent=2, ensure_ascii=False))
 

@@ -58,12 +58,18 @@
 /Users/thetrybe/Desktop/agi/Artificial-General-Intelegence/.venv/bin/python -B /Users/thetrybe/Desktop/agi/thetrybe_lab/t3_slow_vortex.py --mode smoke --world mirror_s_long
 ```
 
-### 2. Colab GPU / RTX PRO 6000 快速与正式评测（参考 [t3_colab_gpu.ipynb](t3_colab_gpu.ipynb)）
-```bash
-# 快速验证（30 代 × 8 盲测世界 + 7 臂因果消融）
-python3 -B thetrybe_lab/t3_slow_vortex.py --mode fast --world mirror_a --seed 0 --out-dir /content/t3_runs
-python3 -B thetrybe_lab/t3_slow_vortex.py --mode fast --world mirror_s_long --seed 0 --out-dir /content/t3_runs
+### 2. 纯 FP32 NVRTC CUDA 内核与 Colab G4 (RTX PRO 6000) 并发调度
+- [t3_nvrtc_kernel.py](t3_nvrtc_kernel.py)：`T3` 等价纯 IEEE-754 FP32 NVRTC CUDA 内核（`allow_tf32=False`、`--fmad=false`、无 `--use_fast_math`），自动探测 `sm120`（RTX PRO 6000 `188 SM`）/ `a100` / `l4` / `4060ti` / `t4`，Linux/Colab 单次全视界启动，Windows WDDM 自适应分块，并强制 `local_spill_bytes == 0` 零溢出守卫。
+- [run_t3_suite.py](run_t3_suite.py)：多 GPU 架构并发种子调度器（`188 SM` PRO 6000 自动 `3` 并发、A100/L4 自动 `2` 并发、4060 Ti/T4 自动 `1` 并发），开跑前自动运行 `--mode parity` 并预热共享 `.cubin` 缓存。
 
-# 正式评测（60 代 × 20 盲测世界 + 7 臂因果消融）
-python3 -B thetrybe_lab/t3_slow_vortex.py --mode train --world mirror_a --seed 0 --out-dir /content/t3_runs
+```bash
+# 1) 15+ 变体纯 FP32 NVRTC CUDA 等价性核验 + 1-gen 吞吐基准（需 CUDA GPU）
+python3 -B thetrybe_lab/t3_slow_vortex.py --mode parity
+
+# 2) 快速验证（30 代 × 8 盲测世界 + 7 臂因果消融）
+python3 -B thetrybe_lab/t3_slow_vortex.py --mode fast --world mirror_a --seed 0 --backend auto --out-dir /content/t3_runs
+python3 -B thetrybe_lab/t3_slow_vortex.py --mode fast --world mirror_s_long --seed 0 --backend auto --out-dir /content/t3_runs
+
+# 3) 正式 6 种子并发评测（60 代 × 20 盲测世界 × 两世界各 3 种子）
+python3 -B thetrybe_lab/run_t3_suite.py --mode train --jobs auto --out-dir /content/t3_runs
 ```
