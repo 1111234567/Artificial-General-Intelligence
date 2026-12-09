@@ -13,7 +13,7 @@
 - RTX PRO 6000（`sm_120`）调度后端：[mac_ns_v7_kernel_sm120.py](../../../experiments/genomic_agent/mac_ns_v7_kernel_sm120.py)（全周期 `chunk_trials=3600`、`bt_candidates=(384,256,512)` 与 3 种子并行波次填满策略）
 - 网格预表向量化与世界流前置模块：[mac_ns_v6_grid16.py](../../../experiments/genomic_agent/mac_ns_v6_grid16.py)（`_build_p2g16_csr_tables` GPU `scatter_add_`、端口均壁广播与 GPU `_build_g2p16_precomp_f4`）与 [mac_ns_v6_ioflow.py](../../../experiments/genomic_agent/mac_ns_v6_ioflow.py)
 - 离线 CPU 回归单测：[test_mac_ns_fluid.py](../../../experiments/genomic_agent/tests/test_mac_ns_fluid.py)（含第 9 项 `test_v7_leaky_multinuclei_geometry_and_degeneracy` 检验 `6³` 格点、反射边界、`0.0` 退化与 CPU 双端等变）
-- 本地实测产物：`data/mac-ns-fluid/pulse_runs/ns_mac_v7_leaky_mirror_a4_pulse_results.json`（`V7-Leaky 15D` 3 种子全量盲测）、`data/mac-ns-fluid/pulse_runs/v7_leaky_mirror_a4_pulse_s{0,1,2}.pt`（留存 `data/`，暂不入库 `docs/evidence/`）
+- 本地实测产物：`data/mac-ns-fluid/pulse_runs/ns_mac_v7_leaky_mirror_a4_pulse_results.json`（`V7-Leaky 15D` 3 种子全量盲测）、`data/mac-ns-fluid/pulse_runs/ns_mac_v7_leaky_mn_mirror_a4_pulse_results.json`（`V7-Leaky-MultiNuclei 51D` 3 种子全量盲测）及各自 `s{0,1,2}.pt` 检查点（留存 `data/`，暂不入库 `docs/evidence/`）
 - 关联文档：[mac-ns-v7-pure-ns.md](mac-ns-v7-pure-ns.md)、[docs/design.md](../../design.md)、[docs/graph-parameter-terms.md](../../graph-parameter-terms.md)
 
 ---
@@ -152,7 +152,20 @@ $$
 
 **`15D V7-Leaky` 实测诊断与后续 51D 定位**：
 1. **死电机缓解但演化依旧退化回 `D=1` + 静态 IO 随机映射**：相比 `14D V7-base` 脉冲版（`dead_motor = 3.96%–11.38%`, `commit = 0.23108`），`V7-Leaky` 把死电机率压低至 `0.39%–1.57%`（故得分对齐回 `0.24710`）；然而 3 颗种子在第 160 代种群内再次全面退缩至 **`D == 1` (`100.0% / 96.9% / 100.0%`)、`eta_w == 0` (`88.5% / 84.4% / 82.3%`)、`lam_w == 0` (`93.8% / 95.8% / 96.9%`)、`lam_u == 0` (`99.0% / 75.0% / 91.7%`)**，基因无界漂移至 `pop_abs_max = 8.59e9 / 4.00e10 / 1.11e10`，冠军全部收敛到 `dt = 0.0`、`zMid = 0.0` 仅靠瞬间 `c_io` 直通输出与 `no_plasticity`（`0.242–0.257`）持平，`omit_cue1` 全不显著（$p = 0.25\text{--}0.67$）。
-2. **`V7-Leaky-MultiNuclei` 51D 状态与根本瓶颈**：`51D` 多核团分化版已完成源码、离线单测（9/9）与全 4 组本地硬件预检（`0 B spill`, `long40 8.15e-10`），尚待后续排队实测；与此同时，14D 与 15D 的连续阴性结果明确证明：**仅改前向膜记忆与时间解耦，仍无法单独破解“一阶非负资格迹 $e_{ir} \ge 0$ 缺少动作/节点对比归因、缺少内部探索微扰、以及半波截断静默死锁”这三大局部学习规则瓶颈**——接下来需要把“动作对比项 + 可塑信用局部机制重塑”与多核团组织联合推进。
+2. **15D 阴性结论转交 51D 实测验证**：14D 与 15D 的连续阴性结果表明仅加纯泄漏膜记忆仍不足以破除“无对比非负迹 + 缺局部信用 + 半波死锁”，以下直接给出 `51D` 多核团版的完整 3 种子盲测实测。
+
+### 5.3 `V7-Leaky-MultiNuclei` 51D 3 种子 × 160 代全量盲测实测（RTX 4060 Ti，`mirror_a4 + pulse`）
+
+在本机 NVIDIA RTX 4060 Ti 上已完成 **`51D V7-Leaky-MultiNuclei` 3 种子 × 160 代演化与 20 世界盲测**（`eval_wall = 19.99 s`，产物留存 `data/mac-ns-fluid/pulse_runs/ns_mac_v7_leaky_mn_mirror_a4_pulse_results.json` 与 `v7_leaky_mn_mirror_a4_pulse_s{0,1,2}.pt`）：
+
+| 种子 (`D`, `lam_u`, `train_sec`) | `EVAL-1200 commit` (`late3_300`) | `EVAL-2400 commit` (`late3_300`) | `dead_motor` (`1200/2400`) | 因果对照（`no_plast / shuf / omitSens`） | 机制消融 (`zIO / zMid / frozen / omitC1` `late3 Δ`) |
+|---|---|---|---|---|---|
+| **Seed 0** (`1`, `1.000`, `1083.04s`) | `0.22930` (`0.22779`) | `0.22777` (`0.22845`) | `4.95% / 5.02%` | `0.22826 / 0.22826 / 0.00000` | `zIO=-0.22779` ($p=2\times 10^{-6}$), `zMid=0.0` ($p=1.0$), `frz=-0.00730` ($p=0.588$), `omitC1=-0.00543` ($p=0.283$) |
+| **Seed 1** (`1`, `0.000`, `2585.39s`) | `0.24863` (`0.24750`) | `0.24684` (`0.24757`) | `0.32% / 1.50%` | `0.25001 / 0.25001 / 0.00000` | `zIO=-0.24750` ($p=2\times 10^{-6}$), `zMid=0.0` ($p=1.0$), `frz=-0.24750` ($p=2\times 10^{-6}$), `omitC1=+0.00483` ($p=0.168$) |
+| **Seed 2** (`1`, `0.000`, `1652.14s`) | `0.24714` (`0.24495`) | `0.24857` (`0.25118`) | `0.14% / 0.07%` | `0.24577 / 0.24577 / 0.00000` | `zIO=-0.24495` ($p=2\times 10^{-6}$), `zMid=0.0` ($p=1.0$), `frz=-0.24495` ($p=2\times 10^{-6}$), `omitC1=+0.00855` ($p=0.074$) |
+| **3-Seed 均值 ($\pm\text{sd}$)** | **`0.24169 ± 0.01076`** (`0.24008 ± 0.01072`) | **`0.24106 ± 0.01154`** (`0.24240 ± 0.01222`) | **`0.14%–5.02%`** | 全员 `omitSens = 0.0` | **`zMid = 0.0`、全员停在 `0.25` 盲猜随机线** |
+
+**`51D` 实测诊断与后续转折**：3 颗种子在第 160 代全部将 `d_ticks` 压成 **`1`**、且将全局背景可塑性与衰变彻底关零（**`eta_w = 0.0`, `lam_w = 0.0`**），`sigma_w0`（`4.39e9 / 5.94e18 / 9.70e20`）与 `dt`（`6.61e28 / 0.0 / 0.0`）以及种群基因模长 `pop_abs_max = 1.90e11 / 2.20e11 / 1.12e10` 同样飘飞，只靠瞬时 `c_io` 直出与 `no_plasticity` 打平；因此即使在 51D `6×6×6 + 3 核团` 空间拓扑上，**不撤掉前向半波流阻连乘、不重塑局部可塑性与归因规则就无法启动任何真实在线学习**——这直接催生了 [V8 局部信用三臂对照](mac-ns-v8-local-credit.md) 与其后的极简出端重构方案。
 
 ---
 

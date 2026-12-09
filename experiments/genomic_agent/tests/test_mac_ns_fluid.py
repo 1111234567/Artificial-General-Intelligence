@@ -19,7 +19,9 @@ from experiments.genomic_agent import mac_ns_v4_box as v4
 from experiments.genomic_agent import mac_ns_v6_grid16 as g16
 from experiments.genomic_agent import mac_ns_v6_ioflow as v6
 from experiments.genomic_agent import mac_ns_v7_pure as v7
+from experiments.genomic_agent import mac_ns_v8_credit as v8
 from experiments.genomic_agent.litmus_worlds import PHASE_CUE1, PHASE_READY
+from experiments.genomic_agent.organism import sample_gumbel_stream
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EV_DIR = REPO_ROOT / "docs" / "evidence" / "mac-ns-fluid-v1"
@@ -607,3 +609,260 @@ def test_v7_leaky_multinuclei_geometry_and_degeneracy() -> None:
     tis_p = torch.cat([torch.arange(768, dtype=torch.long), 768 + ap], dim=0)
     assert float((sb_a["h"][:, tis_p] - sb_b["h"]).abs().max().item()) < 1e-6
     assert float((sb_a["W_T"][:, :, tis_p] - sb_b["W_T"]).abs().max().item()) < 1e-6
+
+
+def test_v8_abc_genome_guard_degeneracy_and_cpu_invariants() -> None:
+    """Verify V8 Arms A(54D)/B(56D)/C(56D) genome guards, Poisson zero-net-flux, omit_sensory, tax_neg005, dual_perm, and ablations on CPU."""
+    cpu = torch.device("cpu")
+    assert v8._v8_dim("a") == 54 and v8._v8_dim("b") == 56 and v8._v8_dim("c") == 56
+
+    st_small = v7.build_v7_stream("mirror_a4", [101], split="dev", era_len=12, device=cpu)
+    k_t = 12
+    gumb = sample_gumbel_stream(k_t, 1, 4, seed=20261209, device=cpu)
+    pp = torch.tensor([15 - i for i in range(16)], dtype=torch.long)
+    ap = torch.tensor([3, 1, 0, 2], dtype=torch.long)
+    inv_ap = torch.argsort(ap)
+    tis_p = torch.cat([torch.arange(768, dtype=torch.long), 768 + ap], dim=0)
+
+    for arm, exp_dim in (("a", 54), ("b", 56), ("c", 56)):
+        rng = torch.Generator(device="cpu").manual_seed(800 + exp_dim)
+        pop = v8.sample_v8_init_population(4, arm=arm, rng=rng)
+        assert tuple(pop.shape) == (4, exp_dim)
+        extreme = pop.clone()
+        extreme[0, 0] = 999.0
+        extreme[0, 1] = -999.0
+        extreme[0, 3] = float("nan")
+        extreme[0, 15] = 200.0
+        guarded = v8.guard_v8_raw_genome(extreme, arm)
+        assert torch.isfinite(guarded).all()
+        assert int(v8.decode_v8_genome(guarded[0], arm=arm)["d_ticks"].item()) <= 64
+        assert float(guarded[0, 1].item()) >= -8.0 and float(guarded[0, 15].item()) <= 3.0
+
+        # Exercise _apply_v8_shade_selection (with lethal respawn & guard enforcement)
+        pop_sh = guarded.clone()
+        off_sh = v8.sample_v8_init_population(4, arm=arm, rng=torch.Generator(device="cpu").manual_seed(900 + exp_dim))
+        ph_sh = v8.v8_genome_to_phenotype_vec(pop_sh, arm=arm)
+        ema_sh = torch.tensor([0.5, 0.2, 0.1, -1e6], dtype=torch.float32)
+        p_sh = ema_sh.clone()
+        o_sh = torch.tensor([0.6, 0.1, 0.2, -1e6], dtype=torch.float32)
+        f_sh = torch.full((4,), 0.5, dtype=torch.float32)
+        cr_sh = torch.full((4,), 0.7, dtype=torch.float32)
+        sp_sh = [[0, 1, 2, 3]]
+        mf_sh = torch.full((6,), 0.5, dtype=torch.float32)
+        mcr_sh = torch.full((6,), 0.7, dtype=torch.float32)
+        new_ph, sp_sh, _, _, _, _, _, hof_sh = v8._apply_v8_shade_selection(
+            pop=pop_sh, offspring=off_sh, phenos=ph_sh, ema_scores=ema_sh,
+            p_scores=p_sh, o_scores=o_sh, f_used=f_sh, cr_used=cr_sh,
+            archive=[], mem_f=mf_sh, mem_cr=mcr_sh, mem_ptr=0,
+            compat_thresh=1.5, hof=[(0.5, pop_sh[0].clone())], gen_idx=8,
+            rng=torch.Generator(device="cpu").manual_seed(950 + exp_dim), arm=arm,
+        )
+        assert new_ph.shape == ph_sh.shape and torch.isfinite(new_ph).all()
+        assert int(v8.decode_v8_genome(pop_sh[3], arm=arm)["d_ticks"].item()) <= 64
+        assert len(hof_sh) >= 1 and sum(len(s) for s in sp_sh) == 4
+
+        # Zero-dark & dual_perm & tax_neg005 on CPU
+        g0 = v8.make_v8_init_center(arm).clone()
+        g0[0] = math.log(2.0)
+        sb_dk, pb_dk = v8.init_mac_v8_batch(raw_genomes=g0[None, :], birth_seeds=[55], arm=arm, r_bar_init=st_small.r_off, device=cpu)
+        w0_dk = sb_dk["W_T"].clone()
+        v8.run_mac_v8_rollout_torch(
+            b_size=1, k_start=0, k_end=k_t, plastic=True, omit_sensory=True, input_mode="pulse",
+            r_hit=st_small.r_hit, r_miss=st_small.r_miss, r_off=st_small.r_off,
+            obs_unit=st_small.obs_unit[:k_t], tgt_unit=st_small.target_unit[:k_t], rdy_unit=st_small.ready_unit[:k_t],
+            score_mask=None, gumbel_unit=gumb, shuffled_rewards=None, state_bufs=sb_dk, param_bufs=pb_dk,
+        )
+        assert float(sb_dk["h"].abs().max().item()) == 0.0 and float((sb_dk["W_T"] - w0_dk).abs().max().item()) == 0.0
+
+        sb_a, pb_a = v8.init_mac_v8_batch(raw_genomes=g0[None, :], birth_seeds=[77], arm=arm, r_bar_init=st_small.r_off, device=cpu)
+        sb_b, pb_b = v8.permute_mac_v8_state_and_params(sb_a, pb_a, port_perm=pp, action_perm=ap)
+        sb_tx, pb_tx = v8.init_mac_v8_batch(raw_genomes=g0[None, :], birth_seeds=[77], arm=arm, r_bar_init=st_small.r_off - 0.05, device=cpu)
+        rh_a = torch.zeros((k_t, 1), dtype=torch.bool)
+        rh_b = torch.zeros((k_t, 1), dtype=torch.bool)
+        rh_tx = torch.zeros((k_t, 1), dtype=torch.bool)
+        v8.run_mac_v8_rollout_torch(
+            b_size=1, k_start=0, k_end=k_t, plastic=True, omit_sensory=False, input_mode="pulse",
+            r_hit=st_small.r_hit, r_miss=st_small.r_miss, r_off=st_small.r_off,
+            obs_unit=st_small.obs_unit[:k_t], tgt_unit=st_small.target_unit[:k_t], rdy_unit=st_small.ready_unit[:k_t],
+            score_mask=None, gumbel_unit=gumb, shuffled_rewards=None, state_bufs=sb_a, param_bufs=pb_a, rec_ht=rh_a,
+        )
+        v8.run_mac_v8_rollout_torch(
+            b_size=1, k_start=0, k_end=k_t, plastic=True, omit_sensory=False, input_mode="pulse",
+            r_hit=st_small.r_hit, r_miss=st_small.r_miss, r_off=st_small.r_off,
+            obs_unit=st_small.obs_unit[:k_t, :, pp].contiguous(),
+            tgt_unit=inv_ap[st_small.target_unit[:k_t].long()].to(torch.int32).contiguous(),
+            rdy_unit=st_small.ready_unit[:k_t], score_mask=None, gumbel_unit=gumb[:, :, ap].contiguous(),
+            shuffled_rewards=None, state_bufs=sb_b, param_bufs=pb_b, rec_ht=rh_b,
+        )
+        v8.run_mac_v8_rollout_torch(
+            b_size=1, k_start=0, k_end=k_t, plastic=True, omit_sensory=False, input_mode="pulse",
+            r_hit=st_small.r_hit - 0.05, r_miss=st_small.r_miss - 0.05, r_off=st_small.r_off - 0.05,
+            obs_unit=st_small.obs_unit[:k_t], tgt_unit=st_small.target_unit[:k_t], rdy_unit=st_small.ready_unit[:k_t],
+            score_mask=None, gumbel_unit=gumb, shuffled_rewards=None, state_bufs=sb_tx, param_bufs=pb_tx, rec_ht=rh_tx,
+        )
+        assert not bool((rh_a ^ rh_b).any().item()), arm
+        assert float((sb_a["W_T"][:, :, tis_p] - sb_b["W_T"]).abs().max().item()) < 1e-6, arm
+        assert not bool((rh_a ^ rh_tx).any().item()), arm
+        assert float((sb_a["W_T"] - sb_tx["W_T"]).abs().max().item()) < 1e-6, arm
+
+        # Check Arm B/C zero_fb_flow and Arm C zero_nudge toggles exercise cleanly
+        if arm in ("b", "c"):
+            sb_zfb, pb_zfb = v8.init_mac_v8_batch(raw_genomes=g0[None, :], birth_seeds=[77], arm=arm, r_bar_init=st_small.r_off, device=cpu)
+            v8.run_mac_v8_rollout_torch(
+                b_size=1, k_start=0, k_end=k_t, plastic=True, omit_sensory=False, zero_fb_flow=True, input_mode="pulse",
+                r_hit=st_small.r_hit, r_miss=st_small.r_miss, r_off=st_small.r_off,
+                obs_unit=st_small.obs_unit[:k_t], tgt_unit=st_small.target_unit[:k_t], rdy_unit=st_small.ready_unit[:k_t],
+                score_mask=None, gumbel_unit=gumb, shuffled_rewards=None, state_bufs=sb_zfb, param_bufs=pb_zfb,
+            )
+            assert torch.isfinite(sb_zfb["W_T"]).all()
+        if arm == "c":
+            g_zn = v8._zero_v8_genes(g0, ("kappa_nudge", "beta_nudge"), arm="c")
+            assert float(v8.decode_v8_genome(g_zn, arm="c")["kappa_nudge"].item()) < 1e-9
+            sb_zn, pb_zn = v8.init_mac_v8_batch(raw_genomes=g_zn[None, :], birth_seeds=[77], arm="c", r_bar_init=st_small.r_off, device=cpu)
+            v8.run_mac_v8_rollout_torch(
+                b_size=1, k_start=0, k_end=k_t, plastic=True, omit_sensory=False, input_mode="pulse",
+                r_hit=st_small.r_hit, r_miss=st_small.r_miss, r_off=st_small.r_off,
+                obs_unit=st_small.obs_unit[:k_t], tgt_unit=st_small.target_unit[:k_t], rdy_unit=st_small.ready_unit[:k_t],
+                score_mask=None, gumbel_unit=gumb, shuffled_rewards=None, state_bufs=sb_zn, param_bufs=pb_zn,
+            )
+            assert torch.isfinite(sb_zn["W_T"]).all()
+
+    # Exact 1-slice Poisson Green's function zero-net-flux & wall zero-normal-velocity check
+    q15 = torch.zeros((2, 16, 16), dtype=torch.float32)
+    q15[0, 2, 2] = +3.0
+    q15[0, 13, 13] = -3.0
+    q15[1, 4, 11] = +1.5
+    q15[1, 11, 4] = -1.5
+    pts = torch.rand((2, 16, 3), generator=torch.Generator(device="cpu").manual_seed(2026))
+    vfb_pts, vx_fb, vy_fb, vz_fb = v8._solve_poisson_fb_torch(
+        q_slice15_b=q15, px_t=pts[..., 0], py_t=pts[..., 1], pz_t=pts[..., 2],
+    )
+    assert torch.isfinite(vfb_pts).all()
+    assert float(vx_fb[:, 0, :, :].abs().max().item()) == 0.0
+    assert float(vy_fb[:, :, 0, :].abs().max().item()) == 0.0
+    assert float(vz_fb[:, :, :, 0].abs().max().item()) == 0.0
+    z1 = torch.zeros((2, 1, 16, 16), dtype=torch.float32)
+    z2 = torch.zeros((2, 16, 1, 16), dtype=torch.float32)
+    z3 = torch.zeros((2, 16, 16, 1), dtype=torch.float32)
+    vx_e = torch.cat([vx_fb, z1], dim=1)
+    vy_e = torch.cat([vy_fb, z2], dim=2)
+    vz_e = torch.cat([vz_fb, z3], dim=3)
+    div_fb = (vx_e[:, 1:] - vx_e[:, :-1] + vy_e[:, :, 1:] - vy_e[:, :, :-1] + vz_e[:, :, :, 1:] - vz_e[:, :, :, :-1]) * 16.0
+    q_exp = torch.zeros((2, 16, 16, 16), dtype=torch.float32)
+    q_exp[:, 15, :, :] = q15
+    assert float((div_fb - q_exp).abs().max().item()) < 1e-5
+
+    # Hardware-specific GPU profile dispatch, 34-SM 4060ti WDDM sizing, and 58-SM Linux L4 single-launch checks
+    from types import SimpleNamespace
+    from experiments.genomic_agent import (
+        mac_ns_v8_kernel as k8,
+        mac_ns_v8_kernel_4060ti as k4060,
+        mac_ns_v8_kernel_l4 as kl4,
+    )
+
+    p_4060 = SimpleNamespace(major=8, minor=9, multi_processor_count=34, name="NVIDIA GeForce RTX 4060 Ti")
+    p_l4 = SimpleNamespace(major=8, minor=9, multi_processor_count=58, name="NVIDIA L4")
+    p_pro6000 = SimpleNamespace(major=12, minor=0, multi_processor_count=188, name="NVIDIA RTX PRO 6000 Blackwell")
+    assert k8.resolve_v8_gpu_profile("auto", p_4060) == "4060ti"
+    assert k8.resolve_v8_gpu_profile("auto", p_l4) == "l4"
+    assert k8.resolve_v8_gpu_profile("auto", p_pro6000) == "sm120"
+
+    assert k4060.suggest_4060ti_max_eval_b(16, n_dev=4, n_reps=1) == 136
+    assert k4060.suggest_4060ti_max_eval_b(64, n_dev=4, n_reps=1) == 68
+    assert k4060.suggest_4060ti_max_eval_b(64, n_dev=20, n_reps=4) == 80
+    for arm_c in ("a", "b", "c"):
+        for d_v in (1, 16, 32, 64):
+            ch_w = k4060.suggest_4060ti_chunk_trials(d_v, arm=arm_c, b_size=136, platform="win32")
+            assert 2 <= ch_w <= 3600
+            assert ch_w * 4 * d_v <= (2800 if arm_c == "c" else 3600) + 4 * d_v
+        assert k4060.suggest_4060ti_chunk_trials(64, arm=arm_c, b_size=136, platform="linux") == 3600
+
+    assert kl4.suggest_l4_max_eval_b(64, n_dev=4, n_reps=1, platform="linux") == 768
+    assert kl4.suggest_l4_chunk_trials(64, arm="c", b_size=768, platform="linux") == 3600
+    assert kl4.suggest_l4_max_eval_b(64, n_dev=4, n_reps=1, platform="win32") == 68
+    assert kl4.suggest_l4_chunk_trials(64, arm="c", b_size=68, platform="win32") == k4060.suggest_4060ti_chunk_trials(64, arm="c", b_size=68, platform="win32")
+
+    # Fast-neural (768-thread) backend sizing
+    assert k4060.suggest_4060ti_max_eval_b(64, n_dev=4, n_reps=1, fast_neural=True) == 768
+    assert k4060.suggest_4060ti_chunk_trials(64, arm="c", b_size=768, platform="win32", fast_neural=True) >= 8
+    assert kl4.suggest_l4_chunk_trials(64, arm="c", b_size=768, platform="win32", fast_neural=True) == k4060.suggest_4060ti_chunk_trials(64, arm="c", b_size=768, platform="win32", fast_neural=True)
+    assert kl4.suggest_l4_chunk_trials(64, arm="c", b_size=768, platform="linux", fast_neural=True) == 3600
+
+
+def test_v8_fast_spectral_butterflies_and_poisson_basis_cpu() -> None:
+    """Verify exact radix-2 16-pt DCT-II/DST-I butterflies and 4-port Poisson basis superposition on CPU."""
+    from experiments.genomic_agent import mac_ns_v6_grid16 as g16
+    from experiments.genomic_agent import mac_ns_v8_credit as v8
+    from experiments.genomic_agent import mac_ns_v8_kernel as k8
+
+    # 1) Verify C macros generated by _spectral_butterfly_consts_cuda match _SPEC16_NP odd blocks
+    src_g16 = k8.build_v8_g16_source(512)
+    consts = {}
+    for line in src_g16.splitlines():
+        if line.startswith("#define ") and ("DCT4_" in line or "DST_" in line):
+            _, name, val = line.split()
+            consts[name] = float(val.rstrip("f"))
+    isq8 = 1.0 / math.sqrt(8.0)
+
+    def _py_dct4(d):
+        u0r = d[0] * consts["DCT4_C0"] + d[7] * consts["DCT4_S0"]
+        u0i = d[7] * consts["DCT4_C0"] - d[0] * consts["DCT4_S0"]
+        u1r = d[2] * consts["DCT4_C1"] + d[5] * consts["DCT4_S1"]
+        u1i = d[5] * consts["DCT4_C1"] - d[2] * consts["DCT4_S1"]
+        u2r = d[4] * consts["DCT4_C2"] + d[3] * consts["DCT4_S2"]
+        u2i = d[3] * consts["DCT4_C2"] - d[4] * consts["DCT4_S2"]
+        u3r = d[6] * consts["DCT4_C3"] + d[1] * consts["DCT4_S3"]
+        u3i = d[1] * consts["DCT4_C3"] - d[6] * consts["DCT4_S3"]
+        ar0, ai0, ar2, ai2 = u0r + u2r, u0i + u2i, u0r - u2r, u0i - u2i
+        ar1, ai1, ar3, ai3 = u1r + u3r, u1i + u3i, u1r - u3r, u1i - u3i
+        v0r, v0i, v2r, v2i = ar0 + ar1, ai0 + ai1, ar0 - ar1, ai0 - ai1
+        v1r, v1i, v3r, v3i = ar2 + ai3, ai2 - ar3, ar2 - ai3, ai2 + ar3
+        inv_s2 = 1.0 / math.sqrt(2.0)
+        return np.array([
+            v0r,
+            v3r * consts["DCT4_PC1"] - v3i * consts["DCT4_PS1"],
+            v1r * consts["DCT4_PC1"] + v1i * consts["DCT4_PS1"],
+            (v2r - v2i) * inv_s2,
+            (v2r + v2i) * inv_s2,
+            v1r * consts["DCT4_PS1"] - v1i * consts["DCT4_PC1"],
+            v3r * consts["DCT4_PS1"] + v3i * consts["DCT4_PC1"],
+            -v0i,
+        ], dtype=np.float32)
+
+    def _py_dst1_odd(s):
+        t0, t4 = isq8 * s[0], 0.25 * s[4]
+        a = consts["DST_D8S"] * s[2] + consts["DST_D8C"] * s[6]
+        b = consts["DST_D8C"] * s[2] - consts["DST_D8S"] * s[6]
+        e0, e1, e2, e3 = (t0 + t4) + a, (-t0 + t4) + b, (t0 - t4) + b, (-t0 - t4) + a
+        o0 = consts["DST_S1"] * s[1] + consts["DST_S3"] * s[3] + consts["DST_S5"] * s[5] + consts["DST_S7"] * s[7]
+        o1 = consts["DST_S3"] * s[1] + consts["DST_S7"] * s[3] + consts["DST_S1"] * s[5] - consts["DST_S5"] * s[7]
+        o2 = consts["DST_S5"] * s[1] + consts["DST_S1"] * s[3] - consts["DST_S7"] * s[5] + consts["DST_S3"] * s[7]
+        o3 = consts["DST_S7"] * s[1] - consts["DST_S5"] * s[3] + consts["DST_S3"] * s[5] - consts["DST_S1"] * s[7]
+        return np.array([o0 + e0, o1 + e1, o2 + e2, o3 + e3, o3 - e3, o2 - e2, o1 - e1, o0 - e0], dtype=np.float32)
+
+    rng_np = np.random.default_rng(123)
+    for vec in rng_np.standard_normal((16, 8)).astype(np.float32):
+        assert np.max(np.abs(_py_dct4(vec) - (g16._SPEC16_NP["dct2_odd16"] @ vec))) < 1e-6
+        assert np.max(np.abs(_py_dst1_odd(vec) - (g16._SPEC16_NP["dst1_odd16"] @ vec))) < 1e-6
+
+    # 2) Verify build_v8_fb_basis_u matches _solve_poisson_fb_torch superposition & motor permutation equivariance
+    cpu = torch.device("cpu")
+    raw_b = v8.make_v8_init_center("b").unsqueeze(0).repeat(2, 1)
+    sb_full, pb_full = v8.init_mac_v8_batch(raw_genomes=raw_b, birth_seeds=[41, 42], arm="b", device=cpu, need_fluid_out=True)
+    sb_fast, pb_fast = v8.init_mac_v8_batch(raw_genomes=raw_b, birth_seeds=[41, 42], arm="b", device=cpu, need_fluid_out=False)
+    assert "grid_vx" not in sb_fast and "fb_basis_u" in pb_fast and "syn_nb_m_u32" in pb_fast
+    assert float((sb_full["W_T"] - sb_fast["W_T"]).abs().max().item()) == 0.0
+
+    dm_rand = torch.tensor([[0.8, -0.3, -0.2, -0.3], [-0.4, 0.9, -0.1, -0.4]], dtype=torch.float32)
+    io_p15 = pb_full["io_cell_port_u"][:, 15 * 256 : 16 * 256]
+    io_w15 = pb_full["io_cell_w_u"][:, 15 * 256 : 16 * 256]
+    q15_ref = torch.where(io_p15 >= 16, io_w15 * dm_rand.gather(1, (io_p15 - 16).clamp_min(0).long()), 0.0).reshape(2, 16, 16)
+    pos_mid = pb_full["pos_src_u"][:, 16 : 16 + v8.N_MID, :]
+    vfb_ref, _, _, _ = v8._solve_poisson_fb_torch(q_slice15_b=q15_ref, px_t=pos_mid[..., 0], py_t=pos_mid[..., 1], pz_t=pos_mid[..., 2])
+    vfb_basis = (dm_rand[:, None, :, None] * pb_fast["fb_basis_u"][..., :3]).sum(dim=2)
+    assert float((vfb_ref - vfb_basis).abs().max().item()) < 1e-5
+
+    pp = torch.randperm(16, generator=torch.Generator(device="cpu").manual_seed(99))
+    ap = torch.randperm(4, generator=torch.Generator(device="cpu").manual_seed(100))
+    _, pb_perm = v8.permute_mac_v8_state_and_params(sb_fast, pb_fast, port_perm=pp, action_perm=ap)
+    assert float((pb_fast["fb_basis_u"][:, :, ap, :] - pb_perm["fb_basis_u"]).abs().max().item()) < 1e-6

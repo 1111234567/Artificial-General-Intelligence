@@ -4,7 +4,7 @@
 
 ## 模块结构
 
-- **`2026-12-06`–`08` 交错网格 Navier-Stokes 与闭环/封闭盒/虚空源汇/纯净五核心套件（`mac-ns-fluid-v1`，证据报告与统一 HTML 看板见 [mac-ns-fluid-v1](../../docs/evidence/mac-ns-fluid-v1/README.md)）**：
+- **`2026-12-06`–`09` 交错网格 Navier-Stokes 与闭环/封闭盒/虚空源汇/五核心/局部信用套件（`mac-ns-fluid-v1`，证据报告与统一 HTML 看板见 [mac-ns-fluid-v1](../../docs/evidence/mac-ns-fluid-v1/README.md)）**：
   - `mac_ns_interface.py`：面向 V2/V3/V4/V6/V7 的统一 8 变体注册表与版本无关执行接口（`MacNSVariantSpec` / `MacNSAdapter` / `assert_variant_dual_perm_equivariance`），统一封装 `8³` / `16³` 初始化、CUDA/Torch 自动滚动、检查点读取与细胞中心物理场快照提取（含按边界精准计算的散度/三维涡量/方向散度）。
   - `mac_ns_dashboard.py`：基于 `mac_ns_interface` 的通用 `8³`/`16³` 3D 轨迹提取与零硬编码交互 HTML 生成器，单次提取全 `23` 个 V7/V6/V4/V3/V2 个体生成统一看板 [flow_3d_unified.html](../../docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html)（支持多任务世界联动、阶段筛选、Top-K 有效长边突触连线、V6/V7 IO 源/汇光晕、边界物理分化粒子、实时 `|∇×v|` 涡量与双染色切换）。
   - `mac_ns_v2_abc.py`：`384` 线程/块、`2 blocks/SM`、`0B spill` 融合 NVRTC 内核（RTX 4060 Ti 实测 `8.29 M ticks/s`），实现开环三臂受控对照 `Arm A`（23D 绝对感官压 `c_in * P2G(|obs|)`）、`Arm B`（24D 带符号 `c_sgn * P2G(obs)`）与 `Arm C`（36D 输运扩散双极被动染料 `C+ / C-`），含 Speciated SHADE 与 `frozen_fluid / zero_dye` 消融套件。
@@ -14,7 +14,8 @@
   - `mac_ns_v6_ioflow.py` / `mac_ns_v6_grid16.py`：在保留刚壁封闭盒与中层体力的前提下，于 `S(x=0)/M(x=1)` 端加入 4 个无界连续性体积源/汇基因（29D），覆盖 `8³ (192/K=32, 768/K=8)` 与 `16×16×16` 动态 SMEM（`512` 线程/块、`0B spill`）NVRTC 核；现已扩展 `--world mirror_a / mirror_a4`、`--input-mode {clamped,pulse}` 单拍脉冲模式、`omit_cue1 / frozen_fluid` 因果消融，以及 `mac_ns_v6_grid16.py` 中向量化 GPU `scatter_add_` P2G CSR / bitcast G2P 建表与 `box768_k8_local_g16` 纯局部 8-NN 64 次断链重抽。
   - `mac_ns_v7_pure.py`：剔除 11 类稳态与尺度补丁的纯净五核心 16³ MAC NS（`768/K=8/16³` Chorin 投影、`max(0, tanh)`、半波 `max(0, v·u)`、1 阶局部可塑性与唯一正值胜出读出），集成平衡 4 动作 `BalancedTemporalJoint4World`（`mirror_a4`）与 `--input-mode {clamped,pulse}`；同步实现 `V7-Leaky`（15D，纯泄漏膜电位 + 实时解耦资格迹 $\lambda_e = \lambda_{e,\text{tick}} / D$）与 `V7-Leaky-MultiNuclei`（51D，`6×6×6=216` 固定间距立方背景点阵 + `G=3` 封闭盒高斯核团 + 7 项逐神经元特性原空间 RBF 平滑凸插值）。
   - `mac_ns_v7_kernel_sm89.py` / `mac_ns_v7_kernel_sm120.py`：硬件架构分卡纯 FP32 优化 NVRTC 后端（精确 2-切片 `(ix=0,15)` `q_io` 投影、无 bank 冲突 `PAD_X=272 / PAD_FIELD=4356`、片上平流、`PER_NEURON_PARAMS` L1 `__ldg` 打包、`0B spill`；`sm89` 针对 RTX 4060 Ti WDDM TDR 分块调优，`sm120` 针对 188-SM RTX PRO 6000 全周期 `chunk_trials=3600` + 3 种子并行波次调度）。
-  - `tests/test_mac_ns_fluid.py`：9 项纯 CPU 离线回归单测（`8` 份证据 JSON 与 `3` 份 HTML 完整性、`23` 模型统一载荷检验、`mac_ns_interface` 八变体统一执行/双置换与离线看板渲染、V2/V3/V4/V6/V7 解码不变式、`v4` 封闭盒几何与壁面零速度/`zero_forcing`、V2/V3/V4/V6 `(S+M)` 双置换与因果开关、Mirror A 稀疏流与 `box768_k8_local_g16` 纯局部连通重抽，以及 V7 51D 多核团 `6³` 格点、反射边界、核-背景 `0.0` 退化与 CPU 双端等变验证）。
+  - `mac_ns_v8_credit.py` / `mac_ns_v8_kernel.py` / `mac_ns_v8_kernel_4060ti.py` / `mac_ns_v8_kernel_l4.py` / `mac_ns_v8_4060ti.py` / `mac_ns_v8_l4.py`：基于 51D 多核团基底的局部信用分配三臂对照（取消前向流场点乘、双极零偏 $\tanh$ + 等变 Gumbel Softmax $(a_m-\pi_m)$ + 外步去均值 RMS 归一化 Oja 规则 + SHADE 防漂移安全域护栏），支持 **Arm A (`54D`, `32.86 s/gen` `1.61×` 全流体蝶形提速)**、**Arm B (`56D` 零净通量 16³ 奖励回波)** 与 **Arm C (`56D` EqProp 双相微推对比；B/C 线性泊松基 `fast_neural` `48×` 提速至 `1.19–1.20 s/gen`)**，并拆分为 RTX 4060 Ti 与 Colab L4 独立入口（已完成全三臂 5 种子 × 160 代全量盲测，`0B spill`、`(S+M)` 双置换 `0.00e+00`）。
+  - `tests/test_mac_ns_fluid.py`：11 项纯 CPU 离线回归单测（`8` 份证据 JSON 与 `3` 份 HTML 完整性、`23` 模型统一载荷检验、`mac_ns_interface` 八变体统一执行/双置换与离线看板渲染、V2/V3/V4/V6/V7 解码不变式、`v4` 封闭盒几何与壁面零速度/`zero_forcing`、V2/V3/V4/V6 `(S+M)` 双置换与因果开关、Mirror A 稀疏流与 `box768_k8_local_g16` 纯局部连通重抽、V7 51D 多核团 `6³` 格点与退化校验，以及 V8 Arms A/B/C 护栏/控制/`(S+M)` 等变与 16 点蝶形/线性泊松基 CPU 等价性检验）。
 - **`2026-12-05` 极简非对称 3D 层流矢量场与 18D Speciated SHADE 前序套件（`laminar-fluid-18d-v1`，证据报告见 [laminar-fluid-18d-v1](../../docs/evidence/laminar-fluid-18d-v1/README.md)）**：
   - `laminar_fluid_kernel.py`：彻底砍除标量密度 `rho`、质量守恒平流、压力梯度 `c_p`、对称流体图 `fl_nb` 与 `0.05` 截断，重构 `TPN=4` sub-warp 寄存器常驻 NVRTC 内核（`3D_Laminar_{Pl,NP}_{Fast,Diag}` 在 `sm_89` 与 `sm_120` 均达 `regs=72, 0B spill`, `dual_perm_max_diff=0.0`, `s_to_m_shortcuts=0`），实现有向层流黏性混合、无界带符号正/抑双驱动与流速门控可塑性。
   - `highres_fluid_genetics.py`：18D 3 物理连锁块正交参数化、Speciated SHADE（`n_pop=48`, `evo_gens=80`, `era_len=2400`）、动态重抽 `dev` + 静态 `VAL_DEV_SEEDS` 选冠、双轨盲测（`3×2400` 与 `3×1200`）与 `scripts.scheduler` 双卡 LPT 动态工作窃取。
@@ -54,13 +55,15 @@
 ## 常用运行命令
 
 ```powershell
-# 运行 genomic_agent 全套离线单测（7 套共 49 项）
+# 运行 genomic_agent 全套离线单测（7 套共 51 项）
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent
 
 # 用统一接口生成 23 模型统一 3D 交互看板
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_dashboard --preset all --out docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html
 
-# 运行 2026-12-06–08 MAC Navier-Stokes V2–V7 预检、训练与评测（CUDA）
+# 运行 2026-12-06–09 MAC Navier-Stokes V2–V8 分卡预检、训练与评测（CUDA）
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v8_4060ti --mode preflight --arms a,b,c
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v8_l4 --mode pack --arms a,b,c --seeds 0,1,2
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v7_pure --mode preflight --world mirror_a4
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v7_pure --mode preflight --world mirror_a4 --input-mode pulse --mem-mode leaky --spatial-mode uniform --gpu-profile sm89 --no-bench
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v7_pure --mode preflight --world mirror_a4 --input-mode pulse --mem-mode leaky --spatial-mode multinuclei --gpu-profile sm89

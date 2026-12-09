@@ -867,7 +867,7 @@ def format_decoded_v7_genome(
                 "w_mix": round(float(d["nuc_w_mix"][gi].item()), 6),
                 "sigma_w0": round(float(torch.exp(r7[0]).item()), 6),
                 "a_act": round(float(torch.exp(r7[1]).item()), 6),
-                "c_f": round(float(r7[2]).item(), 6),
+                "c_f": round(float(r7[2].item()), 6),
                 "lam_u": round(float(torch.sigmoid(r7[3]).item()), 6),
                 "eta_w": round(float(torch.exp(r7[4]).item()), 6),
                 "lam_e_tick": round(let_g, 6),

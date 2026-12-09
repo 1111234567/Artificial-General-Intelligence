@@ -4,6 +4,16 @@
 
 > 倒序，只追加。历史变更记录在这里；设计推演过程不进本文件。
 
+## 2026-12-09 — V7 51D 3 种子收官、V8 三臂 15 种子全量盲测与零漂移提速及全仓文档整理
+
+- **V7 `MultiNuclei` 51D 3 种子盲测收官（[mac_ns_v7_pure.py](experiments/genomic_agent/mac_ns_v7_pure.py) · [mac-ns-v7-leaky-multinuclei.md](docs/experiments/05-mac-navier-stokes/mac-ns-v7-leaky-multinuclei.md)）**：
+  - 修复 `format_decoded_v7_genome` 中核团 `c_f` 标量转换小错，并在本地 RTX 4060 Ti 完成 `51D` 3 种子 × 160 代演化与 20 世界盲测（`EVAL-1200 commit_acc = 0.24169 ± 0.01076`, `EVAL-2400 = 0.24106 ± 0.01154`, `omit_sensory = 0.0`）；全部 3 种子仍把背景可塑性关零（`eta_w = 0.0`, `lam_w = 0.0`）并坍回 `D = 1`，确证前向流阻连乘与非负一阶迹死结。
+- **V8 局部信用三臂对照（`Arms A/B/C`, 54D/56D）代码实现、零漂移硬件加速与 15 种子盲测（[mac_ns_v8_credit.py](experiments/genomic_agent/mac_ns_v8_credit.py) · [mac_ns_v8_kernel.py](experiments/genomic_agent/mac_ns_v8_kernel.py) · [mac_ns_v8_4060ti.py](experiments/genomic_agent/mac_ns_v8_4060ti.py) · [mac_ns_v8_l4.py](experiments/genomic_agent/mac_ns_v8_l4.py) · [mac-ns-v8-local-credit.md](docs/experiments/05-mac-navier-stokes/mac-ns-v8-local-credit.md)）**：
+  - 以 `51D` 固定点阵 + 3 高斯核团为基底，彻底移除前向硬点乘并采用零偏置双极 $\tanh$ + 等变 Gumbel Softmax $(a_m - \pi_m)$ + 外步解耦 `Miconi/EH` 高通去均值迹 + 逐节点 RMS 归一化 + `Oja` 自稳更新 + `guard_v8_raw_genome` 安全域护栏，递进构建 **Arm A（`54D` 背景流向门控）**、**Arm B（`56D` 零净通量 16³ 奖励回波）** 与 **Arm C（`56D` EqProp 双相微推对比）** 及 `mac_ns_v8_kernel_{4060ti,l4}.py` 双端 LPT 调度内核；
+  - 实施零漂移加速（蝶形 `DCT/DST`、`USE_SMEM_NFORCE`、`ARM0_REG_MID` 使 Arm A 提速 `1.61×` 至 `32.86 s/gen`；Arm B/C 线性泊松绿函数基直通核 `fast_neural` 提速 `47.7×–48.4×` 至 `1.19–1.20 s/gen`，全变体 `0B spill`、`(S+M)` 双置换 `0.00e+00`）；
+  - 协同 RTX 4060 Ti 与 Colab L4 完成 `15` 种子 × 160 代全量演化与 20 世界盲测：`13/15` 种子稳定越过 `0.25` 盲猜线且全数通过 `omit_sensory=0.0` / `no_plasticity` / `shuffled_reward` / `tax_neg005`，**Arm C** 达成 **`EVAL-1200 = 0.3289 ± 0.0589`**（`EVAL-2400 = 0.3524`，`s0` `0.3907 / 0.4251`、`s3` `0.3800 / 0.4123`）显著高于 **Arm A (`0.2928`)** 与 **Arm B (`0.2836`)**；同时如实剖析 15 种子护栏撞墙与 `frozen_fluid / zero_fb_flow` 均值差 `0.000` 的机理原因，锁定下步重回 V7 51D 出端挂载的极简重构方向；
+  - 新增第 `10/11` 项纯 CPU 离线测试 `test_v8_abc_genome_guard_degeneracy_and_cpu_invariants` 与 `test_v8_fast_spectral_butterflies_and_poisson_basis_cpu`（[test_mac_ns_fluid.py](experiments/genomic_agent/tests/test_mac_ns_fluid.py) 共 `11` 项，全仓 `63` 项单测全过），并同步更新五层文档、`README.md`、[docs/design.md](docs/design.md)、[docs/graph-parameter-terms.md](docs/graph-parameter-terms.md) 与 [scripts/check_docs.py](scripts/check_docs.py)。
+
 ## 2026-12-08 — V7 单拍脉冲 3 种子实测、V7-Leaky 15D / 多核团 51D 架构、sm89/sm120 分卡内核与文档完善
 
 - **平衡 `mirror_a4` + 单拍脉冲（`--input-mode pulse`）实测归档（[mac-ns-v7-pure-ns.md](docs/experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md)）**：

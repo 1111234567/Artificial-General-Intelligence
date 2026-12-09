@@ -1,6 +1,6 @@
 # 项目核心设计文档：目标原则、极简图架构与无读出统一空间组织
 
-> **本页专注架构设计、数学定义与演进决策，不堆砌具体实验跑分表格。**（更新于 `2026-12-08`）  
+> **本页专注架构设计、数学定义与演进决策，不堆砌具体实验跑分表格。**（更新于 `2026-12-09`）  
 > - **实验实测全表与原始汇总**：[minimal-graph-v1（减法与底牌）](evidence/minimal-graph-v1/README.md) · [minimal-graph-v2（照妖镜 A/B + 对称 Q-TD）](evidence/minimal-graph-v2/README.md) · [spatial-readout-free-v1（空间蓝图与无读出组织）](evidence/spatial-readout-free-v1/README.md) · [true-step-act-wb-v1（真步进稠密基线）](evidence/true-step-act-wb-v1/README.md) · [minimal-flow-toy-v1（无补丁守恒流场玩具）](evidence/minimal-flow-toy-v1/README.md) · [highres-fluid-v1（无界高分辨率空间流场）](evidence/highres-fluid-v1/README.md) · [laminar-fluid-18d-v1（18D 层流矢量场）](evidence/laminar-fluid-18d-v1/README.md) · [**mac-ns-fluid-v1（8×8×8 MAC NS 与闭环/封闭盒流体）**](evidence/mac-ns-fluid-v1/README.md) · [实验总索引](experiments.md)；  
 > - **全部缩写、数学符号与变量字典**见 [全仓参数与符号总定义表 `graph-parameter-terms.md`](graph-parameter-terms.md)；项目概览与当前开放问题见 [README.md](../README.md)；文献核验见 [reference.md](reference.md)；历史早期档案已封存于 Git Tag `archive/pre-v3-2026-12-01`。
 
@@ -230,6 +230,12 @@
 1. **V7 Pure-NS 14D 五核心与 `mirror_a4` 严格均衡基准**：在 `BalancedTemporalJoint4World`（4 类先验各 `25%`，发育/评估按奇偶群 $A_4 / S_4\setminus A_4$ 全错排隔离）上，彻底剥离 `theta_i / h_target / h_bar / c_{ir} / l_syn / headroom / v_sat / j_sat / c_s / gamma_p` 等全部 `11` 类遗留补丁，仅保留“纯欧氏 `768/K=8/16³` 拓扑与纯高斯初权 + 严格 Chorin 散度投影 $16^3$ 封闭盒 + 半波流向门控 $\max(0, \mathbf{v}_i\cdot\mathbf{u}_{j\to i})$ 与零偏置 $\max(0,\tanh)$ + `S/M` 虚空源汇与单位方向中层体力 + 一阶局部三因子可塑性与唯一正值最大胜出读出”，从数学源头封死一切零感官暗自激与 `0`-号电机平手白嫖通道，并支持持续输入 `clamped` 与单拍脉冲 `pulse`（仅 $\tau=0$ 注入输入）两种严苛物理考验。
 2. **V7-Leaky 15D 纯泄漏膜电位与实时时间解耦**：针对单拍脉冲下 $11.5$ 跳连乘衰减归零与微步级资格迹绑定 $D$ 扭曲时间尺度问题，加入零稳态阈值的纯一阶膜积分 $u_i^+ = (1 - \lambda_u)u_i + z_i$（$\lambda_u \to 1$ 严格退化为 14D），同时将资格迹改按外拍时间常数 $\lambda_e = \lambda_{e,\text{tick}}/D$ 与微步展开深度彻底解耦。
 3. **V7-Leaky-MultiNuclei 51D 固定点阵与高斯核团完整分化**：针对纯均匀随机撒点无法演化区域化专业分工的问题，构造 **`6×6×6 = 216` 确定性固定间距立方背景点阵（`28.125%`）+ `G=3` 封闭盒反射高斯核团（`552` 前景神经元）**，将全 `7` 项逐神经元特性（$\sigma_{w0}, a_{\text{act}}, c_f, \lambda_u, \eta_w, \lambda_{e,\text{tick}}, \lambda_w$）在原基因空间以高斯 RBF 权重（$w_{\text{bg}}=1$）做差分平滑凸插值并经只读 L1 `__ldg` 张量打包注入 CUDA 内核（零额外共享内存开销），同时借助精确 2-切片 `(ix=0,15)` $q_{\text{io}}$ 谱投影与无 bank 冲突填充对齐 `sm89/sm120` 硬件拓扑（与 `legacy` 保持纯 FP32 `max|dh| = 0.0` 比特等价）。
+
+### 5.8 V8 局部信用三臂对照的架构设计定位与退简转向
+
+针对 V7（14D/15D/51D）受前向流场半波连乘衰减与非负一阶迹锁死问题，[mac_ns_v8_credit.py](../experiments/genomic_agent/mac_ns_v8_credit.py) 及其硬件分卡引擎 [mac_ns_v8_kernel.py](../experiments/genomic_agent/mac_ns_v8_kernel.py)（`4060ti` / `l4` / `sm120`）以 51D 多核团为基底构建递进对照架构（详细公式、全维解码表与 15 种子实测见 [V8 局部信用文档](experiments/05-mac-navier-stokes/mac-ns-v8-local-credit.md)）：
+1. **彻底移除前向流场点乘并启用三臂递增局域信用（`Arm A 54D / Arm B 56D / Arm C 56D`）**：前向网络改用零偏置双极 $\tanh$ 泄漏积分消除暗自激与死节点；运动端引入等变 Gumbel-Max Softmax 策略残差 $(a_m - \pi_m)$ 与外步解耦高通迹 + RMS/Oja 稳态更新，在三臂上依次叠加背景流速门控（Arm A）、运动壁零净通量 16³ 泊松奖励回波 $\mathbf{v}^{\text{fb}}$ 调制（Arm B）以及双相耦合微推对比 $L_i^{\text{nudge}} = h_i^{\text{nudge}} - h_i^{\text{free}}$（Arm C）。
+2. **关键机理诊断与下一步极简重构定调**：三臂 15 种子盲测表明，虽然“无前向流阻 + 局部对比信号”成功打破了 V7 停学僵局，但 V8 同时暴露了四类结构冗余——运动端独立 Softmax/Gumbel/策略梯度变相恢复了特权读出、多层可塑性补丁叠床架屋、Arm C 的暂停快照倒带微推违背连续流自然性、以及单拍边壁泊松回波经三维平滑后未能赋予 16³ 流场真实因果信噪比。据此定调下一阶段重构重回 **V7 51D 基底**：取消一切 Softmax/RMS/Oja 与 `D`/基因盒式护栏、保留双符号直观直读、将权重改挂发送者出端并完全撤出前向流场干涉，使三维流场纯粹服务于出端局部可塑性河道调度与因果验证。
 
 ---
 
