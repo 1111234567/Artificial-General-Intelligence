@@ -901,13 +901,12 @@ def run_t1_rollout(
             r_eff = shuffled_rewards[k, b_world] if shuffled_rewards is not None else r_env
             delta = torch.where(rdy_k, r_eff - r_bar, 0.0)
             r_bar = torch.where(rdy_k, (1.0 - lam_r) * r_bar + lam_r * r_eff, r_bar)
-            if bool((delta != 0.0).any().item()):
-                d_rew = delta[:, None, None] * e_mat
-                g_flow = (1.0 - bfpl) + bfpl * (vnorm * torch.rsqrt(vnorm * vnorm + vsatpl2))
-                gamma = (eta_w * g_flow)[:, :, None] * d_rew.abs()
-                exp_g = torch.exp(-gamma)
-                w_new = W * exp_g + w_scale * torch.sign(d_rew) * (1.0 - exp_g)
-                W = torch.where((delta != 0.0)[:, None, None], w_new, W)
+            d_rew = delta[:, None, None] * e_mat
+            g_flow = (1.0 - bfpl) + bfpl * (vnorm * torch.rsqrt(vnorm * vnorm + vsatpl2))
+            gamma = (eta_w * g_flow)[:, :, None] * d_rew.abs()
+            exp_g = torch.exp(-gamma)
+            w_new = W * exp_g + w_scale * torch.sign(d_rew) * (1.0 - exp_g)
+            W = torch.where((delta != 0.0)[:, None, None], w_new, W)
 
         # 4. Slow closed-box fluid macro-step (1x or `substeps` per trial)
         if not frozen_fluid:
@@ -1016,12 +1015,19 @@ def _eval_population(
     fluid_substeps: int,
     gen_seed: int,
     device: torch.device,
+    paired_halves: bool = False,
 ) -> tuple[torch.Tensor, dict[str, float]]:
     stream = build_t1_stream(world_tag, world_seeds, split="dev", era_len=era_len, device=device)
     n_pop = int(pop.shape[0])
     n_dev = len(world_seeds)
     rep_pop = pop.repeat_interleave(n_dev, dim=0)
-    b_seeds = [int(gen_seed) * 1009 + i * 37 + w for i in range(n_pop) for w in range(n_dev)]
+    if paired_halves:
+        assert n_pop % 2 == 0
+        half = n_pop // 2
+        b_half = [int(gen_seed) * 1009 + i * 37 + w for i in range(half) for w in range(n_dev)]
+        b_seeds = b_half + b_half
+    else:
+        b_seeds = [int(gen_seed) * 1009 + i * 37 + w for i in range(n_pop) for w in range(n_dev)]
 
     st, gm = init_t1_batch(
         raw_genomes=rep_pop, birth_seeds=b_seeds,
@@ -1054,8 +1060,8 @@ def train_t1_shade(
     pop[0] = center.to(device)
 
     mem_size = 6
-    mem_f = [0.5] * mem_size
-    mem_cr = [0.5] * mem_size
+    mem_f = torch.full((mem_size,), 0.5, dtype=torch.float32)
+    mem_cr = torch.full((mem_size,), 0.5, dtype=torch.float32)
     mem_ptr = 0
     archive: list[torch.Tensor] = []
 
@@ -1084,8 +1090,9 @@ def train_t1_shade(
 
         for i in range(n_pop):
             mi = int(torch.randint(0, mem_size, (1,), generator=rng).item())
-            fi = _sample_cauchy_pos(mem_f[mi], 0.1, rng)
-            cri = _sample_norm_unit(mem_cr[mi], 0.1, rng)
+            fi = _sample_cauchy_pos(rng, float(mem_f[mi].item()), 0.1)
+            cr_loc = float(mem_cr[mi].item())
+            cri = 0.0 if cr_loc < 0.0 else _sample_norm_unit(rng, cr_loc, 0.1)
             f_list.append(fi)
             cr_list.append(cri)
 
@@ -1103,17 +1110,14 @@ def train_t1_shade(
             children[i] = torch.where(mask, mutant, xi).clamp(-12.0, 12.0)
 
         ch_dev = children.to(device)
-        ch_fit, fl = _eval_population(
-            pop=ch_dev, world_seeds=dev_seeds, world_tag=world_tag, era_len=era_len,
+        both_fit, fl = _eval_population(
+            pop=torch.cat([pop, ch_dev], dim=0), world_seeds=dev_seeds, world_tag=world_tag, era_len=era_len,
             n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn,
             fluid_substeps=fluid_substeps, gen_seed=train_seed * 1000 + gen, device=device,
+            paired_halves=True,
         )
-        # Re-evaluate parents on SAME new dynamic dev seeds for fair selection
-        par_fit, _ = _eval_population(
-            pop=pop, world_seeds=dev_seeds, world_tag=world_tag, era_len=era_len,
-            n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn,
-            fluid_substeps=fluid_substeps, gen_seed=train_seed * 1000 + gen, device=device,
-        )
+        par_fit = both_fit[:n_pop]
+        ch_fit = both_fit[n_pop:]
 
         imp = ch_fit > par_fit
         succ_f, succ_cr, succ_dw = [], [], []
@@ -1128,7 +1132,15 @@ def train_t1_shade(
             keep = torch.randperm(len(archive), generator=rng)[: 2 * n_pop].tolist()
             archive = [archive[idx] for idx in keep]
         fit = torch.where(imp, ch_fit, par_fit)
-        mem_f, mem_cr, mem_ptr = update_shade_memory(mem_f, mem_cr, mem_ptr, succ_f, succ_cr, succ_dw)
+        mem_f, mem_cr, mem_ptr = update_shade_memory(
+            mem_f=mem_f,
+            mem_cr=mem_cr,
+            mem_ptr=mem_ptr,
+            succ_f=succ_f,
+            impr_f=succ_dw,
+            succ_cr=succ_cr,
+            impr_cr=succ_dw,
+        )
 
         best_idx = int(torch.argmax(fit).item())
         gen_dt = time.perf_counter() - tg0

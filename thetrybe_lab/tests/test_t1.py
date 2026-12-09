@@ -119,3 +119,23 @@ def test_t1_both_worlds_rollout_and_ablation_runner() -> None:
             assert math.isfinite(abls["omit_cue1"]["delta_vs_full"]["diff_mean"])
         else:
             assert "omit_cue1" not in abls
+
+
+def test_t1_shade_train_end_to_end() -> None:
+    tr = t1.train_t1_shade(
+        world_tag="mirror_a",
+        train_seed=0,
+        evo_gens=2,
+        n_pop=4,
+        n_dev=1,
+        era_len=12,
+        n_mid=32,
+        k_syn=8,
+        max_d=4,
+        max_lsyn=0.0,
+        fluid_substeps=1,
+        device=torch.device("cpu"),
+    )
+    assert math.isfinite(float(tr["best_val_score"]))
+    assert len(tr["best_raw_genome"]) == t1.T1_DIM
+    assert len(tr["trace"]) >= 1
