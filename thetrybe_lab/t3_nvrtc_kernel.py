@@ -329,7 +329,7 @@ def _spectral_tables_np() -> dict[str, np.ndarray]:
 
 
 def _format_c_1d(arr: np.ndarray, name: str) -> str:
-    vals = ", ".join(f"{float(x):.9g}f" for x in arr.reshape(-1))
+    vals = ", ".join(f"{float(x):.9e}f" for x in arr.reshape(-1))
     return f"__constant__ float {name}[{arr.size}] = {{{vals}}};"
 
 
@@ -422,21 +422,21 @@ def _t3_layout_candidates(n_mid: int, k_syn: int) -> list[tuple[int, int, int, i
     if k_syn not in (8, 16, 32):
         raise ValueError(f"Unsupported k_syn={k_syn} for T3 CUDA kernel (expected 8, 16, or 32)")
     cands: list[tuple[int, int, int, int]] = []
-    if k_syn == 32:
+    if k_syn in (32, 16):
         if (n_mid * 4) % 32 == 0 and n_mid * 4 <= 1024:
             cands.append((4, 1, max(256, n_mid * 4), 1))
         if (n_mid * 2) % 32 == 0 and n_mid * 2 <= 1024:
+            cands.append((2, 1, max(256, n_mid * 2), 1))
             cands.append((2, 0, max(256, n_mid * 2), 2))
-    elif k_syn == 16:
-        if (n_mid * 4) % 32 == 0 and n_mid * 4 <= 1024:
-            cands.append((4, 1, max(256, n_mid * 4), 1))
-        if (n_mid * 2) % 32 == 0 and n_mid * 2 <= 1024:
-            cands.append((2, 0, max(256, n_mid * 2), 2))
+            cands.append((2, 0, max(256, n_mid * 2), 1))
+        if n_mid % 32 == 0 and n_mid <= 1024:
+            cands.append((1, 0, max(256, n_mid), 1))
     else:  # k_syn == 8
         if (n_mid * 2) % 32 == 0 and n_mid * 2 <= 1024:
             cands.append((2, 1, max(256, n_mid * 2), 1))
         if n_mid % 32 == 0 and n_mid <= 1024:
             cands.append((1, 0, max(256, n_mid), 2))
+            cands.append((1, 0, max(256, n_mid), 1))
     if not cands:
         raise ValueError(f"Cannot tile n_mid={n_mid}, k_syn={k_syn} cleanly into 32-thread warps")
     return cands
@@ -694,7 +694,7 @@ __device__ __forceinline__ void dst1_sym(float r[8]) {
     r[7] = t0 - sp;
 }
 
-__device__ __forceinline__ void mac_box_spectral_solve(
+__device__ __noinline__ void mac_box_spectral_solve(
     int tid,
     float mv,
     float* sh_tmp_x,
@@ -2689,13 +2689,14 @@ def bench_t3_cuda_gen(
     rng = torch.Generator(device="cpu").manual_seed(123)
     center = t3.make_t3_init_center()
     pop = (center[None, :] + 0.55 * torch.randn((2 * n_pop, t3.T3_DIM), generator=rng, dtype=torch.float32)).to(dev)
+    rep_pop = pop.repeat_interleave(n_dev, dim=0)
     dev_seeds = list(t3.dynamic_dev_seeds(0, 1, n_dev))
     b_half = [1009 + i * 37 + w for i in range(n_pop) for w in range(n_dev)]
     b_seeds = b_half + b_half
 
     # Warmup compile + stream build
     stream = t3.build_t1_stream(world_tag, dev_seeds, split="dev", era_len=era_len, device=dev)
-    st0, gm0 = t3.init_t3_batch(raw_genomes=pop, birth_seeds=b_seeds, n_mid=n_mid, k_syn=k_syn, max_d=max_d, device=dev)
+    st0, gm0 = t3.init_t3_batch(raw_genomes=rep_pop, birth_seeds=b_seeds, n_mid=n_mid, k_syn=k_syn, max_d=max_d, device=dev)
     res0 = run_t3_rollout_cuda(
         state=st0, geom=gm0, stream=stream, paired_halves=True, record_traces=True, gpu_profile=gpu_profile
     )
@@ -2703,7 +2704,7 @@ def bench_t3_cuda_gen(
 
     # Timed 1 generation (including init + rollout)
     t0 = time.perf_counter()
-    st, gm = t3.init_t3_batch(raw_genomes=pop, birth_seeds=b_seeds, n_mid=n_mid, k_syn=k_syn, max_d=max_d, device=dev)
+    st, gm = t3.init_t3_batch(raw_genomes=rep_pop, birth_seeds=b_seeds, n_mid=n_mid, k_syn=k_syn, max_d=max_d, device=dev)
     res = run_t3_rollout_cuda(
         state=st, geom=gm, stream=stream, paired_halves=True, record_traces=True, gpu_profile=gpu_profile
     )
@@ -2715,7 +2716,7 @@ def bench_t3_cuda_gen(
     est_6seed_min = (6.0 / float(par_seeds)) * est_train_min
     print(
         f"[BENCH] GPU={props.name} (prof={prof}, SMs={props.multi_processor_count}) "
-        f"| B={pop.shape[0]} ticks={stream.total_ticks} max_d={max_d} "
+        f"| B={rep_pop.shape[0]} ticks={stream.total_ticks} max_d={max_d} "
         f"| bt={attrs['block_threads']} tpn={attrs['tpn']} rw={attrs['reg_wek']} "
         f"regs={attrs['num_regs']} shm={attrs['shared_bytes']}B spill={attrs['local_spill_bytes']}B "
         f"blks/sm={attrs['active_blks_per_sm']} "
