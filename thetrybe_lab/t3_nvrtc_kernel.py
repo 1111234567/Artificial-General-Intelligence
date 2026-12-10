@@ -432,6 +432,9 @@ def _t3_layout_candidates(n_mid: int, k_syn: int) -> list[tuple[int, int, int, i
         if n_mid % 32 == 0 and n_mid <= 1024:
             cands.append((1, 0, max(256, n_mid), 1))
     else:  # k_syn == 8
+        if n_mid % 32 == 0 and n_mid <= 1024:
+            # Prefer 2-block/SM register-resident layout (bt=256, 126 regs, 0B spill, ~1.25x faster on sm_89)
+            cands.append((1, 1, max(256, n_mid), 2))
         if (n_mid * 2) % 32 == 0 and n_mid * 2 <= 1024:
             cands.append((2, 1, max(256, n_mid * 2), 1))
         if n_mid % 32 == 0 and n_mid <= 1024:
@@ -2126,7 +2129,7 @@ def compile_t3_nvrtc_kernel(
         nvcuda.cuFuncGetAttribute(ctypes.byref(shm), CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES, fn)
         nvcuda.cuFuncGetAttribute(ctypes.byref(loc), CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES, fn)
         nvcuda.cuFuncGetAttribute(ctypes.byref(regs), CU_FUNC_ATTRIBUTE_NUM_REGS, fn)
-        nvcuda.cuFuncSetAttribute(fn, CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT, 50)
+        nvcuda.cuFuncSetAttribute(fn, CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT, 100)
 
         blks_sm = ctypes.c_int()
         nvcuda.cuOccupancyMaxActiveBlocksPerMultiprocessor(

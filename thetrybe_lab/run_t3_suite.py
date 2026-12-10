@@ -56,6 +56,7 @@ def resolve_jobs_count(jobs_arg: str, *, gpu_profile: str = "auto") -> int:
 def build_suite_jobs(
     *,
     preset: str = "standard",
+    optimizer: str = "shade",
     mode: str,
     worlds: list[str],
     seeds: list[int],
@@ -97,6 +98,7 @@ def build_suite_jobs(
                 "-B",
                 t3_script,
                 "--preset", preset,
+                "--optimizer", optimizer,
                 "--mode", mode,
                 "--world", world,
                 "--seed", str(seed),
@@ -182,6 +184,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="T3 Concurrent Multi-Seed Suite Runner (Colab G4 / RTX PRO 6000)")
     parser.add_argument("--preset", choices=["standard", "local"], default="standard",
                         help="'standard' or 'local' (Direction 1 anti-shortcut: K=8, max_lsyn=0.15, echo=3, raw_bound=5, val_n=16)")
+    parser.add_argument("--optimizer", choices=["shade", "ga"], default="shade",
+                        help="Evolution optimizer: 'shade' or 'ga' (4-Island Global+Local meta4i_v2 GA)")
     parser.add_argument("--mode", choices=["fast", "train"], default="train")
     parser.add_argument("--worlds", type=str, default="mirror_a,mirror_s_long")
     parser.add_argument("--seeds", type=str, default="0,1,2")
@@ -222,6 +226,7 @@ def main() -> None:
 
     jobs = build_suite_jobs(
         preset=args.preset,
+        optimizer=args.optimizer,
         mode=args.mode,
         worlds=worlds,
         seeds=seeds,
@@ -245,7 +250,7 @@ def main() -> None:
 
     gpu_label = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
     print(
-        f"=== T3 SUITE ({args.preset.upper()} / {args.mode.upper()}) | GPU={gpu_label} | jobs={n_jobs} | total_runs={len(jobs)} "
+        f"=== T3 SUITE ({args.preset.upper()} / {args.optimizer.upper()} / {args.mode.upper()}) | GPU={gpu_label} | jobs={n_jobs} | total_runs={len(jobs)} "
         f"| backend={args.backend} profile={args.gpu_profile} k_syn={eff_ksyn} max_lsyn={eff_lsyn} echo_steps={eff_echo} ===",
         flush=True,
     )

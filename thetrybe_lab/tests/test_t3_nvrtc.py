@@ -46,7 +46,7 @@ def test_spectral_butterflies_match_t1_tables() -> None:
     assert float((dst_ref - dst_btf[1:]).abs().max().item()) < 1e-6
 
 
-@pytest.mark.parametrize("k_syn,tpn,reg_wek,bt", [(32, 4, 1, 768), (32, 2, 0, 384), (16, 4, 1, 768), (8, 2, 1, 384)])
+@pytest.mark.parametrize("k_syn,tpn,reg_wek,bt", [(32, 4, 1, 768), (32, 2, 0, 384), (16, 4, 1, 768), (8, 1, 1, 256), (8, 2, 1, 384)])
 @pytest.mark.parametrize("plastic", [0, 1])
 @pytest.mark.parametrize("frozen_fluid", [0, 1])
 def test_cuda_source_generation_pure_fp32_and_balanced(

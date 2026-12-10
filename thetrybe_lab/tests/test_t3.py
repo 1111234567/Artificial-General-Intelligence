@@ -284,3 +284,37 @@ def test_t3_local_preset_cli_and_suite_dry_run(tmp_path: Path) -> None:
     assert "--echo-steps 3" in s_proc.stdout
     assert "--raw-bound 5.0" in s_proc.stdout
     assert "--val-n 16" in s_proc.stdout
+
+
+def test_t3_local_meta4i_ga_cli_and_invariants(tmp_path: Path) -> None:
+    out_dir = tmp_path / "t3_local_ga_cli"
+    cmd = [
+        sys.executable,
+        "-B",
+        str(LAB_DIR / "t3_slow_vortex.py"),
+        "--preset", "local",
+        "--optimizer", "ga",
+        "--mode", "fast",
+        "--world", "mirror_a",
+        "--gens", "2",
+        "--n-pop", "8",
+        "--era-len", "16",
+        "--n-mid", "32",
+        "--max-d", "4",
+        "--out-dir", str(out_dir),
+        "--device", "cpu",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    assert "opt=ga" in proc.stdout
+    assert "[META4I-GA]" in proc.stdout
+
+    ckpt_path = out_dir / "t3_local_fast_mirror_a_s0.json"
+    assert ckpt_path.is_file()
+    payload = json.loads(ckpt_path.read_text(encoding="utf-8"))
+    assert payload["config"]["optimizer"] == "ga"
+    assert payload["train"]["optimizer"] == "ga"
+    assert payload["train"]["ga_version"] == "meta4i_v2"
+    assert float(payload["train"]["decoded_genome"]["l_syn"]) <= 0.15 + 1e-6
+    assert max(abs(float(x)) for x in payload["train"]["best_raw_genome"]) <= 5.0 + 1e-6
+    assert payload["ablations"] is not None
+

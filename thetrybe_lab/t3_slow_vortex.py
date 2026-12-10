@@ -35,6 +35,7 @@ _LAB_DIR = Path(__file__).resolve().parent
 if str(_LAB_DIR) not in sys.path:
     sys.path.insert(0, str(_LAB_DIR))
 
+import t3_meta_ga  # noqa: E402
 import t3_nvrtc_kernel as t3_cuda  # noqa: E402
 
 from t1_slow_vortex import (  # noqa: E402
@@ -1033,6 +1034,7 @@ def _eval_population_t3(
     gen_seed: int,
     device: torch.device,
     paired_halves: bool = False,
+    shared_crn_birth: bool = False,
     stream: T1Stream | None = None,
     backend: str = "auto",
     gpu_profile: str = "auto",
@@ -1042,7 +1044,11 @@ def _eval_population_t3(
     n_pop = int(pop.shape[0])
     n_dev = len(world_seeds)
     rep_pop = pop.repeat_interleave(n_dev, dim=0)
-    if paired_halves:
+    if shared_crn_birth:
+        # Full-population Common Random Numbers (CRN): 1 birth layout per world per gen
+        # Lower selection variance + deduplicates geometry cache from B down to n_dev (~2x faster).
+        b_seeds = [int(gen_seed) * 1009 + w for _ in range(n_pop) for w in range(n_dev)]
+    elif paired_halves:
         assert n_pop % 2 == 0
         half = n_pop // 2
         b_half = [int(gen_seed) * 1009 + i * 37 + w for i in range(half) for w in range(n_dev)]
@@ -1233,6 +1239,75 @@ def train_t3_shade(
         "train_wall_sec": round(time.perf_counter() - t0, 2),
         "trace": trace,
     }
+
+
+def train_t3_ga(
+    *,
+    world_tag: str,
+    train_seed: int,
+    evo_gens: int,
+    n_pop: int,
+    n_dev: int,
+    era_len: int,
+    n_mid: int,
+    k_syn: int,
+    max_d: int,
+    max_lsyn: float,
+    fluid_substeps: int,
+    echo_steps: int,
+    mid_glob_weight: float,
+    device: torch.device,
+    backend: str = "auto",
+    gpu_profile: str = "auto",
+    raw_bound: float = 12.0,
+    val_n: int = 0,
+) -> dict[str, Any]:
+    """Train T3 18D genome with upgraded 4-Island Global+Local Metaheuristic GA (`meta4i_v2`)."""
+    if device.type == "cuda":
+        t3_cuda.enforce_pure_fp32()
+
+    n_val = int(val_n) if int(val_n) > 0 else max(2, min(8, n_dev * 2))
+    val_seeds = list(VAL_DEV_SEEDS[: min(len(VAL_DEV_SEEDS), n_val)])
+    val_stream = build_t1_stream(world_tag, val_seeds, split="dev", era_len=era_len, device=device)
+
+    def _eval_dev(cand_cpu: torch.Tensor, gen_idx: int) -> torch.Tensor:
+        dev_seeds = dynamic_dev_seeds(train_seed, gen_idx, n_dev)
+        # LPT sort by descending d_ticks to pack equal-length organisms into GPU waves (zero drift)
+        d_cands = decode_t3_genome(cand_cpu, max_d=max_d, max_lsyn=max_lsyn)["d_ticks"]
+        order = torch.argsort(d_cands, descending=True)
+        cand_sorted = cand_cpu.index_select(0, order)
+        fit_sorted, _ = _eval_population_t3(
+            pop=cand_sorted.to(device), world_seeds=dev_seeds, world_tag=world_tag, era_len=era_len,
+            n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn,
+            fluid_substeps=fluid_substeps, echo_steps=echo_steps, mid_glob_weight=mid_glob_weight,
+            gen_seed=train_seed * 1000 + gen_idx, device=device, paired_halves=False,
+            shared_crn_birth=True, backend=backend, gpu_profile=gpu_profile,
+        )
+        fit_out = torch.empty_like(fit_sorted)
+        fit_out.index_copy_(0, order.to(fit_sorted.device), fit_sorted)
+        return fit_out
+
+    def _eval_val(cand_cpu: torch.Tensor) -> tuple[torch.Tensor, dict[str, float]]:
+        return _eval_population_t3(
+            pop=cand_cpu.to(device), world_seeds=val_seeds, world_tag=world_tag, era_len=era_len,
+            n_mid=n_mid, k_syn=k_syn, max_d=max_d, max_lsyn=max_lsyn,
+            fluid_substeps=fluid_substeps, echo_steps=echo_steps, mid_glob_weight=mid_glob_weight,
+            gen_seed=9000 + train_seed, device=device, stream=val_stream,
+            backend=backend, gpu_profile=gpu_profile,
+        )
+
+    return t3_meta_ga.run_t3_meta4i_ga(
+        train_seed=train_seed,
+        evo_gens=evo_gens,
+        n_pop=n_pop,
+        n_dev=n_dev,
+        raw_bound=raw_bound,
+        max_lsyn=max_lsyn,
+        max_d=max_d,
+        eval_dev_fn=_eval_dev,
+        eval_val_fn=_eval_val,
+        format_decoded_fn=lambda g: format_decoded_t3_genome(g, max_d=max_d, max_lsyn=max_lsyn),
+    )
 
 
 def evaluate_t3_with_ablations(
@@ -1486,6 +1561,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="T3 Route 1A: Dual-Role Slow-Vortex Memory + Advected Volumetric Echo")
     parser.add_argument("--preset", choices=["standard", "local"], default="standard",
                         help="'standard' (18D, K=32) or 'local' (Direction 1 anti-shortcut: K=8, max_lsyn=0.15, echo=3, raw_bound=5, val_n=16)")
+    parser.add_argument("--optimizer", choices=["shade", "ga"], default="shade",
+                        help="Evolution optimizer: 'shade' (original SHADE) or 'ga' (4-Island Global+Local meta4i_v2 GA)")
     parser.add_argument("--mode", choices=["smoke", "fast", "train", "eval", "parity"], default="smoke")
     parser.add_argument("--world", choices=["mirror_s_long", "mirror_a"], default="mirror_a")
     parser.add_argument("--n-mid", type=int, default=192)
@@ -1567,12 +1644,13 @@ def main() -> None:
         )
 
         print(
-            f"=== T3 {args.mode.upper()} | preset={args.preset} world={args.world} seed={args.seed} device={device} "
+            f"=== T3 {args.mode.upper()} | preset={args.preset} opt={args.optimizer} world={args.world} seed={args.seed} device={device} "
             f"backend={b_info['backend']} gens={gens} pop={n_pop}x{n_dev} era={era_len} "
             f"k_syn={args.k_syn} max_lsyn={args.max_lsyn} echo_steps={args.echo_steps} raw_bound={args.raw_bound} val_n={args.val_n or 'auto'} ===",
             flush=True,
         )
-        tr = train_t3_shade(
+        train_fn = train_t3_ga if args.optimizer == "ga" else train_t3_shade
+        tr = train_fn(
             world_tag=args.world, train_seed=args.seed, evo_gens=gens, n_pop=n_pop, n_dev=n_dev,
             era_len=era_len, n_mid=args.n_mid, k_syn=args.k_syn, max_d=args.max_d,
             max_lsyn=args.max_lsyn, fluid_substeps=args.fluid_substeps,
