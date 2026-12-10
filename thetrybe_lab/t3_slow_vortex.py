@@ -842,7 +842,7 @@ def run_t3_rollout(
         hit = rdy_k & (~is_dead) & (act == tgt_k)
         r_env = torch.where(rdy_k, torch.where(hit, r_hit_t, r_miss_t), r_off_t)
         delta_k = torch.zeros((b_size,), dtype=torch.float32, device=dev)
-        vx_e_k, vy_e_k, vz_e_k = None, None, None
+        vx_e_k, vy_e_k, vz_e_k, p_e_k = None, None, None, None
 
         r_sum = r_sum + r_env
         rdy_cnt = rdy_cnt + rdy_k.float()
@@ -904,7 +904,7 @@ def run_t3_rollout(
                 echo_v_acc = echo_v_acc + torch.sqrt((vel_fb * vel_fb).sum(dim=-1)).mean()
                 echo_cnt += 1
                 if step_callback is not None:
-                    vx_e_k, vy_e_k, vz_e_k = vx_e, vy_e, vz_e
+                    vx_e_k, vy_e_k, vz_e_k, p_e_k = vx_e, vy_e, vz_e, p_e
             else:
                 vel_fb.zero_()
 
@@ -971,14 +971,17 @@ def run_t3_rollout(
                     "rdy": rdy_k,
                     "hit": hit,
                     "delta": delta_k,
+                    "grid_p": grid_p,
                     "grid_vx": grid_vx,
                     "grid_vy": grid_vy,
                     "grid_vz": grid_vz,
                     "vel": vel,
+                    "p_e": p_e_k,
                     "vx_e": vx_e_k,
                     "vy_e": vy_e_k,
                     "vz_e": vz_e_k,
                     "vel_fb": vel_fb,
+                    "W": W,
                 },
             )
 
