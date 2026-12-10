@@ -72,4 +72,18 @@ python3 -B thetrybe_lab/t3_slow_vortex.py --mode fast --world mirror_s_long --se
 
 # 3) 正式 6 种子并发评测（60 代 × 20 盲测世界 × 两世界各 3 种子）
 python3 -B thetrybe_lab/run_t3_suite.py --mode train --jobs auto --out-dir /content/t3_runs
+
+# 4) 方向 1 · T3-Local 禁捷径强流体 6 种子评测（k_syn=8, max_lsyn=0.15, echo_steps=3, raw_bound=5.0, val_n=16）
+python3 -B thetrybe_lab/run_t3_suite.py --preset local --mode train --worlds mirror_a,mirror_s_long --seeds 0,1,2 --out-dir runs_local
 ```
+
+### 3. `T3` 离线 3D 流场与 17 种子体检工作台
+- [t3_visualizer.html](t3_visualizer.html)：100% 离线自包含（零外部 CDN），支持 `Mirror A s0/s2/s1` 与 `Mirror S-Long s2` 真实盲测回放的 60fps 连续 3D 慢涡旋粒子 + 顺流奖励回波切换、全 17 种子 4 级成功率漏斗、因果消融对比图与 18D 基因撞墙 X 光透视。
+- 重建可视化页面（读取本地 `runs/` 与 `runs_ep3_ga/`）：
+```bash
+/Users/thetrybe/Desktop/agi/Artificial-General-Intelegence/.venv/bin/python -B /Users/thetrybe/Desktop/agi/thetrybe_lab/build_t3_viz.py
+```
+
+### 4. 为什么需要方向 1 `T3-Local`（`--preset local`）？
+- 标准 `T3` 6 种子 + `ep3_a4` 5 种子中，训活成功率已达 **100%（11/11）**，但有 **5/6 标准 `T3` 种子把 `l_syn` 顶满 `2.68`（全盒长边直连捷径）**，导致“真必走流体”的成功率仅 **18%（2/11）**；
+- `--preset local` 通过 `k_syn=8`（把输入→输出最小跳数从 3 跳拉深至 5–7 跳，且实测 20 种子 0 个不可达动作口）、`max_lsyn=0.15`（物理掐死长边捷径）、`echo_steps=3`、`raw_bound=5.0`（防撞死 `±12` 护栏）和 `val_n=16`（缩小验证集过拟合落差），并与 `0B`-spill `t3_nvrtc_kernel.py` 原生兼容。

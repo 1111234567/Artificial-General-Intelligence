@@ -621,6 +621,7 @@ def run_t3_rollout(
     record_traces: bool = False,
     backend: str = "auto",
     gpu_profile: str = "auto",
+    step_callback: Any = None,
 ) -> dict[str, Any]:
     """Run T3 dual-role slow-vortex memory + background-advected volumetric reward echo rollout."""
     dev = state["W"].device
@@ -630,7 +631,7 @@ def run_t3_rollout(
     k_syn = int(geom["k_syn"])
     t_end = int(stream.total_ticks if k_end is None else k_end)
 
-    active_backend = resolve_t3_backend(backend, device=dev, n_mid=n_mid, k_syn=k_syn)
+    active_backend = "pytorch" if step_callback is not None else resolve_t3_backend(backend, device=dev, n_mid=n_mid, k_syn=k_syn)
     if active_backend == "cuda":
         return t3_cuda.run_t3_rollout_cuda(
             state=state,
@@ -840,6 +841,8 @@ def run_t3_rollout(
 
         hit = rdy_k & (~is_dead) & (act == tgt_k)
         r_env = torch.where(rdy_k, torch.where(hit, r_hit_t, r_miss_t), r_off_t)
+        delta_k = torch.zeros((b_size,), dtype=torch.float32, device=dev)
+        vx_e_k, vy_e_k, vz_e_k = None, None, None
 
         r_sum = r_sum + r_env
         rdy_cnt = rdy_cnt + rdy_k.float()
@@ -856,6 +859,7 @@ def run_t3_rollout(
 
             r_eff = shuffled_rewards[k, b_world] if shuffled_rewards is not None else r_env
             delta = torch.where(valid_rdy, r_eff - r_bar, 0.0)
+            delta_k = delta
             r_bar = torch.where(rdy_k, (1.0 - lam_r) * r_bar + lam_r * r_eff, r_bar)
             do_upd = valid_rdy & (delta != 0.0)
 
@@ -899,6 +903,8 @@ def run_t3_rollout(
                 )
                 echo_v_acc = echo_v_acc + torch.sqrt((vel_fb * vel_fb).sum(dim=-1)).mean()
                 echo_cnt += 1
+                if step_callback is not None:
+                    vx_e_k, vy_e_k, vz_e_k = vx_e, vy_e, vz_e
             else:
                 vel_fb.zero_()
 
@@ -951,6 +957,29 @@ def run_t3_rollout(
                     _sample_box_face(grid_vz, px_t, py_t, pz_c, "z"),
                 ],
                 dim=-1,
+            )
+
+        if step_callback is not None:
+            step_callback(
+                k,
+                {
+                    "x_k": src[:, :PORT_DIM],
+                    "h": h,
+                    "pi": pi,
+                    "act": act,
+                    "tgt": tgt_k,
+                    "rdy": rdy_k,
+                    "hit": hit,
+                    "delta": delta_k,
+                    "grid_vx": grid_vx,
+                    "grid_vy": grid_vy,
+                    "grid_vz": grid_vz,
+                    "vel": vel,
+                    "vx_e": vx_e_k,
+                    "vy_e": vy_e_k,
+                    "vz_e": vz_e_k,
+                    "vel_fb": vel_fb,
+                },
             )
 
     state["W"].copy_(W)
@@ -1059,12 +1088,15 @@ def train_t3_shade(
     device: torch.device,
     backend: str = "auto",
     gpu_profile: str = "auto",
+    raw_bound: float = 12.0,
+    val_n: int = 0,
 ) -> dict[str, Any]:
     if device.type == "cuda":
         t3_cuda.enforce_pure_fp32()
     rng = torch.Generator(device="cpu").manual_seed(int(train_seed) * 7919 + 42)
     center = make_t3_init_center()
-    pop = (center[None, :] + 0.55 * torch.randn((n_pop, T3_DIM), generator=rng, dtype=torch.float32)).to(device)
+    rb = max(0.5, float(raw_bound))
+    pop = (center[None, :] + 0.55 * torch.randn((n_pop, T3_DIM), generator=rng, dtype=torch.float32)).clamp(-rb, rb).to(device)
     pop[0] = center.to(device)
 
     mem_size = 6
@@ -1073,7 +1105,8 @@ def train_t3_shade(
     mem_ptr = 0
     archive: list[torch.Tensor] = []
 
-    val_seeds = list(VAL_DEV_SEEDS[: max(2, min(8, n_dev * 2))])
+    n_val = int(val_n) if int(val_n) > 0 else max(2, min(8, n_dev * 2))
+    val_seeds = list(VAL_DEV_SEEDS[: min(len(VAL_DEV_SEEDS), n_val)])
     val_stream = build_t1_stream(world_tag, val_seeds, split="dev", era_len=era_len, device=device)
     best_val = -1.0
     best_genome = center.clone()
@@ -1117,7 +1150,7 @@ def train_t3_shade(
             j_rand = int(torch.randint(0, T3_DIM, (1,), generator=rng).item())
             mask = torch.rand((T3_DIM,), generator=rng) < cri
             mask[j_rand] = True
-            children[i] = torch.where(mask, mutant, xi).clamp(-12.0, 12.0)
+            children[i] = torch.where(mask, mutant, xi).clamp(-rb, rb)
 
         ch_dev = children.to(device)
         both_fit, _ = _eval_population_t3(
@@ -1448,15 +1481,20 @@ def _collect_backend_info(device: torch.device, *, backend: str, gpu_profile: st
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="T3 Route 1A: Dual-Role Slow-Vortex Memory + Advected Volumetric Echo")
+    parser.add_argument("--preset", choices=["standard", "local"], default="standard",
+                        help="'standard' (18D, K=32) or 'local' (Direction 1 anti-shortcut: K=8, max_lsyn=0.15, echo=3, raw_bound=5, val_n=16)")
     parser.add_argument("--mode", choices=["smoke", "fast", "train", "eval", "parity"], default="smoke")
     parser.add_argument("--world", choices=["mirror_s_long", "mirror_a"], default="mirror_a")
     parser.add_argument("--n-mid", type=int, default=192)
-    parser.add_argument("--k-syn", type=int, default=32)
+    parser.add_argument("--k-syn", type=int, default=0, help="Synapses per neuron (0 = preset default: 32 standard, 8 local)")
     parser.add_argument("--max-d", type=int, default=24)
-    parser.add_argument("--max-lsyn", type=float, default=0.0, help="Optional upper clamp on l_syn (0 = unclamped)")
+    parser.add_argument("--max-lsyn", type=float, default=-1.0, help="Upper clamp on l_syn (<0 = preset default: 0.0 standard, 0.15 local)")
     parser.add_argument("--fluid-substeps", type=int, default=1)
-    parser.add_argument("--echo-steps", type=int, default=2)
+    parser.add_argument("--echo-steps", type=int, default=0, help="Echo steps per READY tick (0 = preset default: 2 standard, 3 local)")
     parser.add_argument("--mid-glob-weight", type=float, default=0.0, help="Global delta leak to mid layer (0 = pure echo credit)")
+    parser.add_argument("--raw-bound", type=float, default=0.0, help="SHADE raw genome clamp (0 = preset default: 12.0 standard, 5.0 local)")
+    parser.add_argument("--val-n", type=int, default=0, help="Validation world count (0 = preset default: auto<=8 standard, 16 local)")
+    parser.add_argument("--tag-prefix", type=str, default="", help="Output file prefix (default: 't3' standard, 't3_local' local)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--gens", type=int, default=0, help="Override evolution generations (0 = preset)")
     parser.add_argument("--n-pop", type=int, default=0, help="Override population size (0 = preset)")
@@ -1468,6 +1506,14 @@ def main() -> None:
     parser.add_argument("--gpu-profile", choices=list(t3_cuda.ALL_T3_GPU_PROFILES), default="auto")
     args = parser.parse_args()
 
+    is_local = args.preset == "local"
+    args.k_syn = int(args.k_syn) if int(args.k_syn) > 0 else (8 if is_local else 32)
+    args.max_lsyn = float(args.max_lsyn) if float(args.max_lsyn) >= 0.0 else (0.15 if is_local else 0.0)
+    args.echo_steps = int(args.echo_steps) if int(args.echo_steps) > 0 else (3 if is_local else 2)
+    args.raw_bound = float(args.raw_bound) if float(args.raw_bound) > 0.0 else (5.0 if is_local else 12.0)
+    args.val_n = int(args.val_n) if int(args.val_n) > 0 else (16 if is_local else 0)
+    tag_prefix = args.tag_prefix.strip() or ("t3_local" if is_local else "t3")
+
     device = _pick_device(args.device)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1475,7 +1521,7 @@ def main() -> None:
     if args.mode == "parity":
         if device.type != "cuda":
             raise RuntimeError("--mode parity requires a CUDA GPU.")
-        print(f"=== T3 Pure-FP32 NVRTC CUDA Parity Audit + 1-Gen Bench (profile={args.gpu_profile}) ===", flush=True)
+        print(f"=== T3 Pure-FP32 NVRTC CUDA Parity Audit + 1-Gen Bench (profile={args.gpu_profile}, k_syn={args.k_syn}, echo_steps={args.echo_steps}) ===", flush=True)
         parity_rep = t3_cuda.verify_t3_cuda_parity(
             era_len=args.era_len or 80,
             n_mid=args.n_mid,
@@ -1518,8 +1564,9 @@ def main() -> None:
         )
 
         print(
-            f"=== T3 {args.mode.upper()} | world={args.world} seed={args.seed} device={device} "
-            f"backend={b_info['backend']} gens={gens} pop={n_pop}x{n_dev} era={era_len} echo_steps={args.echo_steps} ===",
+            f"=== T3 {args.mode.upper()} | preset={args.preset} world={args.world} seed={args.seed} device={device} "
+            f"backend={b_info['backend']} gens={gens} pop={n_pop}x{n_dev} era={era_len} "
+            f"k_syn={args.k_syn} max_lsyn={args.max_lsyn} echo_steps={args.echo_steps} raw_bound={args.raw_bound} val_n={args.val_n or 'auto'} ===",
             flush=True,
         )
         tr = train_t3_shade(
@@ -1528,11 +1575,12 @@ def main() -> None:
             max_lsyn=args.max_lsyn, fluid_substeps=args.fluid_substeps,
             echo_steps=args.echo_steps, mid_glob_weight=args.mid_glob_weight, device=device,
             backend=args.backend, gpu_profile=args.gpu_profile,
+            raw_bound=args.raw_bound, val_n=args.val_n,
         )
         raw_best = torch.tensor(tr["best_raw_genome"], dtype=torch.float32)
         print("Best decoded genome:", json.dumps(tr["decoded_genome"]), flush=True)
 
-        tag = f"t3_{args.mode}_{args.world}_s{args.seed}"
+        tag = f"{tag_prefix}_{args.mode}_{args.world}_s{args.seed}"
         ckpt_path = out_dir / f"{tag}.json"
         ckpt_path.write_text(
             json.dumps(

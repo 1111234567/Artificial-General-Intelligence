@@ -55,6 +55,7 @@ def resolve_jobs_count(jobs_arg: str, *, gpu_profile: str = "auto") -> int:
 
 def build_suite_jobs(
     *,
+    preset: str = "standard",
     mode: str,
     worlds: list[str],
     seeds: list[int],
@@ -68,29 +69,46 @@ def build_suite_jobs(
     n_mid: int,
     k_syn: int,
     max_d: int,
+    max_lsyn: float = -1.0,
     echo_steps: int,
     mid_glob_weight: float,
+    raw_bound: float = 0.0,
+    val_n: int = 0,
+    tag_prefix: str = "",
     python_exe: str | None = None,
 ) -> list[SuiteJob]:
     """Build deterministic list of `(world, seed)` subprocess commands."""
     py = python_exe or sys.executable
     t3_script = str(_LAB_DIR / "t3_slow_vortex.py")
+    is_local = preset == "local"
+    eff_ksyn = int(k_syn) if int(k_syn) > 0 else (8 if is_local else 32)
+    eff_lsyn = float(max_lsyn) if float(max_lsyn) >= 0.0 else (0.15 if is_local else 0.0)
+    eff_echo = int(echo_steps) if int(echo_steps) > 0 else (3 if is_local else 2)
+    eff_rbound = float(raw_bound) if float(raw_bound) > 0.0 else (5.0 if is_local else 12.0)
+    eff_valn = int(val_n) if int(val_n) > 0 else (16 if is_local else 0)
+    prefix = tag_prefix.strip() or ("t3_local" if is_local else "t3")
+
     jobs: list[SuiteJob] = []
     for world in worlds:
         for seed in seeds:
-            tag = f"t3_{mode}_{world}_s{seed}"
+            tag = f"{prefix}_{mode}_{world}_s{seed}"
             cmd = [
                 py,
                 "-B",
                 t3_script,
+                "--preset", preset,
                 "--mode", mode,
                 "--world", world,
                 "--seed", str(seed),
                 "--n-mid", str(n_mid),
-                "--k-syn", str(k_syn),
+                "--k-syn", str(eff_ksyn),
                 "--max-d", str(max_d),
-                "--echo-steps", str(echo_steps),
+                "--max-lsyn", str(eff_lsyn),
+                "--echo-steps", str(eff_echo),
                 "--mid-glob-weight", str(mid_glob_weight),
+                "--raw-bound", str(eff_rbound),
+                "--val-n", str(eff_valn),
+                "--tag-prefix", prefix,
                 "--backend", backend,
                 "--gpu-profile", gpu_profile,
                 "--device", device,
@@ -162,6 +180,8 @@ def format_suite_markdown(records: list[dict[str, Any]]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="T3 Concurrent Multi-Seed Suite Runner (Colab G4 / RTX PRO 6000)")
+    parser.add_argument("--preset", choices=["standard", "local"], default="standard",
+                        help="'standard' or 'local' (Direction 1 anti-shortcut: K=8, max_lsyn=0.15, echo=3, raw_bound=5, val_n=16)")
     parser.add_argument("--mode", choices=["fast", "train"], default="train")
     parser.add_argument("--worlds", type=str, default="mirror_a,mirror_s_long")
     parser.add_argument("--seeds", type=str, default="0,1,2")
@@ -176,11 +196,23 @@ def main() -> None:
     parser.add_argument("--n-pop", type=int, default=0)
     parser.add_argument("--era-len", type=int, default=0)
     parser.add_argument("--n-mid", type=int, default=192)
-    parser.add_argument("--k-syn", type=int, default=32)
+    parser.add_argument("--k-syn", type=int, default=0)
     parser.add_argument("--max-d", type=int, default=24)
-    parser.add_argument("--echo-steps", type=int, default=2)
+    parser.add_argument("--max-lsyn", type=float, default=-1.0)
+    parser.add_argument("--echo-steps", type=int, default=0)
     parser.add_argument("--mid-glob-weight", type=float, default=0.0)
+    parser.add_argument("--raw-bound", type=float, default=0.0)
+    parser.add_argument("--val-n", type=int, default=0)
+    parser.add_argument("--tag-prefix", type=str, default="")
     args = parser.parse_args()
+
+    is_local = args.preset == "local"
+    eff_ksyn = int(args.k_syn) if int(args.k_syn) > 0 else (8 if is_local else 32)
+    eff_lsyn = float(args.max_lsyn) if float(args.max_lsyn) >= 0.0 else (0.15 if is_local else 0.0)
+    eff_echo = int(args.echo_steps) if int(args.echo_steps) > 0 else (3 if is_local else 2)
+    eff_rbound = float(args.raw_bound) if float(args.raw_bound) > 0.0 else (5.0 if is_local else 12.0)
+    eff_valn = int(args.val_n) if int(args.val_n) > 0 else (16 if is_local else 0)
+    prefix = args.tag_prefix.strip() or ("t3_local" if is_local else "t3")
 
     worlds = _parse_csv(args.worlds)
     seeds = [int(s) for s in _parse_csv(args.seeds)]
@@ -189,6 +221,7 @@ def main() -> None:
     n_jobs = resolve_jobs_count(args.jobs, gpu_profile=args.gpu_profile)
 
     jobs = build_suite_jobs(
+        preset=args.preset,
         mode=args.mode,
         worlds=worlds,
         seeds=seeds,
@@ -200,16 +233,20 @@ def main() -> None:
         n_pop=args.n_pop,
         era_len=args.era_len,
         n_mid=args.n_mid,
-        k_syn=args.k_syn,
+        k_syn=eff_ksyn,
         max_d=args.max_d,
-        echo_steps=args.echo_steps,
+        max_lsyn=eff_lsyn,
+        echo_steps=eff_echo,
         mid_glob_weight=args.mid_glob_weight,
+        raw_bound=eff_rbound,
+        val_n=eff_valn,
+        tag_prefix=prefix,
     )
 
     gpu_label = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
     print(
-        f"=== T3 SUITE ({args.mode.upper()}) | GPU={gpu_label} | jobs={n_jobs} | total_runs={len(jobs)} "
-        f"| backend={args.backend} profile={args.gpu_profile} ===",
+        f"=== T3 SUITE ({args.preset.upper()} / {args.mode.upper()}) | GPU={gpu_label} | jobs={n_jobs} | total_runs={len(jobs)} "
+        f"| backend={args.backend} profile={args.gpu_profile} k_syn={eff_ksyn} max_lsyn={eff_lsyn} echo_steps={eff_echo} ===",
         flush=True,
     )
 
@@ -224,10 +261,12 @@ def main() -> None:
             sys.executable,
             "-B",
             str(_LAB_DIR / "t3_slow_vortex.py"),
+            "--preset", args.preset,
             "--mode", "parity",
             "--n-mid", str(args.n_mid),
-            "--k-syn", str(args.k_syn),
+            "--k-syn", str(eff_ksyn),
             "--max-d", str(args.max_d),
+            "--echo-steps", str(eff_echo),
             "--gpu-profile", args.gpu_profile,
         ]
         subprocess.run(p_cmd, check=True)
@@ -269,7 +308,8 @@ def main() -> None:
     print(f"\n=== T3 Suite Summary ({len(records)}/{len(jobs)} jobs, total wall={wall_sec:.1f}s) ===", flush=True)
     print(md, flush=True)
 
-    summary_path = out_dir / "t3_suite_summary.json"
+    summary_name = f"{prefix}_suite_summary.json"
+    summary_path = out_dir / summary_name
     summary_path.write_text(
         json.dumps(
             {

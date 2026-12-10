@@ -68,6 +68,8 @@ def test_cuda_source_generation_pure_fp32_and_balanced(
         frozen_fluid=frozen_fluid,
     )
     assert "__" not in src.replace("__constant__", "").replace("__device__", "").replace("__forceinline__", "").replace(
+        "__noinline__", ""
+    ).replace(
         "__shared__", ""
     ).replace("__global__", "").replace("__restrict__", "").replace("__launch_bounds__", "").replace(
         "__syncthreads", ""
