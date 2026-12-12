@@ -75,6 +75,7 @@ def build_suite_jobs(
     mid_glob_weight: float,
     raw_bound: float = 0.0,
     val_n: int = 0,
+    log_every: int = 0,
     tag_prefix: str = "",
     python_exe: str | None = None,
 ) -> list[SuiteJob]:
@@ -122,6 +123,8 @@ def build_suite_jobs(
                 cmd.extend(["--n-pop", str(n_pop)])
             if era_len > 0:
                 cmd.extend(["--era-len", str(era_len)])
+            if log_every > 0:
+                cmd.extend(["--log-every", str(log_every)])
             jobs.append(
                 SuiteJob(
                     world=world,
@@ -185,7 +188,7 @@ def main() -> None:
     parser.add_argument("--preset", choices=["standard", "local"], default="standard",
                         help="'standard' or 'local' (Direction 1 anti-shortcut: K=8, max_lsyn=0.15, echo=3, raw_bound=5, val_n=16)")
     parser.add_argument("--optimizer", choices=["shade", "ga"], default="shade",
-                        help="Evolution optimizer: 'shade' or 'ga' (4-Island Global+Local meta4i_v2 GA)")
+                        help="Evolution optimizer: 'shade' or 'ga' (Zero-SA, Zero-Score-Prior 4-Island meta4i_v3 GA)")
     parser.add_argument("--mode", choices=["fast", "train"], default="train")
     parser.add_argument("--worlds", type=str, default="mirror_a,mirror_s_long")
     parser.add_argument("--seeds", type=str, default="0,1,2")
@@ -195,10 +198,12 @@ def main() -> None:
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--out-dir", type=str, default=str(_LAB_DIR / "runs"))
     parser.add_argument("--skip-parity", action="store_true")
+    parser.add_argument("--resume", action="store_true", help="Skip completed jobs whose JSON already contains ablations")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--gens", type=int, default=0)
     parser.add_argument("--n-pop", type=int, default=0)
     parser.add_argument("--era-len", type=int, default=0)
+    parser.add_argument("--log-every", type=int, default=0)
     parser.add_argument("--n-mid", type=int, default=192)
     parser.add_argument("--k-syn", type=int, default=0)
     parser.add_argument("--max-d", type=int, default=24)
@@ -245,6 +250,7 @@ def main() -> None:
         mid_glob_weight=args.mid_glob_weight,
         raw_bound=eff_rbound,
         val_n=eff_valn,
+        log_every=args.log_every,
         tag_prefix=prefix,
     )
 
@@ -277,7 +283,17 @@ def main() -> None:
         subprocess.run(p_cmd, check=True)
 
     t0 = time.perf_counter()
-    pending = list(jobs)
+    pending: list[SuiteJob] = []
+    for job in jobs:
+        if args.resume and job.json_path.is_file():
+            try:
+                ex = json.loads(job.json_path.read_text(encoding="utf-8"))
+                if ex.get("ablations") is not None:
+                    print(f"[SKIP] {job.tag} (completed JSON with ablations already exists)", flush=True)
+                    continue
+            except Exception:
+                pass
+        pending.append(job)
     running: list[tuple[SuiteJob, subprocess.Popen[bytes], Any, float]] = []
     failed: list[tuple[str, int]] = []
 

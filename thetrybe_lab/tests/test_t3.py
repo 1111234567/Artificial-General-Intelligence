@@ -313,8 +313,87 @@ def test_t3_local_meta4i_ga_cli_and_invariants(tmp_path: Path) -> None:
     payload = json.loads(ckpt_path.read_text(encoding="utf-8"))
     assert payload["config"]["optimizer"] == "ga"
     assert payload["train"]["optimizer"] == "ga"
-    assert payload["train"]["ga_version"] == "meta4i_v2"
+    assert payload["train"]["ga_version"] == "meta4i_v3"
     assert float(payload["train"]["decoded_genome"]["l_syn"]) <= 0.15 + 1e-6
     assert max(abs(float(x)) for x in payload["train"]["best_raw_genome"]) <= 5.0 + 1e-6
     assert payload["ablations"] is not None
+    for row in payload["train"]["trace"]:
+        assert "boltz_acc" not in row and "t_temp" not in row
+        assert "div_acc" in row and "newc_acc" in row
+
+
+def test_t3_meta4i_v3_zero_sa_affine_invariance_and_resume(tmp_path: Path) -> None:
+    import t3_meta_ga
+
+    # 1. Layer 4 Top-Half Farthest-Point Diversity must NEVER pick bottom-half garbage
+    rng_sel = torch.Generator(device="cpu").manual_seed(77)
+    scale_std = torch.ones((t3.T3_DIM,), dtype=torch.float32)
+    cands = []
+    for i in range(24):
+        x = torch.zeros((t3.T3_DIM,), dtype=torch.float32)
+        if i < 16:
+            x[0] = float(i) * 0.25
+            sc = 10.0 - 0.1 * float(i)
+        else:
+            # Far away in genotype space, but bottom-half garbage scores
+            x[0] = 100.0 + float(i)
+            sc = -100.0 - float(i)
+        cands.append({"x": x, "ema": sc, "last": sc, "age": 1 if i < 6 else 0, "rank_sc": sc})
+    kept, stats = t3_meta_ga.ga_select_island_survivors_v3(
+        cands,
+        target_n=8,
+        gen_idx=5,
+        scale_std=scale_std,
+        rng=rng_sel,
+        elite_frac=0.5,
+        newcomer_frac=0.0,
+        diversity_frac=0.5,
+    )
+    assert len(kept) == 8
+    assert stats["div_acc"] == 4
+    assert all(float(e["last"]) > 0.0 for e in kept), "Layer 4 must stay strictly within upper half"
+
+    # 2. Exact affine invariance under 1000 * f(x) + 500 AND atomic mid-run resume parity
+    target = torch.linspace(-1.5, 1.5, t3.T3_DIM, dtype=torch.float32)
+
+    def _raw_obj(xs: torch.Tensor) -> torch.Tensor:
+        return -((xs - target[None, :]) ** 2).mean(dim=-1)
+
+    def _fmt(g: torch.Tensor) -> dict[str, float | int]:
+        return t3.format_decoded_t3_genome(g, max_d=24, max_lsyn=0.15)
+
+    def _run_affine(a: float, b: float, gens: int, state_out: Path | None = None) -> dict:
+        return t3_meta_ga.run_t3_meta4i_ga(
+            train_seed=3,
+            evo_gens=gens,
+            n_pop=32,
+            n_dev=2,
+            raw_bound=5.0,
+            max_lsyn=0.15,
+            max_d=24,
+            eval_dev_fn=lambda xs, g: a * _raw_obj(xs) + b,
+            eval_val_fn=lambda xs: (a * _raw_obj(xs) + b, {"curl_rms": 0.1, "v_norm_mean": 0.2, "echo_v_rms": 0.3}),
+            format_decoded_fn=_fmt,
+            log_every=2,
+            state_out=state_out,
+        )
+
+    r_base = _run_affine(1.0, 0.0, gens=4)
+    r_aff = _run_affine(1000.0, 500.0, gens=4)
+    g_base = torch.tensor(r_base["best_raw_genome"], dtype=torch.float32)
+    g_aff = torch.tensor(r_aff["best_raw_genome"], dtype=torch.float32)
+    assert float((g_base - g_aff).abs().max().item()) < 1e-5
+    assert abs(float(r_aff["best_val_score"]) - (1000.0 * float(r_base["best_val_score"]) + 500.0)) < 1e-2
+    assert r_base["trace"][-1]["max_stag"] == r_aff["trace"][-1]["max_stag"]
+    assert abs(float(r_base["trace"][-1]["step_scale"]) - float(r_aff["trace"][-1]["step_scale"])) < 1e-6
+
+    # 3. Mid-run atomic checkpoint + resume equals uninterrupted run
+    st_file = tmp_path / "t3_meta4i_v3_state.pt"
+    _run_affine(1.0, 0.0, gens=2, state_out=st_file)
+    assert st_file.is_file()
+    r_res = _run_affine(1.0, 0.0, gens=4, state_out=st_file)
+    g_res = torch.tensor(r_res["best_raw_genome"], dtype=torch.float32)
+    assert float((g_base - g_res).abs().max().item()) < 1e-6
+    assert abs(float(r_base["best_val_score"]) - float(r_res["best_val_score"])) < 1e-6
+
 

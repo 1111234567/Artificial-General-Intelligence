@@ -1,21 +1,23 @@
-"""Self-contained 4-Island Global+Local Metaheuristic GA (`meta4i_v2`) for T3 18D Dual-Role Genomes.
+"""Self-contained 4-Island Zero-SA, Zero-Score-Prior Metaheuristic GA (`meta4i_v3`) for T3 18D Dual-Role Genomes.
 
-Zero-prior wide Latin Hypercube initialization + 4-island ring migration + 4-track breeding:
-  - Track A: Functional-block BLX-0.50 crossover + gentle local Gaussian refinement
-  - Track B: Clamped current-to-pbest/1 differential evolution directional jump
-  - Track C: Pure-parent truncated Cauchy heavy-tail cross-basin jump
-  - Track D: Wide-LHS global immigrants + island-box Opposition-Based Learning (OBL) reflection
-
-Survivor selection uses 4-layer noise-robust gating calibrated to T3's `[0, 1]` `late3_mean_acc` scale:
-  - Verified multi-gen hard elitism (`12.5%`)
-  - Newcomer exploration protection (`8.3%`)
-  - Probabilistic `k=3` tournament with mild LCB on 1-eval offspring
-  - Scale-normalized Boltzmann inferior acceptance + dead-island soft restart
+Clean upgrade over `meta4i_v2`:
+  1. ZERO Simulated Annealing / ZERO Boltzmann losers — Layer 4 uses Top-Half Farthest-Point
+     Diversity (`12.5%` slots, picked strictly from the upper half of remaining valid candidates
+     in `scale_std`-normalized genotype space).
+  2. ZERO Score/Task Priors — strictly invariant to any positive affine score transform `a * f(x) + b`
+     (`a > 0`): scale-free IQR mild newcomer conservatism (`0.15 * IQR`), scale-free stagnation watermark
+     (`ref_ema + 0.12 * IQR`, no one-way ratchet, no hardcoded `0.25` / `0.275` floor), and `best_val = -inf`.
+  3. Preserves fast breakthrough pivoting (`alpha_min = 0.25`, no `age >= 1` LCB lag), permanent verified
+     (`age >= 3`) Hall of Fame, ring migration every 10 gens, 4-track exploration (functional-block BLX-0.50,
+     clamped current-to-pbest/1 DE, 1-2-block truncated Cauchy, wide-LHS + island-box OBL), and atomic
+     checkpoint resume (`state_out`) for long Colab L4 runs.
 """
 
 from __future__ import annotations
 
 import math
+import os
+from pathlib import Path
 import time
 from typing import Any, Callable
 
@@ -77,11 +79,23 @@ def sample_wide_lhs(n: int, low: torch.Tensor, high: torch.Tensor, *, rng: torch
     return out
 
 
+def _robust_score_scale(vals: list[float]) -> float:
+    """Affine-equivariant robust score dispersion (IQR, falling back to 0.5*range when tied)."""
+    if len(vals) < 2:
+        return 0.0
+    arr = np.asarray(vals, dtype=np.float64)
+    q25, q75 = np.percentile(arr, [25.0, 75.0])
+    iqr = float(q75 - q25)
+    if iqr > 0.0:
+        return iqr
+    return 0.5 * float(arr.max() - arr.min())
+
+
 def _tourn_pick(
     pool: list[dict[str, Any]],
     *,
     k: int = 3,
-    probs: tuple[float, float, float] = (0.85, 0.10, 0.05),
+    probs: tuple[float, float, float] = (0.75, 0.20, 0.05),
     rng: torch.Generator,
     exclude_idx: int | None = None,
 ) -> tuple[int, dict[str, Any]]:
@@ -213,31 +227,65 @@ def _obl_reflect(
     return mid + u * (refl - mid)
 
 
-def _select_island(
+def _clone_ent(e: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "x": e["x"].to(dtype=torch.float32).clone(),
+        "ema": float(e["ema"]),
+        "last": float(e["last"]),
+        "age": int(e["age"]),
+        "rank_sc": float(e["rank_sc"]),
+    }
+
+
+def ga_select_island_survivors_v3(
     candidates: list[dict[str, Any]],
     *,
     target_n: int,
     gen_idx: int,
-    evo_gens: int,
-    stagnation: int,
+    scale_std: torch.Tensor | None = None,
     rng: torch.Generator,
-) -> tuple[list[dict[str, Any]], dict[str, float | int]]:
-    valid = [c for c in candidates if math.isfinite(float(c["last"])) and float(c["last"]) > -1e4]
+    elite_frac: float = 0.125,
+    diversity_frac: float = 0.125,
+    newcomer_frac: float = 0.0833,
+    tournament_k: int = 3,
+    dedup_tol: float = 1e-4,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Zero-SA, zero-score-prior 4-layer island survivor selection (`meta4i_v3`).
+
+    Layer 1: Hard verified elitism (`age >= 1`, top `12.5%` by `ema` — immediate pivot on breakthroughs).
+    Layer 2: Qualified newcomer slots (`age == 0`, top `8.3%` by `last` strictly >= pool median).
+    Layer 3: Rank-based probabilistic `k=3` tournament (`75%/20%/5%`) for `~66.7%` of slots.
+    Layer 4: Top-Half Farthest-Point Diversity (`12.5%` slots) — picks the most genotypically distinct
+             candidates strictly from the UPPER HALF of remaining valid candidates in `scale_std`-normalized
+             space (replaces Boltzmann SA with zero temperature, zero garbage losers, 100% affine invariance).
+    """
+    valid = [
+        c for c in candidates
+        if math.isfinite(float(c["last"])) and bool(torch.isfinite(c["x"]).all().item())
+    ]
     if not valid:
-        return [], {"t_temp": 0.02, "boltz_acc": 0, "newc_acc": 0}
+        return [], {"newc_acc": 0, "div_acc": 0, "n_valid": 0}
     valid.sort(key=lambda e: float(e["rank_sc"]), reverse=True)
 
     unique_valid: list[dict[str, Any]] = []
     for ent in valid:
-        if all(float(torch.norm(ent["x"] - k["x"], p=2).item()) > 1e-4 for k in unique_valid):
+        if all(float(torch.norm(ent["x"] - k["x"], p=2).item()) > float(dedup_tol) for k in unique_valid):
             unique_valid.append(ent)
     pool = list(unique_valid)
     t_n = max(2, int(target_n))
-    n_elite = min(t_n, max(1, int(round(0.125 * t_n))))
-    n_newc = min(max(0, t_n - n_elite), max(1, int(round(0.0833 * t_n)))) if (gen_idx > 0 and t_n >= 6) else 0
-    n_inf = min(max(0, t_n - n_elite - n_newc), max(1, int(round(0.125 * t_n)))) if t_n >= 6 else 0
-    n_tourn = max(0, t_n - n_elite - n_newc - n_inf)
+    if len(pool) < t_n:
+        for ent in valid:
+            if len(pool) >= t_n:
+                break
+            if ent not in pool:
+                pool.append(ent)
 
+    n_elite = min(t_n, max(1, int(round(float(elite_frac) * t_n))))
+    n_newc = min(max(0, t_n - n_elite), max(1, int(round(float(newcomer_frac) * t_n)))) if (float(newcomer_frac) > 0.0 and gen_idx > 0 and t_n >= 6) else 0
+    n_div = min(max(0, t_n - n_elite - n_newc), max(1, int(round(float(diversity_frac) * t_n)))) if (float(diversity_frac) > 0.0 and gen_idx > 0 and t_n >= 6) else 0
+    n_tourn = max(0, t_n - n_elite - n_newc - n_div)
+
+    # Layer 1: Hard verified elitism (`age >= 1` ranked directly by EMA)
     verified = sorted([e for e in pool if int(e["age"]) >= 1], key=lambda e: float(e["ema"]), reverse=True)
     selected: list[dict[str, Any]] = []
     chosen_ids: set[int] = set()
@@ -252,59 +300,68 @@ def _select_island(
             chosen_ids.add(id(ent))
     rem = [e for e in pool if id(e) not in chosen_ids]
 
+    # Layer 2: Qualified newcomer exploration slots (strictly >= pool median)
     newc_acc = 0
     if n_newc > 0 and rem:
-        newcs = sorted([e for e in rem if int(e["age"]) == 0], key=lambda e: float(e["last"]), reverse=True)
+        med_last = float(np.median([float(e["last"]) for e in pool]))
+        newcs = sorted(
+            [e for e in rem if int(e["age"]) == 0 and float(e["last"]) >= med_last],
+            key=lambda e: float(e["last"]),
+            reverse=True,
+        )
         for ent in newcs[:n_newc]:
             selected.append(ent)
             chosen_ids.add(id(ent))
             newc_acc += 1
         rem = [e for e in rem if id(e) not in chosen_ids]
 
+    # Layer 3: Rank-based probabilistic k=3 tournament (75/20/5)
+    k_eff_cfg = max(2, int(tournament_k))
     for _ in range(n_tourn):
         if not rem:
             break
-        pi, pe = _tourn_pick(rem, k=3, rng=rng)
+        pi, pe = _tourn_pick(rem, k=k_eff_cfg, rng=rng)
         selected.append(pe)
         rem.pop(pi)
 
-    top_sc = [float(e["rank_sc"]) for e in pool[: max(2, len(pool) // 2)]]
-    sigma_pop = float(np.std(top_sc)) if len(top_sc) >= 2 else 0.015
-    prog = float(gen_idx) / float(max(1, int(evo_gens)))
-    tau_eff = min(2.2, (0.55 + 1.15 * max(0.0, min(1.0, 1.0 - prog))) * (1.0 + 0.04 * min(20, int(stagnation))))
-    t_eff = max(0.008, tau_eff * max(sigma_pop, 0.01))
-    s_ref = min((float(e["rank_sc"]) for e in selected), default=0.0)
-    boltz_acc = 0
-    if rem and len(selected) < t_n:
-        kept: set[int] = set()
-        for ri in torch.randperm(len(rem), generator=rng).tolist():
-            if len(selected) >= t_n:
+    # Layer 4: Top-Half Farthest-Point Diversity (zero SA, zero temperature, zero bottom-half garbage)
+    div_acc = 0
+    if n_div > 0 and rem and selected:
+        rem.sort(key=lambda e: float(e["rank_sc"]), reverse=True)
+        top_n = max(n_div, (len(rem) + 1) // 2)
+        cand_div = rem[:top_n]
+        inv_s = (1.0 / scale_std.clamp_min(1e-6)) if scale_std is not None else None
+        sel_vecs = torch.stack([e["x"] for e in selected], dim=0)
+        cand_vecs = torch.stack([e["x"] for e in cand_div], dim=0)
+        if inv_s is not None:
+            sel_vecs = sel_vecs * inv_s[None, :]
+            cand_vecs = cand_vecs * inv_s[None, :]
+        min_d = torch.cdist(cand_vecs, sel_vecs, p=2).min(dim=1).values
+        picked_local: set[int] = set()
+        for _ in range(min(n_div, len(cand_div))):
+            if picked_local:
+                for pl in picked_local:
+                    min_d[pl] = -1.0
+            best_loc = int(torch.argmax(min_d).item())
+            if best_loc in picked_local:
                 break
-            ds = min(0.0, float(rem[ri]["rank_sc"]) - s_ref)
-            if float(torch.rand((), generator=rng).item()) < math.exp(max(-60.0, ds / max(1e-6, t_eff))):
-                selected.append(rem[ri])
-                kept.add(ri)
-                boltz_acc += 1
-        rem = [e for i, e in enumerate(rem) if i not in kept]
+            picked_local.add(best_loc)
+            selected.append(cand_div[best_loc])
+            div_acc += 1
+            new_d = torch.norm(cand_vecs - cand_vecs[best_loc][None, :], p=2, dim=-1)
+            min_d = torch.minimum(min_d, new_d)
+        picked_ids = {id(cand_div[pl]) for pl in picked_local}
+        rem = [e for e in rem if id(e) not in picked_ids]
 
     while len(selected) < t_n and rem:
-        pi, pe = _tourn_pick(rem, k=3, rng=rng)
+        pi, pe = _tourn_pick(rem, k=k_eff_cfg, rng=rng)
         selected.append(pe)
         rem.pop(pi)
-    while len(selected) < t_n:
+    while len(selected) < t_n and selected:
         src = selected[len(selected) % len(selected)]
-        selected.append(dict(src, x=src["x"].clone()))
-    return selected[:t_n], {"t_temp": round(t_eff, 4), "boltz_acc": boltz_acc, "newc_acc": newc_acc}
+        selected.append(_clone_ent(src))
 
-
-def _clone_ent(e: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "x": e["x"].to(dtype=torch.float32).clone(),
-        "ema": float(e["ema"]),
-        "last": float(e["last"]),
-        "age": int(e["age"]),
-        "rank_sc": float(e["rank_sc"]),
-    }
+    return selected[:t_n], {"newc_acc": int(newc_acc), "div_acc": int(div_acc), "n_valid": len(valid)}
 
 
 def run_t3_meta4i_ga(
@@ -319,14 +376,18 @@ def run_t3_meta4i_ga(
     eval_dev_fn: Callable[[torch.Tensor, int], torch.Tensor],
     eval_val_fn: Callable[[torch.Tensor], tuple[torch.Tensor, dict[str, float]]],
     format_decoded_fn: Callable[[torch.Tensor], dict[str, Any]],
+    log_every: int = 5,
+    state_out: Path | None = None,
+    resume_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run 4-Island Global+Local Metaheuristic GA (`meta4i_v2`) for T3 returning exact T3 train schema."""
+    """Run 4-Island Zero-SA, Zero-Score-Prior Metaheuristic GA (`meta4i_v3`) for T3 returning exact T3 train schema."""
     rng = torch.Generator(device="cpu").manual_seed(int(train_seed) * 7919 + 42)
     t0 = time.perf_counter()
 
     rb = max(0.5, float(raw_bound))
     low, high = make_wide_t3_bounds(raw_bound=rb, max_lsyn=max_lsyn)
     scale_std = ((high - low) / 6.0).clamp_min(1e-3)
+    inv_sc = 1.0 / scale_std.clamp_min(1e-6)
 
     pop_size = max(4, int(n_pop))
     eff_islands = 4 if pop_size >= 32 else (2 if pop_size >= 16 else 1)
@@ -337,55 +398,131 @@ def run_t3_meta4i_ga(
     def _clamp_vec(v: torch.Tensor) -> torch.Tensor:
         return v.to(dtype=torch.float32).clamp(-rb, rb)
 
-    # Gen-0 wide LHS across 2*pop_size initial candidates
-    x0 = sample_wide_lhs(n_total, low, high, rng=rng).clamp(-rb, rb)
-    sc0 = eval_dev_fn(x0, 0).detach().cpu().to(dtype=torch.float32)
+    # Optional atomic resume from compatible `meta4i_v3` state checkpoint
+    resumed_st: dict[str, Any] | None = None
+    if state_out is not None and state_out.is_file():
+        st_cand = torch.load(state_out, map_location="cpu", weights_only=False)
+        meta_ok = True
+        if resume_meta:
+            for mk, mv in resume_meta.items():
+                if st_cand.get(mk) != mv:
+                    meta_ok = False
+                    break
+        if (
+            meta_ok
+            and st_cand.get("ga_version") == "meta4i_v3"
+            and int(st_cand.get("train_seed", -1)) == int(train_seed)
+            and int(st_cand.get("n_pop", -1)) == pop_size
+            and int(st_cand.get("n_islands", -1)) == eff_islands
+            and abs(float(st_cand.get("raw_bound", -1.0)) - rb) < 1e-6
+            and abs(float(st_cand.get("max_lsyn", -1.0)) - float(max_lsyn)) < 1e-6
+            and int(st_cand.get("max_d", -1)) == int(max_d)
+        ):
+            resumed_st = st_cand
 
-    islands: list[list[dict[str, Any]]] = []
-    isl_best_ema: list[float] = []
-    isl_stag: list[int] = []
-    isl_step: list[float] = []
-    cur = 0
-    for sz in isl_sizes:
-        seg = [
-            {"x": x0[cur + j].clone(), "ema": float(sc0[cur + j].item()), "last": float(sc0[cur + j].item()), "age": 0, "rank_sc": float(sc0[cur + j].item())}
-            for j in range(2 * sz)
-        ]
-        cur += 2 * sz
-        kept, _ = _select_island(seg, target_n=sz, gen_idx=0, evo_gens=evo_gens, stagnation=0, rng=rng)
-        islands.append(kept[:sz])
-        isl_best_ema.append(0.25)
-        isl_stag.append(0)
-        isl_step.append(1.0)
+    if resumed_st is not None:
+        islands = [[_clone_ent(e) for e in isl] for isl in resumed_st["islands"]]
+        isl_ref_ema = [float(x) for x in resumed_st["isl_ref_ema"]]
+        isl_stag = [int(x) for x in resumed_st["isl_stag"]]
+        isl_step = [float(x) for x in resumed_st["isl_step"]]
+        hof = [(float(sc_h), g_h.clone()) for sc_h, g_h in resumed_st["hof"]]
+        hof_ver = [(float(sc_h), g_h.clone()) for sc_h, g_h in resumed_st["hof_ver"]]
+        best_val = float(resumed_st["best_val"])
+        best_genome = resumed_st["best_genome"].to(dtype=torch.float32).clone()
+        trace = list(resumed_st["trace"])
+        gen_times = [float(x) for x in resumed_st.get("gen_times", [])]
+        elapsed_prev = float(resumed_st.get("elapsed_sec", 0.0))
+        rng.set_state(resumed_st["rng_state"])
+        start_gen = int(resumed_st["last_gen"]) + 1
+        print(
+            f"[META4I-GA] meta4i_v3 RESUMED from gen {start_gen - 1}/{evo_gens} | islands={eff_islands} "
+            f"pop={pop_size}+off={pop_size}={n_total} rb={rb:.1f} | best_val={best_val:.4f}",
+            flush=True,
+        )
+    else:
+        # Gen-0 wide LHS across 2*pop_size initial candidates
+        x0 = sample_wide_lhs(n_total, low, high, rng=rng).clamp(-rb, rb)
+        sc0 = eval_dev_fn(x0, 0).detach().cpu().to(dtype=torch.float32)
 
-    hof: list[tuple[float, torch.Tensor]] = []
-    b0 = int(torch.argmax(sc0).item())
-    hof.append((float(sc0[b0].item()), x0[b0].clone()))
+        islands = []
+        isl_ref_ema = [-math.inf for _ in range(eff_islands)]
+        isl_stag = [0 for _ in range(eff_islands)]
+        isl_step = [1.0 for _ in range(eff_islands)]
+        cur = 0
+        for sz in isl_sizes:
+            seg = [
+                {
+                    "x": x0[cur + j].clone(),
+                    "ema": float(sc0[cur + j].item()),
+                    "last": float(sc0[cur + j].item()),
+                    "age": 0,
+                    "rank_sc": float(sc0[cur + j].item()),
+                }
+                for j in range(2 * sz)
+            ]
+            cur += 2 * sz
+            kept, _ = ga_select_island_survivors_v3(seg, target_n=sz, gen_idx=0, scale_std=scale_std, rng=rng)
+            if len(kept) < sz:
+                fb = sample_wide_lhs(sz - len(kept), low, high, rng=rng).clamp(-rb, rb)
+                for kf in range(fb.shape[0]):
+                    kept.append({"x": fb[kf].clone(), "ema": float("nan"), "last": float("nan"), "age": -1, "rank_sc": float("-inf")})
+            islands.append(kept[:sz])
 
-    best_val = -1.0
-    best_genome = x0[b0].clone()
-    trace: list[dict[str, Any]] = []
+        hof = []
+        hof_ver = []
+        finite0 = torch.isfinite(sc0)
+        b0 = int(torch.argmax(torch.where(finite0, sc0, torch.full_like(sc0, float("-inf")))).item())
+        if bool(finite0[b0].item()):
+            hof.append((float(sc0[b0].item()), x0[b0].clone()))
 
-    print(
-        f"[META4I-GA] islands={eff_islands} pop={pop_size}+off={pop_size}={n_total} "
-        f"rb={rb:.1f} | gen0 max={float(sc0.max().item()):.4f} med={float(torch.median(sc0).item()):.4f}",
-        flush=True,
-    )
+        best_val = -math.inf
+        best_genome = x0[b0].clone()
+        trace = []
+        gen_times = []
+        elapsed_prev = 0.0
+        start_gen = 1
 
-    for gen in range(1, int(evo_gens) + 1):
+        sc0_fin = sc0[finite0]
+        sc0_max = float(sc0_fin.max().item()) if sc0_fin.numel() > 0 else float("nan")
+        sc0_med = float(torch.median(sc0_fin).item()) if sc0_fin.numel() > 0 else float("nan")
+        print(
+            f"[META4I-GA] meta4i_v3 zero_SA zero_score_prior | islands={eff_islands} pop={pop_size}+off={pop_size}={n_total} "
+            f"rb={rb:.1f} | gen0 max={sc0_max:.4f} med={sc0_med:.4f}",
+            flush=True,
+        )
+
+    for gen in range(start_gen, int(evo_gens) + 1):
         tg0 = time.perf_counter()
 
-        # Ring migration every 10 gens
+        # Ring migration every 10 gens (top 2 verified elites with scale_std-normalized dedup)
         if eff_islands > 1 and gen > 1 and (gen % 10 == 0):
-            migs = [
-                [_clone_ent(e) for e in sorted(isl, key=lambda z: float(z["ema"]), reverse=True)[:2]]
-                for isl in islands
-            ]
+            migs: list[list[dict[str, Any]]] = []
+            for isl in islands:
+                ver_m = sorted(
+                    [e for e in isl if int(e["age"]) >= 1 and math.isfinite(float(e["last"]))],
+                    key=lambda z: float(z["ema"]),
+                    reverse=True,
+                )
+                if not ver_m:
+                    ver_m = sorted(
+                        [e for e in isl if math.isfinite(float(e["last"]))],
+                        key=lambda z: float(z["rank_sc"]),
+                        reverse=True,
+                    )
+                migs.append([_clone_ent(e) for e in ver_m[:2]])
             for ii in range(eff_islands):
+                src_m = migs[(ii - 1) % eff_islands]
+                if not src_m:
+                    continue
                 islands[ii].sort(key=lambda z: float(z["rank_sc"]), reverse=True)
-                for km, m in enumerate(migs[(ii - 1) % eff_islands]):
-                    if len(islands[ii]) > km + 2:
-                        islands[ii][-(km + 1)] = m
+                rep_slot = len(islands[ii]) - 1
+                min_keep = min(4, max(1, len(islands[ii]) // 2))
+                for m in src_m:
+                    if rep_slot <= min_keep:
+                        break
+                    if all(float(torch.norm((m["x"] - ex["x"]) * inv_sc, p=2).item()) > 1e-2 for ex in islands[ii][:rep_slot]):
+                        islands[ii][rep_slot] = m
+                        rep_slot -= 1
 
         parent_blocks: list[torch.Tensor] = []
         offspring_blocks: list[torch.Tensor] = []
@@ -393,14 +530,16 @@ def run_t3_meta4i_ga(
             sz = isl_sizes[ii]
             p_stack = torch.stack([e["x"] for e in isl], dim=0)
             parent_blocks.append(p_stack)
-            v_isl = sorted(isl, key=lambda e: float(e["rank_sc"]), reverse=True)
+
+            v_isl = [e for e in isl if math.isfinite(float(e["last"]))] or list(isl)
+            v_isl.sort(key=lambda e: float(e["rank_sc"]), reverse=True)
             v_stack = torch.stack([e["x"] for e in v_isl], dim=0)
             box_lo = torch.minimum(low, v_stack.min(dim=0).values)
             box_hi = torch.maximum(high, v_stack.max(dim=0).values)
 
             stag = int(isl_stag[ii])
             step_s = float(isl_step[ii])
-            p_a, p_b, p_c, p_d = (0.20, 0.20, 0.38, 0.22) if stag >= 10 else (0.35, 0.25, 0.25, 0.15)
+            p_a, p_b, p_c, p_d = (0.22, 0.20, 0.38, 0.20) if stag >= 10 else (0.35, 0.25, 0.25, 0.15)
             n_d = max(1, int(round(sz * p_d))) if sz >= 4 else 0
             n_imm = max(1, n_d // 2) if n_d > 0 else 0
             imm_pool = sample_wide_lhs(max(1, n_imm), low, high, rng=rng).clamp(-rb, rb)
@@ -421,14 +560,27 @@ def run_t3_meta4i_ga(
                     loc_m = 0.20 if stag < 12 else 0.30
                     ch = _mutate_local(ch, scale_std=scale_std, scale_mult=loc_m, rng=rng)
                 elif u_tr < ((p_a + p_b) / max(1e-6, p_a + p_b + p_c)):
-                    _, ec = _tourn_pick(v_isl, k=2, rng=rng)
+                    i_cur, ec = _tourn_pick(v_isl, k=2, rng=rng)
                     ep = v_isl[int(torch.randint(0, min(pbest_k, len(v_isl)), (1,), generator=rng).item())]
-                    r1 = v_isl[int(torch.randint(0, len(v_isl), (1,), generator=rng).item())]
-                    r2 = v_isl[int(torch.randint(0, len(v_isl), (1,), generator=rng).item())]
-                    ch = _de_step(ec["x"], ep["x"], r1["x"], r2["x"], scale_std=scale_std, step_mult=min(1.5, step_s), rng=rng)
+                    r1_i = int(torch.randint(0, len(v_isl), (1,), generator=rng).item())
+                    if len(v_isl) >= 2 and r1_i == i_cur:
+                        r1_i = (r1_i + 1) % len(v_isl)
+                    r2_i = int(torch.randint(0, len(v_isl), (1,), generator=rng).item())
+                    if len(v_isl) >= 3:
+                        for _ in range(6):
+                            if r2_i != i_cur and r2_i != r1_i:
+                                break
+                            r2_i = int(torch.randint(0, len(v_isl), (1,), generator=rng).item())
+                    ch = _de_step(
+                        ec["x"], ep["x"], v_isl[r1_i]["x"], v_isl[r2_i]["x"],
+                        scale_std=scale_std, step_mult=min(1.5, step_s), rng=rng,
+                    )
                 else:
                     _, ep = _tourn_pick(v_isl, k=3, rng=rng)
-                    ch = _cauchy_jump(ep["x"], block_slices=T3_BLOCK_SLICES, scale_std=scale_std, step_mult=min(1.8, step_s), rng=rng)
+                    ch = _cauchy_jump(
+                        ep["x"], block_slices=T3_BLOCK_SLICES,
+                        scale_std=scale_std, step_mult=min(1.8, step_s), rng=rng,
+                    )
                 off_l.append(_clamp_vec(ch))
             offspring_blocks.append(torch.stack(off_l, dim=0))
 
@@ -436,84 +588,145 @@ def run_t3_meta4i_ga(
         scores = eval_dev_fn(cand_x, gen).detach().cpu().to(dtype=torch.float32)
 
         p_off, o_off = 0, pop_size
-        restarts = 0
+        tot_newc = 0
+        tot_div = 0
         for ii, sz in enumerate(isl_sizes):
             isl = islands[ii]
+            par_valid_sc = [float(scores[p_off + j].item()) for j in range(sz) if math.isfinite(float(scores[p_off + j].item()))]
+            off_valid_sc = [float(scores[o_off + j].item()) for j in range(sz) if math.isfinite(float(scores[o_off + j].item()))]
+            isl_iqr = _robust_score_scale(par_valid_sc + off_valid_sc)
+
             joint: list[dict[str, Any]] = []
             for j in range(sz):
                 sp = float(scores[p_off + j].item())
                 if math.isfinite(sp):
                     oe = isl[j]
-                    na = int(oe["age"]) + 1
-                    al = max(0.25, 1.0 / float(na + 1))
-                    em = (1.0 - al) * float(oe["ema"]) + al * sp
-                    joint.append({"x": oe["x"].clone(), "ema": em, "last": sp, "age": na, "rank_sc": em})
+                    old_age = int(oe["age"])
+                    if old_age < 0 or not math.isfinite(float(oe["ema"])):
+                        na = 0
+                        em = sp
+                        rsc = sp - 0.15 * isl_iqr
+                    else:
+                        na = old_age + 1
+                        al = max(0.25, 1.0 / float(na + 1))
+                        em = (1.0 - al) * float(oe["ema"]) + al * sp
+                        rsc = em
+                    joint.append({"x": oe["x"].clone(), "ema": em, "last": sp, "age": na, "rank_sc": rsc})
             for j in range(sz):
                 sj = float(scores[o_off + j].item())
                 if math.isfinite(sj):
-                    joint.append({"x": offspring_blocks[ii][j].clone(), "ema": sj, "last": sj, "age": 0, "rank_sc": sj - 0.006})
+                    # Scale-free mild newcomer conservatism (0.15 * IQR, zero lag once age >= 1)
+                    joint.append({"x": offspring_blocks[ii][j].clone(), "ema": sj, "last": sj, "age": 0, "rank_sc": sj - 0.15 * isl_iqr})
             p_off += sz
             o_off += sz
 
-            new_isl, _ = _select_island(joint, target_n=sz, gen_idx=gen, evo_gens=evo_gens, stagnation=isl_stag[ii], rng=rng)
+            new_isl, st_i = ga_select_island_survivors_v3(joint, target_n=sz, gen_idx=gen, scale_std=scale_std, rng=rng)
             if new_isl:
                 islands[ii] = new_isl
+            tot_newc += int(st_i["newc_acc"])
+            tot_div += int(st_i["div_acc"])
 
-            ver_i = [e for e in islands[ii] if int(e["age"]) >= 2] or [e for e in islands[ii] if int(e["age"]) >= 1]
-            cur_ema = max((float(e["ema"]) for e in ver_i), default=isl_best_ema[ii])
-            if cur_ema >= isl_best_ema[ii] + 0.005:
-                isl_best_ema[ii] = cur_ema
-                isl_stag[ii] = 0
-                isl_step[ii] = max(0.65, float(isl_step[ii]) * 0.92)
-            else:
-                isl_best_ema[ii] = max(isl_best_ema[ii], cur_ema)
-                isl_stag[ii] += 1
-                if isl_stag[ii] >= 12:
-                    isl_step[ii] = min(1.80, float(isl_step[ii]) * 1.06)
-                if isl_stag[ii] >= 30 and isl_best_ema[ii] < 0.275 and sz > 4:
-                    islands[ii].sort(key=lambda e: float(e["ema"]), reverse=True)
-                    keep_t = islands[ii][:3]
-                    fb_n = sz - len(keep_t)
-                    fb_x = sample_wide_lhs(fb_n, low, high, rng=rng).clamp(-rb, rb)
-                    islands[ii] = keep_t + [
-                        {"x": fb_x[k].clone(), "ema": 0.25, "last": 0.25, "age": 0, "rank_sc": 0.244}
-                        for k in range(fb_n)
-                    ]
+            # Fixed scale-free stagnation watermark (NO one-way ratchet, NO hardcoded score floor!)
+            ver_i = [e for e in islands[ii] if int(e["age"]) >= 2 and math.isfinite(float(e["last"]))]
+            if not ver_i:
+                ver_i = [e for e in islands[ii] if int(e["age"]) >= 1 and math.isfinite(float(e["last"]))]
+            if ver_i:
+                cur_ema = max(float(e["ema"]) for e in ver_i)
+                if (not math.isfinite(isl_ref_ema[ii])) or (cur_ema >= isl_ref_ema[ii] + 0.12 * isl_iqr):
+                    isl_ref_ema[ii] = cur_ema
                     isl_stag[ii] = 0
-                    isl_step[ii] = 1.15
-                    restarts += 1
+                    isl_step[ii] = max(0.65, float(isl_step[ii]) * 0.92)
+                else:
+                    isl_stag[ii] += 1
+                    if isl_stag[ii] >= 12:
+                        isl_step[ii] = min(1.80, float(isl_step[ii]) * 1.06)
+            else:
+                isl_stag[ii] += 1
 
-        bi = int(torch.argmax(scores).item())
+        all_pop = [e for isl in islands for e in isl]
+
+        # Permanent verified (`age >= 3`) Hall of Fame (deduped in scale_std-normalized space)
+        for ent_v in all_pop:
+            if int(ent_v["age"]) >= 3 and math.isfinite(float(ent_v["last"])):
+                sc_v = float(ent_v["ema"])
+                xv = ent_v["x"].clone()
+                replaced = False
+                for idx_h, (old_sc_h, old_xh) in enumerate(hof_ver):
+                    if float(torch.norm((xv - old_xh) * inv_sc, p=2).item()) <= 0.10:
+                        if sc_v > old_sc_h:
+                            hof_ver[idx_h] = (sc_v, xv)
+                        replaced = True
+                        break
+                if not replaced:
+                    hof_ver.append((sc_v, xv))
+        if hof_ver:
+            hof_ver.sort(key=lambda it: it[0], reverse=True)
+            hof_ver = hof_ver[:8]
+
+        finite_s = torch.isfinite(scores)
+        bi = int(torch.argmax(torch.where(finite_s, scores, torch.full_like(scores, float("-inf")))).item())
         bsc = float(scores[bi].item())
         if math.isfinite(bsc):
             gw = cand_x[bi].clone()
             if all(float(torch.norm(gw - hg, p=2).item()) > 1e-3 for _, hg in hof):
                 hof.append((bsc, gw))
                 hof.sort(key=lambda it: it[0], reverse=True)
-                hof = hof[:12]
+                hof = hof[:6]
 
         gen_dt = time.perf_counter() - tg0
-        if gen == 1 or gen % 5 == 0 or gen == int(evo_gens):
-            all_pop = [e for isl in islands for e in isl]
-            ver_all = sorted(all_pop, key=lambda e: (1 if int(e["age"]) >= 1 else 0, float(e["ema"])), reverse=True)
-            cand_pool = [e["x"] for e in ver_all[:6]] + [g for _, g in hof[:4]]
+        gen_times.append(gen_dt)
+
+        do_log = (gen == 1) or (gen == int(evo_gens)) or (log_every > 0 and gen % int(log_every) == 0)
+        if do_log:
+            cand_pool: list[torch.Tensor] = []
+            if gen == int(evo_gens):
+                # Final generation: thorough cross-island verified candidate sweep + full verified HoF
+                for isl in islands:
+                    ver_i = sorted([e for e in isl if int(e["age"]) >= 2 and math.isfinite(float(e["last"]))], key=lambda e: float(e["ema"]), reverse=True)
+                    if not ver_i:
+                        ver_i = sorted([e for e in isl if int(e["age"]) >= 1 and math.isfinite(float(e["last"]))], key=lambda e: float(e["ema"]), reverse=True)
+                    if not ver_i:
+                        ver_i = sorted([e for e in isl if math.isfinite(float(e["last"]))], key=lambda e: float(e["rank_sc"]), reverse=True)
+                    cand_pool.extend(e["x"] for e in ver_i[:3])
+                cand_pool.extend(g for _, g in hof_ver[:8])
+                if len(cand_pool) < 4:
+                    cand_pool.extend(g for _, g in hof[:6])
+                max_val_cands = 16
+            else:
+                ver_all = sorted(
+                    [e for e in all_pop if math.isfinite(float(e["last"]))],
+                    key=lambda e: (1 if int(e["age"]) >= 1 else 0, float(e["ema"])),
+                    reverse=True,
+                )
+                cand_pool.extend(e["x"] for e in ver_all[:4])
+                cand_pool.extend(g for _, g in hof_ver[:4])
+                if len(cand_pool) < 4:
+                    cand_pool.extend(g for _, g in hof[:4])
+                max_val_cands = 6
+
             uniq_v: list[torch.Tensor] = []
             for c in cand_pool:
-                if all(float(torch.norm(c - u, p=2).item()) > 1e-4 for u in uniq_v):
+                if torch.isfinite(c).all() and all(float(torch.norm(c - u, p=2).item()) > 1e-4 for u in uniq_v):
                     uniq_v.append(c)
-            top_v = torch.stack(uniq_v[:6], dim=0)
+            if not uniq_v:
+                uniq_v.append(best_genome)
+            top_v = torch.stack(uniq_v[:max_val_cands], dim=0)
             v_fit, v_fl = eval_val_fn(top_v)
-            vi = int(torch.argmax(v_fit).item())
-            vs = float(v_fit[vi].item())
-            if vs > best_val:
+            v_fit_cpu = v_fit.detach().cpu().to(dtype=torch.float32)
+            vi = int(torch.argmax(v_fit_cpu).item())
+            vs = float(v_fit_cpu[vi].item())
+            if math.isfinite(vs) and vs > best_val:
                 best_val = vs
                 best_genome = top_v[vi].detach().cpu().clone()
+
             dec_b = format_decoded_fn(best_genome)
-            pop_m = float(np.mean([float(e["last"]) for e in all_pop]))
-            rst_s = f" rst={restarts}" if restarts > 0 else ""
+            valid_lasts = [float(e["last"]) for e in all_pop if math.isfinite(float(e["last"]))]
+            pop_m = float(np.mean(valid_lasts)) if valid_lasts else bsc
+            g_std = float(torch.stack([e["x"] for e in all_pop], dim=0).std(dim=0).mean().item())
             print(
                 f"[gen {gen:3d}/{evo_gens}] {gen_dt:.1f}s | dev_best={bsc:.4f} popM={pop_m:.4f} "
-                f"| val_best={best_val:.4f} sc={float(np.mean(isl_step)):.2f} stg={max(isl_stag):2d}{rst_s} "
+                f"| val_best={best_val:.4f} n={tot_newc:2d} d={tot_div:2d} sc={float(np.mean(isl_step)):.2f} "
+                f"stg={max(isl_stag):2d} std={g_std:.2f} "
                 f"| D={dec_b['d_ticks']} lu={dec_b['lam_u']:.3f} lsyn={dec_b['l_syn']:.3f} "
                 f"nu={dec_b['nu']:.3f} cv2u={dec_b['c_v2u']:.2f} cfb={dec_b['c_fb']:.2f} "
                 f"becho={dec_b['beta_echo']:.2f} | curl={v_fl['curl_rms']:.4f} echo={v_fl['echo_v_rms']:.4f}",
@@ -526,18 +739,60 @@ def run_t3_meta4i_ga(
                     "dev_best": round(bsc, 5),
                     "pop_mean": round(pop_m, 5),
                     "val_best": round(best_val, 5),
+                    "newc_acc": int(tot_newc),
+                    "div_acc": int(tot_div),
+                    "step_scale": round(float(np.mean(isl_step)), 3),
+                    "max_stag": int(max(isl_stag)),
+                    "global_std": round(g_std, 3),
                     "curl_rms": round(v_fl["curl_rms"], 5),
                     "v_norm": round(v_fl["v_norm_mean"], 5),
                     "echo_v_rms": round(v_fl["echo_v_rms"], 5),
                 }
             )
 
+            if state_out is not None:
+                state_out.parent.mkdir(parents=True, exist_ok=True)
+                tmp_p = state_out.with_suffix(".tmp")
+                payload: dict[str, Any] = {
+                    "ga_version": "meta4i_v3",
+                    "optimizer": "ga",
+                    "train_seed": int(train_seed),
+                    "n_pop": int(pop_size),
+                    "n_islands": int(eff_islands),
+                    "raw_bound": float(rb),
+                    "max_lsyn": float(max_lsyn),
+                    "max_d": int(max_d),
+                    "evo_gens": int(evo_gens),
+                    "last_gen": int(gen),
+                    "islands": islands,
+                    "isl_ref_ema": isl_ref_ema,
+                    "isl_stag": isl_stag,
+                    "isl_step": isl_step,
+                    "hof": hof,
+                    "hof_ver": hof_ver,
+                    "best_val": float(best_val),
+                    "best_genome": best_genome.clone(),
+                    "trace": trace,
+                    "gen_times": gen_times,
+                    "elapsed_sec": elapsed_prev + (time.perf_counter() - t0),
+                    "rng_state": rng.get_state(),
+                }
+                if resume_meta:
+                    payload.update(resume_meta)
+                torch.save(payload, tmp_p)
+                os.replace(tmp_p, state_out)
+
+    total_wall = elapsed_prev + (time.perf_counter() - t0)
     return {
         "optimizer": "ga",
-        "ga_version": "meta4i_v2",
+        "ga_version": "meta4i_v3",
+        "n_pop": int(pop_size),
+        "n_islands": int(eff_islands),
+        "evo_gens": int(evo_gens),
         "best_raw_genome": [float(x) for x in best_genome.tolist()],
         "decoded_genome": format_decoded_fn(best_genome),
         "best_val_score": round(best_val, 5),
-        "train_wall_sec": round(time.perf_counter() - t0, 2),
+        "mean_sec_per_gen": round(float(np.mean(gen_times)) if gen_times else 0.0, 2),
+        "train_wall_sec": round(total_wall, 2),
         "trace": trace,
     }

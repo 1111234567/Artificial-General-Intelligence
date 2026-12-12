@@ -1261,8 +1261,11 @@ def train_t3_ga(
     gpu_profile: str = "auto",
     raw_bound: float = 12.0,
     val_n: int = 0,
+    log_every: int = 5,
+    state_out: Path | None = None,
+    resume_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Train T3 18D genome with upgraded 4-Island Global+Local Metaheuristic GA (`meta4i_v2`)."""
+    """Train T3 18D genome with zero-SA, zero-score-prior 4-Island Metaheuristic GA (`meta4i_v3`)."""
     if device.type == "cuda":
         t3_cuda.enforce_pure_fp32()
 
@@ -1307,6 +1310,9 @@ def train_t3_ga(
         eval_dev_fn=_eval_dev,
         eval_val_fn=_eval_val,
         format_decoded_fn=lambda g: format_decoded_t3_genome(g, max_d=max_d, max_lsyn=max_lsyn),
+        log_every=log_every,
+        state_out=state_out,
+        resume_meta=resume_meta,
     )
 
 
@@ -1562,7 +1568,7 @@ def main() -> None:
     parser.add_argument("--preset", choices=["standard", "local"], default="standard",
                         help="'standard' (18D, K=32) or 'local' (Direction 1 anti-shortcut: K=8, max_lsyn=0.15, echo=3, raw_bound=5, val_n=16)")
     parser.add_argument("--optimizer", choices=["shade", "ga"], default="shade",
-                        help="Evolution optimizer: 'shade' (original SHADE) or 'ga' (4-Island Global+Local meta4i_v2 GA)")
+                        help="Evolution optimizer: 'shade' (original SHADE) or 'ga' (Zero-SA, Zero-Score-Prior 4-Island meta4i_v3 GA)")
     parser.add_argument("--mode", choices=["smoke", "fast", "train", "eval", "parity"], default="smoke")
     parser.add_argument("--world", choices=["mirror_s_long", "mirror_a"], default="mirror_a")
     parser.add_argument("--n-mid", type=int, default=192)
@@ -1581,6 +1587,8 @@ def main() -> None:
     parser.add_argument("--era-len", type=int, default=0, help="Override era length (0 = preset)")
     parser.add_argument("--ckpt", type=str, default="", help="Checkpoint path for --mode eval")
     parser.add_argument("--out-dir", type=str, default=str(_LAB_DIR / "runs"))
+    parser.add_argument("--log-every", type=int, default=5, help="Validation log & GA resume checkpoint cadence (gens)")
+    parser.add_argument("--no-resume", action="store_true", help="Disable automatic resume from {tag}_state.pt in --mode train --optimizer ga")
     parser.add_argument("--device", type=str, default="auto")
     parser.add_argument("--backend", choices=["auto", "cuda", "pytorch"], default="auto")
     parser.add_argument("--gpu-profile", choices=list(t3_cuda.ALL_T3_GPU_PROFILES), default="auto")
@@ -1649,19 +1657,45 @@ def main() -> None:
             f"k_syn={args.k_syn} max_lsyn={args.max_lsyn} echo_steps={args.echo_steps} raw_bound={args.raw_bound} val_n={args.val_n or 'auto'} ===",
             flush=True,
         )
-        train_fn = train_t3_ga if args.optimizer == "ga" else train_t3_shade
-        tr = train_fn(
-            world_tag=args.world, train_seed=args.seed, evo_gens=gens, n_pop=n_pop, n_dev=n_dev,
-            era_len=era_len, n_mid=args.n_mid, k_syn=args.k_syn, max_d=args.max_d,
-            max_lsyn=args.max_lsyn, fluid_substeps=args.fluid_substeps,
-            echo_steps=args.echo_steps, mid_glob_weight=args.mid_glob_weight, device=device,
-            backend=args.backend, gpu_profile=args.gpu_profile,
-            raw_bound=args.raw_bound, val_n=args.val_n,
-        )
+        tag = f"{tag_prefix}_{args.mode}_{args.world}_s{args.seed}"
+        state_out_p: Path | None = None
+        resume_meta: dict[str, Any] | None = None
+        if args.optimizer == "ga" and (not is_fast) and (not args.no_resume):
+            state_out_p = out_dir / f"{tag}_state.pt"
+            resume_meta = {
+                "preset": args.preset,
+                "world": args.world,
+                "era_len": int(era_len),
+                "n_mid": int(args.n_mid),
+                "k_syn": int(args.k_syn),
+                "echo_steps": int(args.echo_steps),
+                "mid_glob_weight": float(args.mid_glob_weight),
+                "val_n": int(args.val_n),
+            }
+
+        if args.optimizer == "ga":
+            tr = train_t3_ga(
+                world_tag=args.world, train_seed=args.seed, evo_gens=gens, n_pop=n_pop, n_dev=n_dev,
+                era_len=era_len, n_mid=args.n_mid, k_syn=args.k_syn, max_d=args.max_d,
+                max_lsyn=args.max_lsyn, fluid_substeps=args.fluid_substeps,
+                echo_steps=args.echo_steps, mid_glob_weight=args.mid_glob_weight, device=device,
+                backend=args.backend, gpu_profile=args.gpu_profile,
+                raw_bound=args.raw_bound, val_n=args.val_n,
+                log_every=max(1, int(args.log_every)),
+                state_out=state_out_p, resume_meta=resume_meta,
+            )
+        else:
+            tr = train_t3_shade(
+                world_tag=args.world, train_seed=args.seed, evo_gens=gens, n_pop=n_pop, n_dev=n_dev,
+                era_len=era_len, n_mid=args.n_mid, k_syn=args.k_syn, max_d=args.max_d,
+                max_lsyn=args.max_lsyn, fluid_substeps=args.fluid_substeps,
+                echo_steps=args.echo_steps, mid_glob_weight=args.mid_glob_weight, device=device,
+                backend=args.backend, gpu_profile=args.gpu_profile,
+                raw_bound=args.raw_bound, val_n=args.val_n,
+            )
         raw_best = torch.tensor(tr["best_raw_genome"], dtype=torch.float32)
         print("Best decoded genome:", json.dumps(tr["decoded_genome"]), flush=True)
 
-        tag = f"{tag_prefix}_{args.mode}_{args.world}_s{args.seed}"
         ckpt_path = out_dir / f"{tag}.json"
         ckpt_path.write_text(
             json.dumps(
