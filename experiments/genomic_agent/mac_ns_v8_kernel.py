@@ -44,7 +44,7 @@ CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES: int = 8
 CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT: int = 9
 
 ALL_V8_ARMS: tuple[str, ...] = ("a", "b", "c")
-ALL_V8_GPU_PROFILES: tuple[str, ...] = ("auto", "sm89", "sm120", "4060ti", "l4")
+ALL_V8_GPU_PROFILES: tuple[str, ...] = ("auto", "sm89", "sm120", "4060ti", "l4", "g4")
 
 
 def normalize_v8_arm(arm: str) -> str:
@@ -57,7 +57,7 @@ def normalize_v8_arm(arm: str) -> str:
 def resolve_v8_gpu_profile(gpu_profile: str, props: Any | None = None) -> str:
     """Resolve requested V8 gpu_profile ('auto' inspects GPU compute capability, name, and SM count)."""
     req = str(gpu_profile).strip().lower()
-    if req in ("sm89", "sm120", "4060ti", "l4"):
+    if req in ("sm89", "sm120", "4060ti", "l4", "g4"):
         return req
     if req != "auto":
         raise ValueError(f"Unsupported V8 gpu_profile: {gpu_profile!r} (expected one of {ALL_V8_GPU_PROFILES})")
@@ -68,7 +68,7 @@ def resolve_v8_gpu_profile(gpu_profile: str, props: Any | None = None) -> str:
     sms = int(getattr(props, "multi_processor_count", 0))
     name = str(getattr(props, "name", "")).lower()
     if maj >= 12 or sms >= 100:
-        return "sm120"
+        return "g4"
     if "l4" in name or (maj == 8 and min_ == 9 and sms >= 50):
         return "l4"
     if maj == 8 and min_ == 9:
@@ -106,6 +106,12 @@ def suggest_v8_chunk_trials(
         return suggest_4060ti_chunk_trials(
             max_d_ticks, arm=arm, b_size=b_size, platform=plat, total_ticks=total_ticks, fast_neural=fast_neural
         )
+    if prof in ("g4", "sm120"):
+        from experiments.genomic_agent.mac_ns_v8_kernel_g4 import suggest_g4_chunk_trials
+
+        return suggest_g4_chunk_trials(
+            max_d_ticks, arm=arm, b_size=b_size, platform=plat, total_ticks=total_ticks, fast_neural=fast_neural
+        )
     if prof == "l4":
         from experiments.genomic_agent.mac_ns_v8_kernel_l4 import suggest_l4_chunk_trials
 
@@ -133,6 +139,10 @@ def suggest_v8_max_eval_b(
     """Return hardware-aligned candidate evaluation batch capacity."""
     plat = sys.platform if platform is None else str(platform)
     prof = _effective_v8_profile_no_props(gpu_profile, platform=plat)
+    if prof in ("g4", "sm120"):
+        from experiments.genomic_agent.mac_ns_v8_kernel_g4 import suggest_g4_max_eval_b
+
+        return suggest_g4_max_eval_b(max_d_ticks, n_dev=n_dev, n_reps=n_reps, platform=plat, fast_neural=fast_neural)
     if prof == "l4":
         from experiments.genomic_agent.mac_ns_v8_kernel_l4 import suggest_l4_max_eval_b
 
@@ -2815,7 +2825,23 @@ def get_v8_nvrtc_kernel(
             nvrtc_name=nvrtc_name,
             props=props,
         )
-    bt_cands = (384, 256, 512) if prof == "sm120" else (512, 384, 256)
+    if prof in ("g4", "sm120"):
+        from experiments.genomic_agent.mac_ns_v8_kernel_g4 import compile_v8_g4_kernel
+
+        return compile_v8_g4_kernel(
+            arm=arm,
+            plastic=plastic,
+            collect_diag=collect_diag,
+            frozen_fluid=frozen_fluid,
+            zero_fb_flow=zero_fb_flow,
+            input_mode=input_mode,
+            fast_neural=fast_neural,
+            nvrtc=nvrtc,
+            nvcuda=nvcuda,
+            nvrtc_name=nvrtc_name,
+            props=props,
+        )
+    bt_cands = (512, 384, 256)
     return compile_v8_kernel_profile(
         arm=arm,
         plastic=plastic,

@@ -765,7 +765,7 @@ def test_v8_abc_genome_guard_degeneracy_and_cpu_invariants() -> None:
     p_pro6000 = SimpleNamespace(major=12, minor=0, multi_processor_count=188, name="NVIDIA RTX PRO 6000 Blackwell")
     assert k8.resolve_v8_gpu_profile("auto", p_4060) == "4060ti"
     assert k8.resolve_v8_gpu_profile("auto", p_l4) == "l4"
-    assert k8.resolve_v8_gpu_profile("auto", p_pro6000) == "sm120"
+    assert k8.resolve_v8_gpu_profile("auto", p_pro6000) == "g4"
 
     assert k4060.suggest_4060ti_max_eval_b(16, n_dev=4, n_reps=1) == 136
     assert k4060.suggest_4060ti_max_eval_b(64, n_dev=4, n_reps=1) == 68
@@ -866,3 +866,419 @@ def test_v8_fast_spectral_butterflies_and_poisson_basis_cpu() -> None:
     ap = torch.randperm(4, generator=torch.Generator(device="cpu").manual_seed(100))
     _, pb_perm = v8.permute_mac_v8_state_and_params(sb_fast, pb_fast, port_perm=pp, action_perm=ap)
     assert float((pb_fast["fb_basis_u"][:, :, ap, :] - pb_perm["fb_basis_u"]).abs().max().item()) < 1e-6
+
+
+def test_v9_outgoing_ep3_ga_and_g4_kernel_cpu_invariants() -> None:
+    """Verify V9 outgoing initialization, ep3_a4 invariants, Real-Coded GA operators, and G4 kernel source."""
+    from experiments.genomic_agent import mac_ns_v9_ga as v9_ga
+    from experiments.genomic_agent import mac_ns_v9_kernel as k9
+    from experiments.genomic_agent import mac_ns_v9_kernel_g4 as k9_g4
+    from experiments.genomic_agent import mac_ns_v9_outgoing as v9
+
+    # 1) G4 kernel profile invariants & CUDA source markers
+    assert k9_g4.GPU_PROFILE == "sm120"
+    assert k9_g4.SM_COUNT == 188 and k9_g4.VRAM_GB == 95
+    assert k9_g4.BT_CANDIDATES == (384, 256, 512)
+    assert k9_g4.suggest_g4_chunk_trials(256, total_ticks=3600) == 3600
+    assert k9_g4.suggest_g4_chunk_trials(256, total_ticks=7200) == 7200
+    assert k9_g4.suggest_g4_max_eval_b(3600) == 1536
+    src_v9 = k9.build_v9_g16_source(384, reg_mid=True)
+    for token in ("d_inv_lap_4096", "__match_any_sync", "tanhf(", "#define PAD_Y 17", "REG_MID_OUT"):
+        assert token in src_v9, f"Missing expected kernel optimization token {token!r}"
+
+    # 2) ep3_a4 Klein4 permutations, 1-tick CTX pulse isolation, and 60/40 score mask
+    w_ep = v9_ga.ThreeEpisodePulseJoint4World([5201, 5202], split="eval", device="cpu")
+    for er in w_ep.ep_rules:
+        assert len(er) == 3
+        for cls_id in range(4):
+            vals = {er[0][cls_id], er[1][cls_id], er[2][cls_id]}
+            assert len(vals) == 3, f"Episode conflict on cls={cls_id}: {er}"
+    inv_perm = torch.argsort(w_ep.port_perm, dim=1)
+    noise_t = w_ep._noise_stream[:, : w_ep.total_ticks, :].permute(1, 0, 2)
+    canon = torch.gather(w_ep._obs_stream, 2, inv_perm[None, :, :].expand_as(w_ep._obs_stream)) - noise_t
+    is_ctx = w_ep._phase_stream == v9_ga.PHASE_CTX
+    assert float(canon[:, :, 6:12][~is_ctx].abs().max().item()) < 1e-6
+    assert float(canon[:, :, 6:12][is_ctx].abs().max().item()) > 0.5
+    sm_ep = v9_ga.build_v9_score_mask("ep3_a4", w_ep.total_ticks, w_ep, device=torch.device("cpu"))
+    assert int(sm_ep[: w_ep.split_tick].sum().item()) == 0
+    assert int(sm_ep[w_ep.split_tick :].sum().item()) == (w_ep.total_ticks - w_ep.split_tick)
+
+    # 3) V9 51D unconstrained outgoing graph & dual-sign action decoder on CPU
+    rng = torch.Generator(device="cpu").manual_seed(17)
+    pop = v9.sample_v9_init_population(4, rng=rng)
+    assert pop.shape == (4, v9.V9_DIM)
+    sb, pb = v9.init_mac_v9_batch(raw_genomes=pop[:2], birth_seeds=[11, 22], arm="a", device=torch.device("cpu"))
+    assert sb["W_out"].shape == (2, v9.K_SYN, v9.N_SEND)
+    assert sb["h"].shape == (2, v9.N_TIS)
+    gstats = v9.compute_outgoing_graph_stats(pb["syn_dst_out"][0].T)
+    assert gstats["unreachable_pairs"] == 0 and gstats["m_in_min"] > 0
+
+    act_d, valid_d = v9.decode_dual_sign_action_torch(
+        torch.tensor([[-0.8, -0.2], [-0.8, 0.1], [0.1, -0.9], [0.8, 0.2], [0.0, 0.3]], dtype=torch.float32)
+    )
+    assert act_d.tolist() == [0, 1, 2, 3, -1]
+    assert valid_d.tolist() == [True, True, True, True, False]
+
+    # 4) Textbook Real-Coded GA: positive scale, bounded BLX crossover, unclamped mutation, 3-tier selection
+    scale = v9_ga.make_v9_ga_scale(v9.make_v9_init_std)
+    assert bool((scale > 0.0).all().item())
+    p1 = pop[0].clone()
+    p2 = pop[1].clone()
+    p1[0] = 5.0
+    p2[0] = 4.5
+    child = v9_ga.ga_crossover(p1, p2, block_slices=v9.V9_BLOCKS, p_cross=1.0, alpha_blx=0.25, rng=rng)
+    lo = torch.minimum(p1, p2) - 0.25 * torch.abs(p1 - p2) - 1e-5
+    hi = torch.maximum(p1, p2) + 0.25 * torch.abs(p1 - p2) + 1e-5
+    assert bool(((child >= lo) & (child <= hi)).all().item())
+    mut_child = v9_ga.ga_mutate(child, scale_std=scale, scale_mult=0.5, p_mut_gene=0.15, rng=rng)
+    assert bool(torch.isfinite(mut_child).all().item()) and float(torch.norm(mut_child - child).item()) > 0.0
+    assert float(mut_child[0].item()) > 3.0  # unconstrained: no box clamping
+
+    cand_pool = [
+        {"x": torch.full((v9.V9_DIM,), float(i) * 0.1), "ema": 1.0 - 0.05 * i, "last": 1.0 - 0.05 * i, "age": i % 3, "rank_sc": 1.0 - 0.05 * i}
+        for i in range(40)
+    ]
+    cand_pool.append({"x": torch.full((v9.V9_DIM,), 99.0), "ema": -1e6, "last": -1e6, "age": 0, "rank_sc": -1e6})
+    kept, st_early = v9_ga.ga_select_survivors(cand_pool, pop_size=24, gen_idx=1, evo_gens=160, rng=rng)
+    _, st_late = v9_ga.ga_select_survivors(cand_pool, pop_size=24, gen_idx=160, evo_gens=160, rng=rng)
+    assert len(kept) == 24
+    assert all(float(e["last"]) > -1e5 for e in kept)
+    top3_x0 = {round(float(e["x"][0].item()), 2) for e in kept[:3]}
+    assert {0.0, 0.1, 0.2}.issubset(top3_x0)
+    assert float(st_early["t_temp"]) > float(st_late["t_temp"])
+
+
+def test_v8_g4_kernel_ep3_and_ga_cpu_invariants() -> None:
+    """Test #13: V8 G4 kernel source/sizing, routing, ep3_a4 world, and 54D/56D GA operators on CPU."""
+    from experiments.genomic_agent import mac_ns_v8_credit as v8
+    from experiments.genomic_agent import mac_ns_v8_g4 as v8_g4
+    from experiments.genomic_agent import mac_ns_v8_kernel as k8
+    from experiments.genomic_agent import mac_ns_v8_kernel_g4 as k8_g4
+    from experiments.genomic_agent import mac_ns_v9_ga as v9_ga
+
+    assert k8_g4.GPU_PROFILE == "g4"
+    assert k8_g4.SM_COUNT == 188
+    assert k8_g4.BT_CANDIDATES == (384, 512, 256)
+    from types import SimpleNamespace
+
+    p_pro6000 = SimpleNamespace(major=12, minor=0, multi_processor_count=188, name="NVIDIA RTX PRO 6000 Blackwell")
+    assert k8.resolve_v8_gpu_profile("g4") == "g4"
+    assert k8.resolve_v8_gpu_profile("sm120") == "sm120"
+    assert k8.resolve_v8_gpu_profile("auto", p_pro6000) == "g4"
+
+    assert k8_g4.suggest_g4_chunk_trials(64, arm="a", b_size=96, platform="linux", total_ticks=3600) == 3600
+    assert k8_g4.suggest_g4_max_eval_b(64, n_dev=4, n_reps=1, platform="linux") == 1536
+    assert k8.suggest_v8_chunk_trials(64, arm="a", gpu_profile="g4", b_size=96) >= 1
+    assert k8.suggest_v8_max_eval_b(64, gpu_profile="g4") >= 4
+    assert k8_g4.compute_v8_g4_arm0_dyn_smem_bytes(frozen_fluid=False) > 0
+
+    src = k8_g4.build_v8_g4_arm0_source(384)
+    for tok in (
+        "#define PAD_Y 17",
+        "#define ARM0_REG_MID ((V8_ARM == 0) && (BLOCK_THREADS == 384))",
+        "#define USE_SMEM_NFORCE (!FROZEN_FLUID)",
+        "d_inv_lap_4096",
+        "p2g_csr_off_u",
+        "adv_swz",
+        "mac_v8_credit_g16_chunk",
+    ):
+        assert tok in src, f"Missing expected V8 G4 Arm A token {tok!r}"
+    assert "atomicAdd" not in src
+
+    assert v8.ALL_V8_WORLDS == ("mirror_a4", "mirror_s_long", "ep3_a4")
+    assert v8.ALL_V8_OPTIMIZERS == ("shade", "ga")
+
+    rng = torch.Generator(device="cpu").manual_seed(20261210)
+    for arm, exp_dim in (("a", 54), ("b", 56), ("c", 56)):
+        assert v8._v8_dim(arm) == exp_dim
+        std = v8.make_v8_init_std(arm)
+        assert std.shape == (exp_dim,)
+        assert all(float(std[k]) == 0.0 for k in (15, 27, 39))
+        scale = v9_ga.make_v9_ga_scale(lambda arm=arm: v8.make_v8_init_std(arm))
+        assert scale.shape == (exp_dim,)
+        assert bool((scale > 0.0).all().item())
+
+        center = v8.make_v8_init_center(arm)
+        p1 = v8.guard_v8_raw_genome(center + torch.randn((exp_dim,), generator=rng) * scale * 0.25, arm)
+        p2 = v8.guard_v8_raw_genome(center + torch.randn((exp_dim,), generator=rng) * scale * 0.25, arm)
+        child = v9_ga.ga_crossover(p1, p2, block_slices=v8._v8_blocks(arm), p_cross=1.0, alpha_blx=0.25, rng=rng)
+        child = v9_ga.ga_mutate(child, scale_std=scale, scale_mult=0.5, p_mut_gene=0.25, rng=rng)
+        guarded = v8.guard_v8_raw_genome(child, arm)
+        assert guarded.shape == (exp_dim,)
+        assert bool(torch.isfinite(guarded).all().item())
+
+    stream = v9_ga.build_v9_stream("ep3_a4", [0, 1, 2, 3], split="eval", era_len=60, device=torch.device("cpu"))
+    mask = v9_ga.build_v9_score_mask("ep3_a4", stream.total_ticks, stream.world_ref, device=torch.device("cpu"))
+    assert stream.total_ticks == 180
+    assert int(stream.world_ref.split_tick) == 108
+    assert int(mask[:108].sum().item()) == 0 and int(mask[108:].sum().item()) == 72
+
+    repo_root = Path(__file__).resolve().parents[3]
+    for rel in v8_g4.V8_G4_FILES_EXPLICIT:
+        assert (repo_root / rel).is_file(), f"Missing G4 pack file {rel}"
+    assert v8_g4._build_g4_queue(["a", "b", "c"], [0, 1], "fast_first") == [
+        ("b", 0),
+        ("c", 0),
+        ("b", 1),
+        ("c", 1),
+        ("a", 0),
+        ("a", 1),
+    ]
+
+
+def test_meta4i_global_local_ga_cpu_invariants(tmp_path: Path) -> None:
+    """Test #14: Zero-prior wide LHS, 4-track operators, 4-island selection, and desert-escape convergence."""
+    from experiments.genomic_agent import mac_ns_v9_ga as v9_ga
+
+    rng = torch.Generator(device="cpu").manual_seed(20261210)
+    l51, h51 = v9_ga.make_wide_v9_bounds()
+    assert l51.shape == (51,) and h51.shape == (51,) and bool((h51 > l51).all().item())
+    for arm, d_exp in (("a", 54), ("b", 56), ("c", 56)):
+        la, ha = v9_ga.make_wide_v8_bounds(arm)
+        assert la.shape == (d_exp,) and bool((ha > la).all().item())
+        assert float(la[51].item()) == -5.0 and float(ha[51].item()) == 1.0
+
+    # 1) Stratified LHS coverage across wide multi-order ranges
+    lhs = v9_ga.sample_wide_lhs(64, l51, h51, rng=rng)
+    assert lhs.shape == (64, 51) and bool(torch.isfinite(lhs).all().item())
+    assert bool((lhs >= l51[None, :] - 1e-6).all().item()) and bool((lhs <= h51[None, :] + 1e-6).all().item())
+    # Every dimension should span at least 85% of [low, high]
+    span_ratio = (lhs.max(dim=0).values - lhs.min(dim=0).values) / (h51 - l51)
+    assert float(span_ratio.min().item()) > 0.85
+
+    # 2) Whole-block mandatory crossover + clamped DE + Cauchy jump + box OBL
+    sc = v9_ga.make_bounds_scale(l51, h51)
+    blocks = (slice(0, 5), slice(5, 11), slice(11, 15), slice(15, 27), slice(27, 39), slice(39, 51))
+    p1 = lhs[0].clone()
+    p2 = lhs[1].clone()
+    ch_w = v9_ga.ga_crossover_blocks(
+        p1, p2, block_slices=blocks, whole_block_indices=(3, 4, 5), p_cross=1.0, alpha_blx=0.50, force_mix=True, rng=rng
+    )
+    for bi in (3, 4, 5):
+        sl = blocks[bi]
+        eq1 = bool(torch.allclose(ch_w[sl], p1[sl]))
+        eq2 = bool(torch.allclose(ch_w[sl], p2[sl]))
+        assert eq1 or eq2, f"Whole block {bi} was broken by elementwise blending!"
+
+    de_c = v9_ga.ga_de_step(lhs[0], lhs[1], lhs[2], lhs[3], scale_std=sc, step_mult=1.5, max_step_mult=4.0, d_idx=0, rng=rng)
+    assert float((de_c - lhs[0]).abs().div(sc).max().item()) <= 4.0 + 1e-5
+    assert abs(float((de_c[0] - lhs[0, 0]).item())) <= 1.2 + 1e-5
+
+    cj = v9_ga.ga_cauchy_jump(lhs[0], block_slices=blocks, core_block_indices=(0, 1, 2), scale_std=sc, step_mult=1.5, max_jump_mult=8.0, d_idx=0, rng=rng)
+    assert float((cj - lhs[0]).abs().div(sc).max().item()) <= 8.0 + 1e-5
+    assert abs(float((cj[0] - lhs[0, 0]).item())) <= 1.2 + 1e-5
+
+    obl = v9_ga.ga_obl_reflect(lhs[0], l51, h51, d_idx=0, d_low=float(l51[0]), d_high=float(h51[0]), rng=rng)
+    assert bool(torch.isfinite(obl).all().item())
+    assert float(l51[0]) - 1e-5 <= float(obl[0]) <= float(h51[0]) + 1e-5
+
+    # 3) 4-layer island survivor selection: verified elites protected, newcomers preserved, temp rises on stagnation
+    pool = [
+        {"x": torch.full((8,), float(i) * 0.2), "ema": 0.8 - 0.04 * i, "last": 0.8 - 0.04 * i, "age": 2, "rank_sc": 0.8 - 0.04 * i}
+        for i in range(16)
+    ] + [
+        {"x": torch.full((8,), 10.0 + float(j) * 0.2), "ema": 0.95 - 0.05 * j, "last": 0.95 - 0.05 * j, "age": 0, "rank_sc": 0.938 - 0.05 * j}
+        for j in range(16)
+    ]
+    kept0, st0 = v9_ga.ga_select_island_survivors(pool, target_n=16, gen_idx=5, evo_gens=100, stagnation=0, rng=rng)
+    kept_st, st_hi = v9_ga.ga_select_island_survivors(pool, target_n=16, gen_idx=5, evo_gens=100, stagnation=15, rng=rng)
+    assert len(kept0) == 16 and len(kept_st) == 16
+    assert any(int(e["age"]) >= 1 and abs(float(e["x"][0]) - 0.0) < 1e-5 for e in kept0[:2])
+    assert int(st0["newc_acc"]) >= 2
+    assert float(st_hi["t_temp"]) > float(st0["t_temp"])
+
+    # 4) End-to-end 4-island metaheuristic GA + resume check on synthetic distant basin
+    dim_s = 12
+    lo_s = torch.full((dim_s,), -5.0)
+    hi_s = torch.full((dim_s,), 5.0)
+    lo_s[0], hi_s[0] = 0.5, 3.0
+    target_s = torch.tensor([1.5, 3.8, -3.5, 4.0, -3.0, 2.5, -2.0, 3.2, -3.8, 2.8, -2.5, 3.0])
+
+    def _fake_eval(cx: torch.Tensor, _st: Any, _bs: list[int], _g: int) -> torch.Tensor:
+        d2 = ((cx - target_s[None, :]) ** 2).mean(dim=-1)
+        return -torch.sqrt(d2 + 1e-6)
+
+    def _fake_dec(rx: torch.Tensor, _ps: torch.Tensor) -> tuple[dict[str, Any], str]:
+        return {"d_ticks": int(round(math.exp(float(rx[0]))))}, f"x1={float(rx[1]):+.2f}"
+
+    st_p = tmp_path / "meta4i_state.pt"
+    best1, log1 = v9_ga.run_metaheuristic_ga(
+        arm_tag="toy", banner_title="TOY", world_tag="ep3_a4", train_seed=0,
+        evo_gens=8, n_pop=32, n_dev=2, n_islands=4, migrate_every=4, era_len=60,
+        init_low=lo_s, init_high=hi_s, block_slices=(slice(0, 4), slice(4, 8), slice(8, 12)),
+        core_block_indices=(0, 1), d_idx=0, device=torch.device("cpu"), state_out=st_p, log_every=4,
+        val_dev_seeds=[5101, 5102], dynamic_dev_seeds_fn=lambda s, g, n: [5101, 5102][:n],
+        eval_batch_fn=_fake_eval, decode_summary_fn=_fake_dec,
+    )
+    assert log1["ga_version"] == "meta4i_v2" and st_p.is_file()
+    assert float(log1["final_val_dev_score"]) > float(log1["gen0_stats"]["median"])
+    # Resume for 4 more gens cleanly
+    best2, log2 = v9_ga.run_metaheuristic_ga(
+        arm_tag="toy", banner_title="TOY", world_tag="ep3_a4", train_seed=0,
+        evo_gens=12, n_pop=32, n_dev=2, n_islands=4, migrate_every=4, era_len=60,
+        init_low=lo_s, init_high=hi_s, block_slices=(slice(0, 4), slice(4, 8), slice(8, 12)),
+        core_block_indices=(0, 1), d_idx=0, device=torch.device("cpu"), state_out=st_p, log_every=4,
+        val_dev_seeds=[5101, 5102], dynamic_dev_seeds_fn=lambda s, g, n: [5101, 5102][:n],
+        eval_batch_fn=_fake_eval, decode_summary_fn=_fake_dec,
+    )
+    assert best2.shape == (dim_s,) and float(log2["final_val_dev_score"]) >= float(log1["final_val_dev_score"]) - 0.15
+
+
+def test_textbook_ga_cpu_invariants(tmp_path: Path) -> None:
+    """Test #15: Pure textbook Real-Coded GA (deterministic tournament, SBX + whole-block swap, gentle Gaussian, elitism)."""
+    from experiments.genomic_agent import mac_ns_v9_ga as v9_ga
+
+    rng = torch.Generator(device="cpu").manual_seed(20261211)
+    dim_s = 12
+    lo_s = torch.full((dim_s,), -5.0)
+    hi_s = torch.full((dim_s,), 5.0)
+    lo_s[0], hi_s[0] = 0.5, 3.0
+    sc = v9_ga.make_bounds_scale(lo_s, hi_s)
+
+    # 1) Deterministic k-tournament strictly picks max fitness among k draws
+    fit = torch.tensor([0.1, 0.9, 0.2, 0.3], dtype=torch.float32)
+    wins = [v9_ga.textbook_tournament_select(fit, [0, 1, 2, 3], k=4, rng=rng) for _ in range(10)]
+    assert all(w == 1 for w in wins)
+
+    # 2) SBX preserves parent mean on continuous dims and preserves whole blocks when requested
+    p1 = torch.linspace(-3.0, 3.0, dim_s)
+    p2 = torch.linspace(2.0, -2.0, dim_s)
+    blocks = (slice(0, 4), slice(4, 8), slice(8, 12))
+    c1, c2 = v9_ga.textbook_sbx_crossover(
+        p1, p2, p_cross=1.0, eta_c=5.0, block_slices=blocks, whole_block_indices=(1, 2), force_mix=True, rng=rng
+    )
+    assert torch.allclose(0.5 * (c1 + c2), 0.5 * (p1 + p2), atol=1e-5)
+    for bi in (1, 2):
+        sl = blocks[bi]
+        assert (torch.allclose(c1[sl], p1[sl]) and torch.allclose(c2[sl], p2[sl])) or (
+            torch.allclose(c1[sl], p2[sl]) and torch.allclose(c2[sl], p1[sl])
+        )
+
+    # 3) Gentle fixed Gaussian mutation modifies a small finite subset
+    m1 = v9_ga.textbook_gaussian_mutate(c1, scale_std=sc, p_mut=0.10, mut_sigma=0.15, rng=rng)
+    assert bool(torch.isfinite(m1).all().item()) and float(torch.norm(m1 - c1).item()) > 0.0
+
+    # 4) End-to-end textbook GA convergence + resume check (zero SA / zero Boltzmann fields)
+    target_s = torch.tensor([1.5, 3.8, -3.5, 4.0, -3.0, 2.5, -2.0, 3.2, -3.8, 2.8, -2.5, 3.0])
+
+    def _fake_eval(cx: torch.Tensor, _st: Any, _bs: list[int], _g: int) -> torch.Tensor:
+        d2 = ((cx - target_s[None, :]) ** 2).mean(dim=-1)
+        return -torch.sqrt(d2 + 1e-6)
+
+    def _fake_dec(rx: torch.Tensor, _ps: torch.Tensor) -> tuple[dict[str, Any], str]:
+        return {"d_ticks": int(round(math.exp(float(rx[0]))))}, f"x1={float(rx[1]):+.2f}"
+
+    st_p = tmp_path / "textbook_ga_state.pt"
+    best1, log1 = v9_ga.run_textbook_ga(
+        arm_tag="toy", banner_title="TOY", world_tag="ep3_a4", train_seed=0,
+        evo_gens=15, n_pop=48, n_dev=2, era_len=60,
+        init_low=lo_s, init_high=hi_s, block_slices=blocks,
+        device=torch.device("cpu"), state_out=st_p, log_every=5,
+        val_dev_seeds=[5101, 5102], dynamic_dev_seeds_fn=lambda s, g, n: [5101, 5102][:n],
+        eval_batch_fn=_fake_eval, decode_summary_fn=_fake_dec,
+    )
+    assert log1["ga_version"] == "textbook_ga_v1" and st_p.is_file()
+    assert "ga_final_t_temp" not in log1
+    assert float(log1["final_val_dev_score"]) > float(log1["gen0_stats"]["median"]) + 0.5
+    best2, log2 = v9_ga.run_textbook_ga(
+        arm_tag="toy", banner_title="TOY", world_tag="ep3_a4", train_seed=0,
+        evo_gens=25, n_pop=48, n_dev=2, era_len=60,
+        init_low=lo_s, init_high=hi_s, block_slices=blocks,
+        device=torch.device("cpu"), state_out=st_p, log_every=5,
+        val_dev_seeds=[5101, 5102], dynamic_dev_seeds_fn=lambda s, g, n: [5101, 5102][:n],
+        eval_batch_fn=_fake_eval, decode_summary_fn=_fake_dec,
+    )
+    assert best2.shape == (dim_s,) and float(log2["final_val_dev_score"]) >= float(log1["final_val_dev_score"]) - 0.05
+
+
+def test_meta4i_v3_zero_sa_zero_prior_cpu_invariants(tmp_path: Path) -> None:
+    """Test #16: Surgical `meta4i_v3` (zero SA, zero score priors, exact affine invariance, whole-block-safe DE)."""
+    from experiments.genomic_agent import mac_ns_v9_ga as v9_ga
+
+    rng = torch.Generator(device="cpu").manual_seed(20261212)
+    dim_s = 12
+    lo_s = torch.full((dim_s,), -5.0)
+    hi_s = torch.full((dim_s,), 5.0)
+    lo_s[0], hi_s[0] = 0.5, 3.0
+    sc = v9_ga.make_bounds_scale(lo_s, hi_s)
+    blocks = (slice(0, 4), slice(4, 8), slice(8, 12))
+
+    # 1) Zero-SA 3-layer survivor selection: protects verified elites, admits ONLY >= median newcomers
+    pool = [
+        {"x": torch.full((dim_s,), float(i) * 0.2), "ema": 0.9 - 0.03 * i, "last": 0.9 - 0.03 * i, "age": 3, "rank_sc": 0.9 - 0.03 * i}
+        for i in range(16)
+    ] + [
+        {"x": torch.full((dim_s,), 20.0 + float(j) * 0.2), "ema": -0.5 - 0.1 * j, "last": -0.5 - 0.1 * j, "age": 0, "rank_sc": -0.515 - 0.1 * j}
+        for j in range(16)
+    ]
+    kept, st = v9_ga.ga_select_island_survivors_v3(pool, target_n=16, gen_idx=5, rng=rng)
+    assert len(kept) == 16 and "t_temp" not in st
+    assert int(st["newc_acc"]) == 0
+    top2_x0 = {round(float(e["x"][0].item()), 2) for e in kept[:2]}
+    assert {0.0, 0.2}.issubset(top2_x0)
+
+    # 2) Whole-block-safe DE step respects step cap & d_idx cap
+    x_cur = torch.linspace(-2.0, 2.0, dim_s)
+    x_pb = torch.linspace(2.0, -2.0, dim_s)
+    x_r1 = torch.full((dim_s,), 1.5)
+    x_r2 = torch.full((dim_s,), -1.5)
+    de_out = v9_ga.ga_de_step_v3(
+        x_cur, x_pb, x_r1, x_r2,
+        scale_std=sc, step_mult=1.2, max_step_mult=4.0,
+        block_slices=blocks, whole_block_indices=(2,), d_idx=0, rng=rng,
+    )
+    assert bool(torch.isfinite(de_out).all().item())
+    assert abs(float((de_out[0] - x_cur[0]).item())) <= 1.2 + 1e-5
+    assert float((de_out[:8] - x_cur[:8]).abs().div(sc[:8]).max().item()) <= 4.0 + 1e-5
+
+    # 3) End-to-end meta4i_v3 convergence + zero SA keys
+    target_s = torch.tensor([1.5, 3.8, -3.5, 4.0, -3.0, 2.5, -2.0, 3.2, -3.8, 2.8, -2.5, 3.0])
+
+    def _fake_eval(cx: torch.Tensor, _st: Any, _bs: list[int], _g: int) -> torch.Tensor:
+        d2 = ((cx - target_s[None, :]) ** 2).mean(dim=-1)
+        return -0.25 * torch.sqrt(d2 + 1e-6)
+
+    def _fake_dec(rx: torch.Tensor, _ps: torch.Tensor) -> tuple[dict[str, Any], str]:
+        return {"d_ticks": int(round(math.exp(float(rx[0]))))}, f"x1={float(rx[1]):+.2f}"
+
+    st_p = tmp_path / "meta4i_v3_state.pt"
+    best1, log1 = v9_ga.run_meta4i_v3(
+        arm_tag="toy_v3", banner_title="TOY_V3", world_tag="ep3_a4", train_seed=0,
+        evo_gens=15, n_pop=48, n_dev=2, n_islands=4, migrate_every=5, era_len=60,
+        init_low=lo_s, init_high=hi_s, block_slices=blocks, core_block_indices=(0, 1),
+        d_idx=0, device=torch.device("cpu"), state_out=st_p, log_every=5,
+        val_dev_seeds=[5101, 5102], dynamic_dev_seeds_fn=lambda s, g, n: [5101, 5102][:n],
+        eval_batch_fn=_fake_eval, decode_summary_fn=_fake_dec,
+    )
+    assert log1["ga_version"] == "meta4i_v3" and st_p.is_file()
+    assert "ga_final_t_temp" not in log1
+    assert float(log1["final_val_dev_score"]) > float(log1["gen0_stats"]["median"]) + 0.35
+    assert int(log1["gen_log"][-1]["elite_age"]) >= 1
+    st_saved = torch.load(st_p, map_location="cpu", weights_only=False)
+    assert max(int(e["age"]) for isl in st_saved["islands"] for e in isl) >= 2
+
+    # 4) Mathematical proof of ZERO score priors: exact invariance under affine transform f' = 1000*f + 500
+    best_aff, log_aff = v9_ga.run_meta4i_v3(
+        arm_tag="toy_v3_aff", banner_title="TOY_V3_AFF", world_tag="ep3_a4", train_seed=0,
+        evo_gens=15, n_pop=48, n_dev=2, n_islands=4, migrate_every=5, era_len=60,
+        init_low=lo_s, init_high=hi_s, block_slices=blocks, core_block_indices=(0, 1),
+        d_idx=0, device=torch.device("cpu"), state_out=None, log_every=5,
+        val_dev_seeds=[5101, 5102], dynamic_dev_seeds_fn=lambda s, g, n: [5101, 5102][:n],
+        eval_batch_fn=lambda cx, st, bs, g: 1000.0 * _fake_eval(cx, st, bs, g) + 500.0,
+        decode_summary_fn=_fake_dec,
+    )
+    assert float((best1 - best_aff).abs().max().item()) < 1e-5
+    assert log1["gen_log"][-1]["max_stag"] == log_aff["gen_log"][-1]["max_stag"]
+    assert abs(float(log1["gen_log"][-1]["step_scale"]) - float(log_aff["gen_log"][-1]["step_scale"])) < 1e-5
+
+    # 5) Resume parity
+    best2, log2 = v9_ga.run_meta4i_v3(
+        arm_tag="toy_v3", banner_title="TOY_V3", world_tag="ep3_a4", train_seed=0,
+        evo_gens=25, n_pop=48, n_dev=2, n_islands=4, migrate_every=5, era_len=60,
+        init_low=lo_s, init_high=hi_s, block_slices=blocks, core_block_indices=(0, 1),
+        d_idx=0, device=torch.device("cpu"), state_out=st_p, log_every=5,
+        val_dev_seeds=[5101, 5102], dynamic_dev_seeds_fn=lambda s, g, n: [5101, 5102][:n],
+        eval_batch_fn=_fake_eval, decode_summary_fn=_fake_dec,
+    )
+    assert best2.shape == (dim_s,) and float(log2["final_val_dev_score"]) >= float(log1["final_val_dev_score"]) - 0.05
+

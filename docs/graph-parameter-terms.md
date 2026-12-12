@@ -1,6 +1,6 @@
 # 图模型的参数、缩写、数学符号与代码变量总定义表
 
-> 本文档为全仓统一的术语与符号辞典（更新于 `2026-12-08`），对设计主文档 [design.md](design.md)、实验总索引 [experiments.md](experiments.md)、各期正式证据报告 [evidence/](evidence/README.md) 以及实验代码中出现的**全部缩写、数学符号、代码变量、测试世界、实验臂、诊断与统计指标**作出唯一精确定义（涵盖 `true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1`、`laminar-fluid-18d-v1` 与 **`mac-ns-fluid-v1` V0–V7**）。
+> 本文档为全仓统一的术语与符号辞典（更新于 `2026-12-12`），对设计主文档 [design.md](design.md)、实验总索引 [experiments.md](experiments.md)、各期正式证据报告 [evidence/](evidence/README.md) 以及实验代码中出现的**全部缩写、数学符号、代码变量、测试世界、实验臂、诊断与统计指标**作出唯一精确定义（涵盖 `true-step-act-wb-v1`、`minimal-flow-toy-v1`、`highres-fluid-v1`、`laminar-fluid-18d-v1` 与 **`mac-ns-fluid-v1` V0–V10-A**）。
 
 本文档采用项目基本约定：**图模型中的“成年参数”指全部偏置、接线和权重**；在基因发育路线中，必须把**演化优化的压缩发育基因组参数**与**按 `birth_seed` 重抽生成的成年突触槽位**严格分开计数。对固定节点集合的早期图，记为 $P = (b, M, W)$：
 
@@ -241,6 +241,7 @@
 | `h_bar / lam_hbar`, `c_in / c_sgn`, `j_sat`, `gamma_p`, `v_sat / v_sat_pl`, `beta_flow_pl`, `c_io_s_{pos,neg} / c_io_m_{pos,neg}`, `w_pl_d{p,m} / w_u_d{p,m} / b_pl_dye` | `mac-ns-fluid-v1` 基因与耦合参数 | `h_bar / lam_hbar`：节点慢滑平均去直流状态与试次衰减率；`c_in / c_sgn`：V2 开环感官壁绝对/有符号泵压权重；`j_sat`：V3–V6 神经元局部因果通量 $\vec{j}_i$ 驱动流体的非线性饱和尺度；`gamma_p`：流场压强自衰系数 `(1-gamma_p) p`；`v_sat / v_sat_pl / beta_flow_pl`：前向定向束流速度饱和、可塑性速度门控饱和及流速门控/直连混比；`c_io_s_{pos,neg} / c_io_m_{pos,neg}`：V6 4 个无界 `S(x=0)/M(x=1)` 体积流源/汇基因（`q_S`、`q_M`）；`w_*_dp/dm / b_pl_dye`：Arm C 被动染料对膜电位与可塑性的调制权偏置。 |
 | `input_mode` (`clamped / pulse`), `mem_mode` (`none / leaky`), `spatial_mode` (`uniform / multinuclei`), `lam_e_tick`, `n_p4_b / n_p2_b` | `V7` 脉冲、膜记忆与多核团扩展参数 | `input_mode`：每外拍微步 $\tau\ge 1$ 维持（`clamped`）还是清零仅留 $\tau=0$ 脉冲（`pulse`）；`mem_mode="leaky"`：启用纯泄漏膜电位 $u_i^+=(1-\lambda_{u,i})u_i + z_i$ 与实时解耦资格迹率 $\lambda_e=\lambda_{e,\text{tick}}/D$；`spatial_mode="multinuclei"`：启用 `6×6×6` 背景点阵 + `G=3` 封闭盒高斯核团（`51D`）并通过全局 L1 只读张量 `n_p4_b / n_p2_b` 向核函数提供 7 项逐神经元特性（不占用动态 SMEM）。 |
 | `temp_act`, `lam_ubar`, `beta_flow`, `kappa_nudge`, `beta_nudge`, `c_fb`, `beta_glob`, `v_fb`, `L_i^nudge`, `guard_v8_raw_genome`, `fast_neural` | `V8` 局部信用三臂对照参数与加速核开关 | `temp_act`：动作端等变 Gumbel Softmax 温度 $T=\exp(g_{51})$；`lam_ubar`：Arm A/B 外步高通去均值跟踪率 $\lambda_{\bar{u}}=\sigma(g_{52})$；`beta_flow`：Arm A/B 流场方向门控调制系数；`c_fb`：Arm B/C 运动壁零净通量泊松奖励回波源汇强度；`beta_glob`：Arm B/C 全局 $\delta$ 残差混合比；`kappa_nudge / beta_nudge / L_i^nudge`：Arm C 微推耦合增益、双相态差权重及自由/微推状态差 $h_i^{\text{nudge}}-h_i^{\text{free}}$；`v_fb`：单切片 Chorin 泊松求解的 3D 信用回波速度场；`guard_v8_raw_genome`：SHADE 原始基因域上下限护栏；`fast_neural`：Arm B/C 使用线性运动壁泊松基向量直通执行的零流体等价加速内核。 |
+| `W_{i \to k_r}`, `g_flow`, `ep3_a4`, `PHASE_CTX`, `BLX-0.25`, `g_cell`, `f_wire^{(0..3)}`, `W_node`, `gamma_d`, `beta_lam`, `canonicalize_nuclei_by_x` | `V9 / V10-A` 出端挂接、串-并浅层拼图发育与瓶颈回写参数 | `W_{i \to k_r}`：V9 起挂接于发送者出端的有向权重，由本地流速顺流门控 `g_flow = max(0, v_hat_i · u_{i->k_r})` 调度学习与衰减；`ep3_a4 / PHASE_CTX`：Klein-4 互斥 3 情节世界与 1-tick 入口上下文脉冲；`g_cell`（`6->6->3`）与 `W_node`（`7×3`）：V10-A 前级浅层细胞分化微网与节点物理参数线性调制；`f_wire^{(0..3)}`（4 条并行 `10->5->2` 浅层小网）与距离惩罚 `gamma_d`：全图统一 `24 选 8` 拓扑择优与出生权重均值 $\mu_{i \to j}$ 发育核；`beta_lam`：跨 4 随机端口世界全图近端 L2 瓶颈回写步长；`canonicalize_nuclei_by_x`：按核团中心 `x` 升序同步重排核团与前级输入列的 0 误差规范化算子。 |
 
 ---
 
@@ -285,6 +286,7 @@
 | `brain_dead_max_abs_logit` / `brain_dead_wd` / `brain_dead_logits` | **脑死亡零偏置安全检查**：所有神经元 `lm=0` 全灭时强制所有动态更新和输出 logits 严格为 `0.0`（杜绝任何外挂全局偏置兜底作弊）。 |
 | `dual_perm` / `dual_perm_trained` / `dual_perm_max_diff` (`port_perm`, `action_perm`) | **纯 FP32 双端排列精确等变性校验**：同时对环境端口映射 `port_perm`（`S`）与动作通道 `action_perm`（`M`）施加随机排列并对应重排个体状态，验证在关闭 TF32 的纯 FP32 下两次轨迹输出误差与动作索引不匹配次数严格为 **`0.0`**。 |
 | `mup` ratios | **$\mu$P 尺度不变性校验**：在 `readout_free_kernel.py --verify` 下跨 $N_{\text{tot}} \in \{32, 64, 128\}$ 检查入流总标准差比例严格处于稳定包络内（实测比值 $< 1.20$）。 |
+| `mixability_ratio`, `zero_birth_mu`, `euclid_topo` | V10-A 协议兼容性监控与发育归因消融 | `mixability_ratio`：随机抽取高分父代强拆互换前级分化块（`0+1+2`）与后级并行接线块（`3+4+5+6`）后的超随机线得分保留率，用于观测强制拼图杂交是否逼出全种群通用 3D 细胞协议；`zero_birth_mu` 与 `euclid_topo`：盲测期分别置零出生均值 $\mu_{i\to j}\equiv 0$ 或退回纯欧氏 8 近邻，量化结构化初值先验与 `24 选 8` 拓扑择优的独立因果贡献。 |
 | `n / m`, `CI95`, `t_ci95_half`, `boot_ci95_low/high`, `cohens_dz` ($d_z$), `p_exact`, `p_holm`, `p_fdr`, `audit_flags` | **统计显著性与审计算子**：配对世界样本数（通常 `n=20` 留出测试、`m=5` 开发）、95% 学生 t 置信半径与自助抽样置信区间、配对 Cohen's $d_z$ 效应量、精确全枚举配对符号置换检验 $p_{\text{exact}}$（$2^{20} = 1,048,576$ 精确枚举，两尾最小值约 `2e-6`）、Holm-Bonferroni 族误校正 $p_{\text{holm}}$ 与 Benjamini-Hochberg 错误发现率 $p_{\text{fdr}}$，以及诚实记录任何简化对照组反超主模型的审计标签 `audit_flags`。 |
 
 ---
@@ -301,3 +303,8 @@
 | `total_wall_sec` / `world_wall_sec` | 实测秒数 | 全实验套或单个世界从预检、多随机种子训练到全盲评测、对照与跨体量缩放完毕的实际端到端耗时（秒）。 |
 | `VAL_DEV_SEEDS` / `DYN_DEV_BASE` / `Speciated SHADE` / `mem_F` / `mem_CR` | `laminar-fluid-18d-v1` 演化隔离器与自适应微分进化参数 | `DYN_DEV_BASE = 20000` 为每代在线动态重抽 `split="dev"` 的隔离起始种子区，彻底杜绝静态少数样本背题过拟合；`VAL_DEV_SEEDS = 10000..10019` 为进化结束后专门负责挑选最终冠军的独立静态验证开发集；`Speciated SHADE` 在归一化表型空间动态划分物种并以 `current-to-pbest/1`、历史档案 `archive`、3 物理连锁块交叉及 Lehmer 加权自适应记忆 `mem_F / mem_CR` 替代早先单中心 `SNES`。 |
 | `cross_world_transfer` | 跨世界迁移评估矩阵 | 把在甲世界（如 `mirror_b4`）演化学得的冻结基因组不经修改直接放入乙/丙世界（如 `mirror_s`、`mirror_s_long`）生长评测其跨任务泛化分，检验基因是通用自组织规则还是仅过拟合特定世界的时空分布。 |
+| `ep3_a4` / `PHASE_CTX` | 三情节 1-tick 入口脉冲任务 | 由 Klein 四元群无不动点元素构造 3 套两两互斥的 4 动作规则；每试次仅首拍 `PHASE_CTX = 4` 在感官端口 `6..11` 注入 1-tick 情节身份脉冲，前 60% 为 `20..40` 试次短块练习（不计分），后 40% 为逐试次独立随机混合考场。 |
+| `EP3_METRICS` | `ep3_a4` 分情节与切换评估指标集 | 包含混合考场总准确率 `mix_exam_acc`、分情节准确率 `ep0/1/2_mix_acc`、最弱情节下界 `mix_exam_min_ep_acc` 与情节切换首试次准确率 `ep_switch_acc`。 |
+| `box784_k8_outgoing_2port` / `W_out` | V9 纯出端局部拓扑与两口直读 | `784` 发送节点各连欧氏 8-近邻有向出边 $W_{i \to k_r}$，彻底移除前向流阻与 Softmax/RMS/Oja；`x=1` 上两对称口直读双符号象限动作 $2\,\mathbb{I}[h_0>0] + \mathbb{I}[h_1>0]$，并对照 `Arm A (act)` vs `Arm B (rpe)` 输出壁流体驱动。 |
+| `Real-Coded GA` / `meta4i_v3` / `run_textbook_ga` / `BLX` | 实数遗传算法演进（初版 -> `meta4i_v2` -> 零退火零先验 `meta4i_v3` 与纯教科书 GA） | [mac_ns_v9_ga.py](../experiments/genomic_agent/mac_ns_v9_ga.py) 依次演进三套实数 GA：初版 `96+96` 玻尔兹曼退火 GA、`meta4i_v2` 四岛全局+局部启发式 GA，以及现行干净主推 **`meta4i_v3`**（`run_meta4i_v3` / `ga_select_island_survivors_v3` / `ga_de_step_v3`）与纯 5 步教科书对照 **`run_textbook_ga`**。`meta4i_v3` 彻底移除模拟退火温度与绝对分数先验，采用“前 `12.5%` 验证精英 + `8.3%` 中位数准入新人 + `~66.7%` 概率 `k=3` 锦标赛 + `12.5%` 上半区最远点多样性（Top-Half Farthest-Point Diversity）”和整块 MLP 保护，严格满足任意正仿射变换 $a f + b\ (a>0)$ 不变性。 |
+| `REG_MID_OUT` / `d_inv_lap_4096` / `gpu-g4` | V9 `sm_120` 寄存器常驻内核配置 | [mac_ns_v9_kernel_g4.py](../experiments/genomic_agent/mac_ns_v9_kernel_g4.py) 与 [mac_ns_v9_kernel.py](../experiments/genomic_agent/mac_ns_v9_kernel.py) 为 RTX PRO 6000 Blackwell (`sm_120`, 188 SMs) 定制的全中层权重寄存器常驻（`bt=384, 0B spill`）、全局 L1 逆拉普拉斯查表、`__match_any_sync` SMEM P2G 与整段单次发射参数组。 |

@@ -59,6 +59,8 @@ REQUIRED = (
     "docs/experiments/05-mac-navier-stokes/mac-ns-v7-pure-ns.md",
     "docs/experiments/05-mac-navier-stokes/mac-ns-v7-leaky-multinuclei.md",
     "docs/experiments/05-mac-navier-stokes/mac-ns-v8-local-credit.md",
+    "docs/experiments/05-mac-navier-stokes/mac-ns-v9-outgoing.md",
+    "docs/experiments/05-mac-navier-stokes/mac-ns-v10a-puzzle-dev.md",
     "experiments/README.md",
     "experiments/genomic_agent/README.md",
     "experiments/continual_benchmark/README.md",

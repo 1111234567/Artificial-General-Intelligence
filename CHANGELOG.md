@@ -4,6 +4,33 @@
 
 > 倒序，只追加。历史变更记录在这里；设计推演过程不进本文件。
 
+## 2026-12-12 — 零退火零先验四岛 GA (`meta4i_v3`)、纯教科书 GA 落地与 V8/V9/V10-A 360 代七臂全量复验归档
+
+- **演化器清理重构（[mac_ns_v9_ga.py](experiments/genomic_agent/mac_ns_v9_ga.py) · [test_mac_ns_fluid.py](experiments/genomic_agent/tests/test_mac_ns_fluid.py)）**：排查定位 `meta4i_v2` 中残留的玻尔兹曼模拟退火强塞劣解与绝对分数先验开关病灶后，同仓落地纯 5 步教科书 GA（`run_textbook_ga`）与彻底零退火、零分数先验的四岛 GA **`run_meta4i_v3`**（四层选择：前 `12.5%` 验证精英 + `8.3%` 中位数准入新人 + `~66.7%` 概率 `k=3` 锦标赛 + `12.5%` 上半区最远点多样性，配 `ga_de_step_v3` 整块 MLP 保护，严格满足任意正仿射变换 $a f + b\ (a>0)$ 不变）；单测扩展至 `16` 项（含 `1000*f+500` 仿射不变性与整块保护断言，全仓活跃测试共 `10` 组 `75` 项全通）。
+- **双 Colab `gpu-g4` 360 代 `meta4i_v3` 七臂全量复验与本地 SHA-256 归档（[mac-ns-v10a-puzzle-dev.md](docs/experiments/05-mac-navier-stokes/mac-ns-v10a-puzzle-dev.md) · [mac-ns-v9-outgoing.md](docs/experiments/05-mac-navier-stokes/mac-ns-v9-outgoing.md) · [mac-ns-v8-local-credit.md](docs/experiments/05-mac-navier-stokes/mac-ns-v8-local-credit.md)）**：以统一口径（`ep3_a4` 脉冲、`pop=192`、`era_len=2400`、`evo_gens=360`、`seed=0`、纯 FP32）完整重跑 V8/V9/V10-A 全 7 臂并 100% 校验归档至本机 `data/mac-ns-fluid/{v8,v9,v10a}_v3_runs/`（全云端实例收官后即刻停机）：
+  1. **V8 三臂**：**Arm A `MIX-2400 = 0.3226`**（较 `v2` **`+1.13%`**，展步 $D=24$，`omit_ctx` 跃至全 7 臂最强的 **`-3.42% (p=8.2e-5)`**、`omit_cue1 = -2.89%`）、Arm B `0.3218`、**Arm C `0.3375`**（`omit_cue1 = -3.95% p=1.7e-5`、`omit_ctx = -2.00%`）；三臂 `frozen_fluid` 仍全部不显著；
+  2. **V9 双臂**：`V9_A = 0.2526`、`V9_B = 0.2576`，全部因果消融接近 `0`，彻底排除优化器偏差、实锤 51D 欧氏出端裸核无有效信用通路；
+  3. **V10-A 双臂**：**`v10a_ga = 0.2986`**（`euclid_topo -4.61% p=2e-6`、`mixability=0.84 (100%)`）、**`v10a_wb = 0.2917`**（`minEp=0.1772`、`omit_cue1=-4.00% p=4e-6`、`euclid_topo -4.32% p=4e-6`、`mixability=0.78 (100%)`），再次双向复现非欧拓扑因果增益，同时确认 `omit_ctx`、`zero_birth_mu`（`+1.26%, p=0.093`）与 `frozen_fluid` 均未达正向显著。
+
+## 2026-12-11 — 四岛全局启发式 GA (`meta4i_v2`)、V10-A 拼图发育代码落地与 V8/V9/V10-A 统一 360 代七臂盲测收官
+
+- **V10-A 416D 串-并浅层拼图发育实现、NVRTC 零额外开销适配与双平台预检（[mac_ns_v10a_puzzle.py](experiments/genomic_agent/mac_ns_v10a_puzzle.py) · [mac_ns_v10a_g4.py](experiments/genomic_agent/mac_ns_v10a_g4.py) · [test_mac_ns_v10a_puzzle.py](experiments/genomic_agent/tests/test_mac_ns_v10a_puzzle.py)）**：完整实现 `416D` 七块拼图编解码、`canonicalize_nuclei_by_x`、全图 `24 选 8` 拓扑与结构化初值发育、逐个体 `geom_id_b` 复用 V9 `0B spill` NVRTC 核、强制模块化杂交与 `mixability` 监控，以及尺度自适应闭式 `[K, 21, 21]` 近端岭热启 + 15 步自适应学习率 Adam 瓶颈回写（严格冻结拓扑输出行、逐父代单调保优）；通过 7 项离线单测与 RTX 4060 Ti / Colab `gpu-g4` (`sm_120`) 全套预检（V9 精确零退化 `0.0`、核团重排 `0.0`、`S->M=0`、`dual_perm w=1.19e-7`、零暗自激 `0.0`、回写 MSE `0.002441 -> 0.001586`）。
+- **四岛全局+局部启发式 GA（`meta4i_v2`）与 V8/V9/V10-A 统一 `360` 代七臂盲测（[mac-ns-v10a-puzzle-dev.md](docs/experiments/05-mac-navier-stokes/mac-ns-v10a-puzzle-dev.md) · [mac-ns-v9-outgoing.md](docs/experiments/05-mac-navier-stokes/mac-ns-v9-outgoing.md) · [mac-ns-v8-local-credit.md](docs/experiments/05-mac-navier-stokes/mac-ns-v8-local-credit.md) · [mac_ns_v8_g4.py](experiments/genomic_agent/mac_ns_v8_g4.py) · [mac_ns_v8_kernel_g4.py](experiments/genomic_agent/mac_ns_v8_kernel_g4.py)）**：
+  - 在双 Colab `gpu-g4`（`RTX PRO 6000 Blackwell sm_120`）上以完全统一口径（`ep3_a4` 脉冲、`meta4i_v2` 四岛 GA、`n_pop=192`、`era_len=2400`、`evo_gens=360`、`seed=0`、纯 FP32）完成全 7 臂训练与 20 盲测世界评测（完成后已全部停机回收）：
+    1. **V8 三臂全面复苏**：Arm A `MIX-2400 = 0.3113`、Arm B **`0.3488`**（`omit_ctx -3.05% p=0.0054`, `omit_cue1 -3.32% p=3.4e-4`）、Arm C **`0.3521`**（`omit_ctx -3.77% p=1.5e-5`, `omit_cue1 -3.90% p=8e-5`），全员三情节均衡 `30%+`、`omit_sens=0.0`，但 `frozen_fluid` 无显著独立跌幅；
+    2. **V9 双臂基线阴性对照**：`V9_A = 0.2415`、`V9_B = 0.2586`（`no_plast = 0.2375 / 0.2655`），证实 51D 欧氏出端裸核在 360 代下仍无法脱离 `25%` 荒漠；
+    3. **V10-A 拼图发育双向因果闭环**：同 V9_A 物理核上叠加 416D 拼图后，**`v10a_ga = 0.3017`（`+6.02%`）**、**`v10a_wb = 0.2921`（`minEp=0.1660`, `D=31`）**，跨父代硬拼 `mixability` 收敛至 `0.844–0.937 (100%)`；退回欧氏连线 **`euclid_topo`** 分别暴跌 `-5.38% (p=1.3e-5)` / `-3.84% (p=6e-6)`、`no_plast / shuf_rew` 跌回 `25%`；同时诚实记录 `v10a_wb` 未在盲测均分反超 `ga`、`zero_birth_mu`（`-0.94%, p=0.21`）及全 7 臂 `frozen_fluid` 暂未达显著。
+
+## 2026-12-10 — V10-A `416D` 串-并浅层拼图发育基因组与全图瓶颈回写正式设计文档归档
+
+- **V10-A（路线甲）完整数学规范与受控实验方案冻结（[mac-ns-v10a-puzzle-dev.md](docs/experiments/05-mac-navier-stokes/mac-ns-v10a-puzzle-dev.md)）**：针对 V9 `51D` 基因信息量贫瘠与代际经验断层两大瓶颈，确立 `100%` 沿用 V9 局部/流体热循环（`0%` 额外微步开销）的单变量升级方案——采用 `4` 个按 `x` 规范排序的 3D 高斯核团 + 前级 `6→6→3` 窄接口细胞分化微网 $g_{\text{cell}}$（含 `7×3` 零初值节点参数调制）+ `4` 条并行 `10→5→2` 浅层接线小网 $f_{\text{wire}}^{(0..3)}$（共 `416D`、分为 `7` 块可重组拼图，末层全零初始化时精确退化为 V9），取消人为 `S/I/M` 特殊条款实行全图 `786` 节点统一 `24 选 8` 选边、结构化初值均值与跨 `4` 随机端口世界 `~103:1` 近端 L2 瓶颈回写（仅产出竞选子代不覆写精英，成年与盲测期 100% 零反传），配套强制拼图杂交、`mixability` 协议兼容性监控及 `zero_birth_mu / euclid_topo` 发育消融，并同步登记至 [docs/README.md](docs/README.md)、[docs/experiments.md](docs/experiments.md)、[README.md](README.md)、[docs/graph-parameter-terms.md](docs/graph-parameter-terms.md) 与 [scripts/check_docs.py](scripts/check_docs.py)（代码实现与实验待启动）。
+
+## 2026-12-10 — V9 51D 纯出端演化、三情节入口脉冲 (`ep3_a4`)、实数遗传算法与 G4 高速内核
+
+- **V9 纯出端演化与 A/B 流体单因子架构（[mac_ns_v9_outgoing.py](experiments/genomic_agent/mac_ns_v9_outgoing.py) · [mac-ns-v9-outgoing.md](docs/experiments/05-mac-navier-stokes/mac-ns-v9-outgoing.md)）**：彻底撤除 V8 的 Softmax/Gumbel/RMS/Oja、`D <= 64` 截断与盒式护栏，回到 V7 51D 多核团纯 FP32 无界空间；边权由入端改挂发送者出端 $W_{i \to k_r}$、完全退出前向神经传输，仅在试次提交后通过节点本地流速顺流门控 $\max(0, \hat{\mathbf{v}}_i \cdot \mathbf{u}_{i\to k_r})$ 调度出边更新与衰减，出口 `x=1` 采用 2 对称口双符号直读并设立 `Arm A (act)` vs `Arm B (rpe)` 单因子对照。
+- **`ep3_a4` 世界与标准实数编码遗传算法重构（[mac_ns_v9_ga.py](experiments/genomic_agent/mac_ns_v9_ga.py)）**：取代无提示三时代骤变，重构 Klein-4 互斥 3 情节世界（1-tick 入口上下文脉冲 `PHASE_CTX=4` + 60% 短块练习 + 40% 随机混合考场 + `EP3_METRICS`）；针对此前 G4 上 `SHADE` `pmax=4423` 坐标漂移与单代 `1v1` `D=1` 僵尸锁死问题（及短暂 `CMA-ES` 尝试），正式确立基于功能块 + 有界 `BLX-0.25` 双亲杂交、无钳位退火高斯变异、同代全重测 + 12.5% 硬精英保护 + 概率 `k=3` 锦标赛 + 玻尔兹曼温度退火（$T=0.20\to 0.05$）接受部分劣解的 Real-Coded GA。
+- **`gpu-g4` (`sm_120`) 专用高速内核与全流程验证（[mac_ns_v9_kernel.py](experiments/genomic_agent/mac_ns_v9_kernel.py) · [mac_ns_v9_kernel_g4.py](experiments/genomic_agent/mac_ns_v9_kernel_g4.py) · [mac_ns_v9_g4.py](experiments/genomic_agent/mac_ns_v9_g4.py) · [test_mac_ns_fluid.py](experiments/genomic_agent/tests/test_mac_ns_fluid.py)）**：实装 `REG_MID_OUT` 全中层寄存器常驻（`bt=384, 0B spill`）、`d_inv_lap_4096` 全局 L1 查表、`__match_any_sync` warp 聚合 SMEM P2G + `float4` 清零、`suggest_g4_chunk_trials == total_ticks` 整段单次发射与 `--backup-dir auto`（G4 benchmark `10.39–10.46 s/gen`、`REAL GEN-8 22.03s` `-25.0% / -39.9%`）；完成 `pytest` 12/12 全过、RTX 4060 Ti 三组 GPU 预检、6 代 `ep3_a4 + GA` 冒烟（`96/96` 全活、`uD=14..21`、`pmax<=57.7`、`elite -0.4552 -> -0.4156`）、`last_gen=4` 断点续跑、20 世界评测与 G4 代码打包校验（160 代 G4 正式盲测待运行）。
+
 ## 2026-12-09 — V7 51D 3 种子收官、V8 三臂 15 种子全量盲测与零漂移提速及全仓文档整理
 
 - **V7 `MultiNuclei` 51D 3 种子盲测收官（[mac_ns_v7_pure.py](experiments/genomic_agent/mac_ns_v7_pure.py) · [mac-ns-v7-leaky-multinuclei.md](docs/experiments/05-mac-navier-stokes/mac-ns-v7-leaky-multinuclei.md)）**：

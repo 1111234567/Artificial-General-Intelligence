@@ -14,8 +14,11 @@
   - `mac_ns_v6_ioflow.py` / `mac_ns_v6_grid16.py`：在保留刚壁封闭盒与中层体力的前提下，于 `S(x=0)/M(x=1)` 端加入 4 个无界连续性体积源/汇基因（29D），覆盖 `8³ (192/K=32, 768/K=8)` 与 `16×16×16` 动态 SMEM（`512` 线程/块、`0B spill`）NVRTC 核；现已扩展 `--world mirror_a / mirror_a4`、`--input-mode {clamped,pulse}` 单拍脉冲模式、`omit_cue1 / frozen_fluid` 因果消融，以及 `mac_ns_v6_grid16.py` 中向量化 GPU `scatter_add_` P2G CSR / bitcast G2P 建表与 `box768_k8_local_g16` 纯局部 8-NN 64 次断链重抽。
   - `mac_ns_v7_pure.py`：剔除 11 类稳态与尺度补丁的纯净五核心 16³ MAC NS（`768/K=8/16³` Chorin 投影、`max(0, tanh)`、半波 `max(0, v·u)`、1 阶局部可塑性与唯一正值胜出读出），集成平衡 4 动作 `BalancedTemporalJoint4World`（`mirror_a4`）与 `--input-mode {clamped,pulse}`；同步实现 `V7-Leaky`（15D，纯泄漏膜电位 + 实时解耦资格迹 $\lambda_e = \lambda_{e,\text{tick}} / D$）与 `V7-Leaky-MultiNuclei`（51D，`6×6×6=216` 固定间距立方背景点阵 + `G=3` 封闭盒高斯核团 + 7 项逐神经元特性原空间 RBF 平滑凸插值）。
   - `mac_ns_v7_kernel_sm89.py` / `mac_ns_v7_kernel_sm120.py`：硬件架构分卡纯 FP32 优化 NVRTC 后端（精确 2-切片 `(ix=0,15)` `q_io` 投影、无 bank 冲突 `PAD_X=272 / PAD_FIELD=4356`、片上平流、`PER_NEURON_PARAMS` L1 `__ldg` 打包、`0B spill`；`sm89` 针对 RTX 4060 Ti WDDM TDR 分块调优，`sm120` 针对 188-SM RTX PRO 6000 全周期 `chunk_trials=3600` + 3 种子并行波次调度）。
-  - `mac_ns_v8_credit.py` / `mac_ns_v8_kernel.py` / `mac_ns_v8_kernel_4060ti.py` / `mac_ns_v8_kernel_l4.py` / `mac_ns_v8_4060ti.py` / `mac_ns_v8_l4.py`：基于 51D 多核团基底的局部信用分配三臂对照（取消前向流场点乘、双极零偏 $\tanh$ + 等变 Gumbel Softmax $(a_m-\pi_m)$ + 外步去均值 RMS 归一化 Oja 规则 + SHADE 防漂移安全域护栏），支持 **Arm A (`54D`, `32.86 s/gen` `1.61×` 全流体蝶形提速)**、**Arm B (`56D` 零净通量 16³ 奖励回波)** 与 **Arm C (`56D` EqProp 双相微推对比；B/C 线性泊松基 `fast_neural` `48×` 提速至 `1.19–1.20 s/gen`)**，并拆分为 RTX 4060 Ti 与 Colab L4 独立入口（已完成全三臂 5 种子 × 160 代全量盲测，`0B spill`、`(S+M)` 双置换 `0.00e+00`）。
-  - `tests/test_mac_ns_fluid.py`：11 项纯 CPU 离线回归单测（`8` 份证据 JSON 与 `3` 份 HTML 完整性、`23` 模型统一载荷检验、`mac_ns_interface` 八变体统一执行/双置换与离线看板渲染、V2/V3/V4/V6/V7 解码不变式、`v4` 封闭盒几何与壁面零速度/`zero_forcing`、V2/V3/V4/V6 `(S+M)` 双置换与因果开关、Mirror A 稀疏流与 `box768_k8_local_g16` 纯局部连通重抽、V7 51D 多核团 `6³` 格点与退化校验，以及 V8 Arms A/B/C 护栏/控制/`(S+M)` 等变与 16 点蝶形/线性泊松基 CPU 等价性检验）。
+- **`2026-12-10`–`12` V10-A 416D 串-并浅层拼图发育与 V9 51D 出端演化 + `ep3_a4` + 零退火零先验四岛 GA (`meta4i_v3`) 套件（文档见 [`mac-ns-v10a-puzzle-dev.md`](../../docs/experiments/05-mac-navier-stokes/mac-ns-v10a-puzzle-dev.md) · [`mac-ns-v9-outgoing.md`](../../docs/experiments/05-mac-navier-stokes/mac-ns-v9-outgoing.md)）**：
+  - `mac_ns_v10a_puzzle.py` / `mac_ns_v10a_g4.py`：在 100% 沿用 V9 物理热循环与 `0 B` spill NVRTC 内核（逐个体 `geom_id_b` 索引，微步 0% 额外开销）的基础上，实现 `416D` 七块拼图发育基因组（4 个按 `x` 排序高斯核团 + `6→6→3` 细胞分化微网 $g_{\text{cell}}$ + 4 条并行 `10→5→2` 接线小网 $f_{\text{wire}}^{(0..3)}$）、全图 `24 选 8` 拓扑发育、强制块级拼图杂交 + `mixability` 监控、跨 4 世界尺度自适应闭式岭热启 + 15 步近端 L2 瓶颈回写与 8 臂因果+发育消融（Colab `gpu-g4` 两轮 360 代实测：`v10a_ga = 0.3017 (v2) / 0.2986 (v3)`, `euclid_topo -5.38% / -4.61% (p<=1.3e-5)`；`v10a_wb = 0.2921 (v2) / 0.2917 (v3)`, `minEp=0.1660 / 0.1772`, `euclid_topo -3.84% / -4.32% (p<=6e-6)`）。
+  - `mac_ns_v9_outgoing.py` / `mac_ns_v9_ga.py` / `mac_ns_v9_kernel.py` / `mac_ns_v9_kernel_g4.py` / `mac_ns_v9_g4.py`：零护栏、无 `D <= 64` 截断与无 Softmax/Oja/RMS 包装的 V7 51D 多核团纯 FP32 基底；边权改挂发送者出端 $W_{i \to k_r}$，`x=1` 两对称口直读双符号象限动作并设 `Arm A (act)` vs `Arm B (rpe)` 对照；内置 **`ep3_a4`** 3 情节入口脉冲世界、纯 5 步教科书 GA（`run_textbook_ga`）与零退火零分数先验四岛 **`meta4i_v3`**（前 `12.5%` 验证精英 + `8.3%` 中位数准入新人 + 锦标赛 + `12.5%` 上半区最远点多样性 + `ga_de_step_v3` 整块 MLP 保护）及 `gpu-g4` (`sm_120`, `REG_MID_OUT`, `0B spill`) 专核（两轮 360 代双臂盲测 `v2: 0.2415 / 0.2586`、`v3: 0.2526 / 0.2576`）。
+  - `mac_ns_v8_credit.py` / `mac_ns_v8_kernel.py` / `mac_ns_v8_kernel_4060ti.py` / `mac_ns_v8_kernel_l4.py` / `mac_ns_v8_kernel_g4.py` / `mac_ns_v8_4060ti.py` / `mac_ns_v8_l4.py` / `mac_ns_v8_g4.py`：基于 51D 多核团基底的局部信用分配三臂对照（**Arm A `54D`** / **Arm B `56D` 奖励回波** / **Arm C `56D` EqProp 双相微推**，支持 RTX 4060 Ti、Colab L4 与 Colab `gpu-g4` `sm_120` 独立入口，全变体 `0B spill`、`(S+M)` 双置换 `0.00e+00`；已完成原 `mirror_a4` 15 种子与新版 `ep3_a4` 双轮 360 代全三臂盲测：`v2` `0.3113 / 0.3488 / 0.3521`、`v3` `0.3226 / 0.3218 / 0.3375`）。
+  - `tests/test_mac_ns_v10a_puzzle.py`（7 项）与 `tests/test_mac_ns_fluid.py`（16 项）：共 23 项纯 CPU 离线回归单测，覆盖 V10-A 416D 发育/零退化/重排/拼图杂交/瓶颈回写、V2–V9 证据与源码不变量以及 `meta4i_v3` 仿射不变性。
 - **`2026-12-05` 极简非对称 3D 层流矢量场与 18D Speciated SHADE 前序套件（`laminar-fluid-18d-v1`，证据报告见 [laminar-fluid-18d-v1](../../docs/evidence/laminar-fluid-18d-v1/README.md)）**：
   - `laminar_fluid_kernel.py`：彻底砍除标量密度 `rho`、质量守恒平流、压力梯度 `c_p`、对称流体图 `fl_nb` 与 `0.05` 截断，重构 `TPN=4` sub-warp 寄存器常驻 NVRTC 内核（`3D_Laminar_{Pl,NP}_{Fast,Diag}` 在 `sm_89` 与 `sm_120` 均达 `regs=72, 0B spill`, `dual_perm_max_diff=0.0`, `s_to_m_shortcuts=0`），实现有向层流黏性混合、无界带符号正/抑双驱动与流速门控可塑性。
   - `highres_fluid_genetics.py`：18D 3 物理连锁块正交参数化、Speciated SHADE（`n_pop=48`, `evo_gens=80`, `era_len=2400`）、动态重抽 `dev` + 静态 `VAL_DEV_SEEDS` 选冠、双轨盲测（`3×2400` 与 `3×1200`）与 `scripts.scheduler` 双卡 LPT 动态工作窃取。
@@ -48,20 +51,26 @@
   - `v2_organism.py`：单迹局部突触 `W_rec_delta / W_act_delta`（移除 `v1` 隐藏快慢双迹）、精度归一化端口等变惊奇标量、`detach_pred_from_h` 预测头梯度隔离选项、`zero_h_on_delay` 与细胞敲除 `lesion_mask` 因果钩子。
   - `multi_scale_world.py`：共享 `_BaseMultiEraCausalWorld` 基座与 `MultiScaleCausalWorld`（5 时代 `840` 拍，带随机 `(1, 2, 4)` 拍黑窗工作记忆检验）及 `ContinualRevisit6EraWorld`（`555` 拍 6 时代无重置反复回访流 `r0 -> r1 -> r0 -> r2 -> r1 -> r0`）。
   - `v2_evolve.py` / `v2_evaluate.py` / `v2_ablate_and_scale.py`：零深拷贝张量复用胚胎期混合训练（`DEV_WORLD_SEEDS = 5101..5105`）、`EVAL_WORLD_SEEDS = 5201..5220` 全盲 `n=20` 评测、`exp2a~exp3b` 一键复现驱动，正式汇总见 [genomic-agent-v2 证据报告](../../docs/evidence/genomic-agent-v2/README.md)。
-  - [单元测试说明](tests/README.md)（[test_mac_ns_fluid.py](tests/test_mac_ns_fluid.py) + [test_highres_fluid_genetics.py](tests/test_highres_fluid_genetics.py) + [test_fluid_and_tissue_probes.py](tests/test_fluid_and_tissue_probes.py) + [test_minimal_graph.py](tests/test_minimal_graph.py) + [test_genomic_agent_v3.py](tests/test_genomic_agent_v3.py) + [test_genomic_agent_v2.py](tests/test_genomic_agent_v2.py) + 只读 [test_genomic_agent.py](tests/test_genomic_agent.py)）。
+  - [单元测试说明](tests/README.md)（[test_mac_ns_v10a_puzzle.py](tests/test_mac_ns_v10a_puzzle.py) + [test_mac_ns_fluid.py](tests/test_mac_ns_fluid.py) + [test_highres_fluid_genetics.py](tests/test_highres_fluid_genetics.py) + [test_fluid_and_tissue_probes.py](tests/test_fluid_and_tissue_probes.py) + [test_minimal_graph.py](tests/test_minimal_graph.py) + [test_genomic_agent_v3.py](tests/test_genomic_agent_v3.py) + [test_genomic_agent_v2.py](tests/test_genomic_agent_v2.py) + 只读 [test_genomic_agent.py](tests/test_genomic_agent.py)）。
 - **`genomic-agent-v1`（已冻结首轮原型基线，保持只读不改动）**：
   - `world.py` / `genome.py` / `organism.py` / `evolve.py` / `evaluate.py` / `tests/test_genomic_agent.py`：首轮 `674` vs `69` 参数原型，正式结果见 [genomic-agent-v1 证据报告](../../docs/evidence/genomic-agent-v1/README.md)。
 
 ## 常用运行命令
 
 ```powershell
-# 运行 genomic_agent 全套离线单测（7 套共 51 项）
+# 运行 genomic_agent 全套离线单测（8 套共 63 项）
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent
 
 # 用统一接口生成 23 模型统一 3D 交互看板
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_dashboard --preset all --out docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html
 
-# 运行 2026-12-06–09 MAC Navier-Stokes V2–V8 分卡预检、训练与评测（CUDA）
+# 运行 2026-12-06–11 MAC Navier-Stokes V2–V10-A 分卡预检、训练与评测（CUDA）
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v10a_puzzle --mode preflight --arm wb --world ep3_a4 --gpu-profile sm89
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v10a_g4 --mode pack
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v9_outgoing --mode preflight --arm a --world ep3_a4 --gpu-profile sm89 --no-bench
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v9_outgoing --mode train --arm a --world ep3_a4 --optimizer ga --gpu-profile sm89
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v9_g4 --mode pack
+.\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v8_g4 --mode pack
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v8_4060ti --mode preflight --arms a,b,c
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v8_l4 --mode pack --arms a,b,c --seeds 0,1,2
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_v7_pure --mode preflight --world mirror_a4
