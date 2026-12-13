@@ -61,6 +61,7 @@ REQUIRED = (
     "docs/experiments/05-mac-navier-stokes/mac-ns-v8-local-credit.md",
     "docs/experiments/05-mac-navier-stokes/mac-ns-v9-outgoing.md",
     "docs/experiments/05-mac-navier-stokes/mac-ns-v10a-puzzle-dev.md",
+    "docs/experiments/06-celltype-graph/celltype-graph-v0.md",
     "experiments/README.md",
     "experiments/genomic_agent/README.md",
     "experiments/continual_benchmark/README.md",

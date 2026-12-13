@@ -4,6 +4,11 @@
 
 ## 模块结构
 
+- **`2026-12-13` 无流体多细胞类型稀疏有向图 V0 套件（`06-celltype-graph`，完整 12 臂公式与盲测见 [`celltype-graph-v0.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v0.md)）**：
+  - `celltype_v0_model.py`：彻底去除 3D 流体，实现 `425D` 七块拼图基因组（`canonicalize_nuclei_by_x` + `g_cell` + `W_type/b_type` + 4 路并行 `f_wire`）、动态 $N_{\text{mid}}$ 接收端 `32 选 12` 稀疏图发育、5 类极简神经元（`Drive / Mul / Gate / Inhib / Mod`）纯 FP32 参考前向与可塑性、固定感官器官区（`typed` vs `full_perm`）、三套动作读出（`ro4_direct / ro2_sign / ro4_wta`）、12 项配对因果消融与 `meta4i_v3` 驱动。
+  - `celltype_v0_kernel.py`：零外部依赖纯 FP32（`allow_tf32=False`, `--fmad=false`）NVRTC CUDA 内核后端，支持 `sm_89` / `sm_120` 与任意 $N_{\text{mid}} \in \{192, 384, 768, 1152\}$（18/18 核 `0 B` spill，43 案对齐 `max_hit_diff=0, max_diff=4.77e-7`）。
+  - `celltype_v0_g4.py`：Stage 0 六大硬门禁预检、Colab `gpu-g4` 最小自包含打包器与 12 臂 360 代 + Top-3 扩展加试（`mirror_a4 / mirror_b4 SNR / N={384,768,1152}`）断点编排器（G4 全量实测 Top-5 达 `0.3033–0.3109`，完整归档于 `data/celltype-graph/v0_g4_runs/`）。
+  - `tests/test_celltype_v0.py`（12 项）：覆盖 `425D` 维数/零退化/规范排序、5 类细胞机制、三读出暗室归零/`tax_neg005`/`dual_perm==0.0`、动态缩放、`meta4i_v3` 仿射不变性与配对消融回归的纯 CPU 离线单测。
 - **`2026-12-06`–`09` 交错网格 Navier-Stokes 与闭环/封闭盒/虚空源汇/五核心/局部信用套件（`mac-ns-fluid-v1`，证据报告与统一 HTML 看板见 [mac-ns-fluid-v1](../../docs/evidence/mac-ns-fluid-v1/README.md)）**：
   - `mac_ns_interface.py`：面向 V2/V3/V4/V6/V7 的统一 8 变体注册表与版本无关执行接口（`MacNSVariantSpec` / `MacNSAdapter` / `assert_variant_dual_perm_equivariance`），统一封装 `8³` / `16³` 初始化、CUDA/Torch 自动滚动、检查点读取与细胞中心物理场快照提取（含按边界精准计算的散度/三维涡量/方向散度）。
   - `mac_ns_dashboard.py`：基于 `mac_ns_interface` 的通用 `8³`/`16³` 3D 轨迹提取与零硬编码交互 HTML 生成器，单次提取全 `23` 个 V7/V6/V4/V3/V2 个体生成统一看板 [flow_3d_unified.html](../../docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html)（支持多任务世界联动、阶段筛选、Top-K 有效长边突触连线、V6/V7 IO 源/汇光晕、边界物理分化粒子、实时 `|∇×v|` 涡量与双染色切换）。
@@ -51,15 +56,19 @@
   - `v2_organism.py`：单迹局部突触 `W_rec_delta / W_act_delta`（移除 `v1` 隐藏快慢双迹）、精度归一化端口等变惊奇标量、`detach_pred_from_h` 预测头梯度隔离选项、`zero_h_on_delay` 与细胞敲除 `lesion_mask` 因果钩子。
   - `multi_scale_world.py`：共享 `_BaseMultiEraCausalWorld` 基座与 `MultiScaleCausalWorld`（5 时代 `840` 拍，带随机 `(1, 2, 4)` 拍黑窗工作记忆检验）及 `ContinualRevisit6EraWorld`（`555` 拍 6 时代无重置反复回访流 `r0 -> r1 -> r0 -> r2 -> r1 -> r0`）。
   - `v2_evolve.py` / `v2_evaluate.py` / `v2_ablate_and_scale.py`：零深拷贝张量复用胚胎期混合训练（`DEV_WORLD_SEEDS = 5101..5105`）、`EVAL_WORLD_SEEDS = 5201..5220` 全盲 `n=20` 评测、`exp2a~exp3b` 一键复现驱动，正式汇总见 [genomic-agent-v2 证据报告](../../docs/evidence/genomic-agent-v2/README.md)。
-  - [单元测试说明](tests/README.md)（[test_mac_ns_v10a_puzzle.py](tests/test_mac_ns_v10a_puzzle.py) + [test_mac_ns_fluid.py](tests/test_mac_ns_fluid.py) + [test_highres_fluid_genetics.py](tests/test_highres_fluid_genetics.py) + [test_fluid_and_tissue_probes.py](tests/test_fluid_and_tissue_probes.py) + [test_minimal_graph.py](tests/test_minimal_graph.py) + [test_genomic_agent_v3.py](tests/test_genomic_agent_v3.py) + [test_genomic_agent_v2.py](tests/test_genomic_agent_v2.py) + 只读 [test_genomic_agent.py](tests/test_genomic_agent.py)）。
+  - [单元测试说明](tests/README.md)（[test_celltype_v0.py](tests/test_celltype_v0.py) + [test_mac_ns_v10a_puzzle.py](tests/test_mac_ns_v10a_puzzle.py) + [test_mac_ns_fluid.py](tests/test_mac_ns_fluid.py) + [test_highres_fluid_genetics.py](tests/test_highres_fluid_genetics.py) + [test_fluid_and_tissue_probes.py](tests/test_fluid_and_tissue_probes.py) + [test_minimal_graph.py](tests/test_minimal_graph.py) + [test_genomic_agent_v3.py](tests/test_genomic_agent_v3.py) + [test_genomic_agent_v2.py](tests/test_genomic_agent_v2.py) + 只读 [test_genomic_agent.py](tests/test_genomic_agent.py)）。
 - **`genomic-agent-v1`（已冻结首轮原型基线，保持只读不改动）**：
   - `world.py` / `genome.py` / `organism.py` / `evolve.py` / `evaluate.py` / `tests/test_genomic_agent.py`：首轮 `674` vs `69` 参数原型，正式结果见 [genomic-agent-v1 证据报告](../../docs/evidence/genomic-agent-v1/README.md)。
 
 ## 常用运行命令
 
 ```powershell
-# 运行 genomic_agent 全套离线单测（8 套共 63 项）
+# 运行 genomic_agent 全套离线单测（9 套共 75 项）
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/genomic_agent
+
+# 运行 2026-12-13 新专题 06-celltype-graph V0 预检与打包（CUDA）
+.\.venv\Scripts\python.exe -uB -m experiments.genomic_agent.celltype_v0_g4 --mode preflight
+.\.venv\Scripts\python.exe -uB -m experiments.genomic_agent.celltype_v0_g4 --mode pack
 
 # 用统一接口生成 23 模型统一 3D 交互看板
 .\.venv\Scripts\python.exe -B -m experiments.genomic_agent.mac_ns_dashboard --preset all --out docs/evidence/mac-ns-fluid-v1/flow_3d_unified.html

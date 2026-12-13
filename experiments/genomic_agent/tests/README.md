@@ -8,6 +8,7 @@
 
 | 文件 | 测什么 | 测试文件 |
 |---|---|---|
+| `06-celltype-graph` V0 5 类细胞 425D 稀疏有向图测试（12 项） | 检验 `425D` 七块基因编解码/零退化与 `canonicalize_nuclei_by_x` `0.0` 等价、`K_in=12` 拓扑零 `S->M` 直连、5 类极简细胞机制（`Inhib>=0`、`Mod` 成年冻结与单敲）、三套读出（`ro4_direct / ro2_sign / ro4_wta`）暗室归零/`tax_neg005`/`dual_perm==0.0`、动态 $N_{\text{mid}}$ 缩放、`meta4i_v3` 仿射不变性/整块保护与配对消融不变量 | [test_celltype_v0.py](test_celltype_v0.py) |
 | `V10-A` 416D 拼图发育与瓶颈回写测试（7 项） | 检验 `416D` 七块基因组编解码与维度、末层全零精确退化为 V9（`0.0`）、`canonicalize_nuclei_by_x` 物理等价（`0.0`）、`24 选 8` 拓扑零 `S->M` 直连与无孤立节点、强制模块化拼图杂交不变量与 `mixability` 接口、以及尺度自适应闭式岭热启+近端 L2 瓶颈回写单调降损与拓扑行冻结不变量 | [test_mac_ns_v10a_puzzle.py](test_mac_ns_v10a_puzzle.py) |
 | `mac-ns-fluid-v1` 8×8×8 / 16³ MAC NS 与闭盒/虚空源汇/V7/V8/V9 出端局部信用与四岛 GA 测试（16 项） | 检验 8 份证据 JSON 与 3 份交互 HTML 完整性及无路径泄漏、`mac_ns_interface` 八变体统一执行/双置换与离线看板渲染、V2/V3/V4/V6/V7 解码不变式、V4 封闭盒欧氏邻域与壁面零法向速度/`zero_forcing_null`、CPU `(S+M)` 双置换与开关、Mirror A 流与 `box768_k8_local_g16` 重抽、V7 51D 多核团几何与退化、V8 Arms A(54D)/B(56D)/C(56D) 护栏/控制/`(S+M)` 等变与 16 点蝶形/线性泊松基 CPU 等价性、V9 51D 出端/`ep3_a4`/G4 内核源码不变量、V8 G4 调度与 54D/56D GA 算子、`meta4i_v2` 四岛全局+局部 GA、纯教科书 GA，以及零模拟退火零分数先验四岛 GA（`meta4i_v3`，含 `1000*f+500` 严格仿射不变性与整块 MLP 保护） | [test_mac_ns_fluid.py](test_mac_ns_fluid.py) |
 | `laminar-fluid-18d-v1` 18D 层流与 SHADE 测试（9 项） | 检验 18D 3 块基因组自然域双射与极端不饱和性、表型分种七重 sigmoid 尺度不变性、动态隔离 `dev` 与 `VAL_DEV/EVAL` 防泄漏、`current-to-pbest` / 3-block SHADE 收敛与致死熔断、带符号正/抑驱动与流速门控可塑性、CPU `(S+M)` 双置换精确等变，以及双卡聚合数据结构校验 | [test_highres_fluid_genetics.py](test_highres_fluid_genetics.py) |

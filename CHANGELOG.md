@@ -4,6 +4,13 @@
 
 > 倒序，只追加。历史变更记录在这里；设计推演过程不进本文件。
 
+## 2026-12-13 — 新专题 `06-celltype-graph` V0：去 3D 流场 5 类神经元稀疏有向图与 Colab G4 12 臂全量盲测收官
+
+- **脱离 3D 流场、落地 `06-celltype-graph` V0 独立代码与 NVRTC 零溢出内核（[celltype_v0_model.py](experiments/genomic_agent/celltype_v0_model.py) · [celltype_v0_kernel.py](experiments/genomic_agent/celltype_v0_kernel.py) · [celltype_v0_g4.py](experiments/genomic_agent/celltype_v0_g4.py) · [test_celltype_v0.py](experiments/genomic_agent/tests/test_celltype_v0.py)）**：完全移除三维流场求解，以 `425D` 七块拼图基因组（`canonicalize_nuclei_by_x` + `g_cell` + `W_type/b_type` + 4 路并行 `f_wire`）在 3D 盒内发育动态 $N_{\text{mid}}$ 接收端 `32 选 12`（$K_{\text{in}}=12$，零 `S->M` 直连）的 5 类极简细胞（`Drive / Mul / Gate / Inhib / Mod`）稀疏有向图，构建固定感官器官区（`typed`：`0..9` 观测器官 + `10..15` 上下文器官）vs `full_perm` 与三套读出（`ro4_direct / ro2_sign / ro4_wta`）对照矩阵；通过 12 项离线 CPU 单测与双卡（Colab `RTX PRO 6000 sm_120` 与本机 `RTX 4060 Ti sm_89`）Stage 0 全 18 核 `0 B` spill 及 43 案对齐预检（`max_hit_diff=0, max_diff=4.77e-7, dual_perm=0.0`）。
+- **Colab `gpu-g4` 12 臂 360 代 + Top-3 扩展加试全量收官与本地 SHA-256 归档（[celltype-graph-v0.md](docs/experiments/06-celltype-graph/celltype-graph-v0.md)）**：以统一 `ep3_a4` 脉冲 + `meta4i_v3`（`pop=192, era=2400, 360` 代）完成全部 12 臂与 Top-3 扩展加试（总墙钟 `7.18 h`，完成后已立即校验 57 个文件 100% SHA-256 归档至本机 `data/celltype-graph/v0_g4_runs/` 并停机清零算力）：
+  1. **无流体更强更快且实锤真中层学习**：Top-5 全员 **`0.3033–0.3109`**（#1 **`c1_5type_ro4_perm = 0.3109`**、#2 `b4_mod_ro4 = 0.3078`、#3 `b3_mul_ro4 = 0.3069`、#4 `b1_inhib_ro4 = 0.3050`、#5 `a2_5type_ro4 = 0.3033`），全面超越带 3D 流场的 V10-A (`0.2986`) 且单臂提速 `2–4×`；全高分臂 `freeze_mid_plast` 实跌 `-4.23%..-9.78% (p<=1.8e-4)`、`euclid_topo` 跌 `-4.87%..-5.83%`；`c1` 零样本迁移 `mirror_a4` 达 **`0.3973`** 且跨 $N \in \{384,768,1152\}$ 稳居 `0.3045–0.3109`；
+  2. **三读出与五类细胞/器官区诚实取证**：**`ro4_direct` 包揽前 6 名**完胜 `ro2_sign` 与 `ro4_wta`；图可达性审计揭露演化因 $K_{\text{in}}=12$ 槽位零和竞争与 `Mod` 成年冻结而将 `Inhib/Gate/Mod` 直接灭绝或将 `a2/a6` 的 `Mul` 驱逐隔离至 $x<0.075$ 零驱动死角（活跃 `Mul/Gate` 单敲均 $p\ge 0.27$ 不显著）；全 12 臂 `omit_ctx ≈ 0` 且 `mirror_b4` 虽具 `+4.9..+10.3 dB` 内部 SNR 仍停 `25%`，坐实最终瓶颈在两体相关迹的跨时序非线性信用分配。
+
 ## 2026-12-12 — 零退火零先验四岛 GA (`meta4i_v3`)、纯教科书 GA 落地与 V8/V9/V10-A 360 代七臂全量复验归档
 
 - **演化器清理重构（[mac_ns_v9_ga.py](experiments/genomic_agent/mac_ns_v9_ga.py) · [test_mac_ns_fluid.py](experiments/genomic_agent/tests/test_mac_ns_fluid.py)）**：排查定位 `meta4i_v2` 中残留的玻尔兹曼模拟退火强塞劣解与绝对分数先验开关病灶后，同仓落地纯 5 步教科书 GA（`run_textbook_ga`）与彻底零退火、零分数先验的四岛 GA **`run_meta4i_v3`**（四层选择：前 `12.5%` 验证精英 + `8.3%` 中位数准入新人 + `~66.7%` 概率 `k=3` 锦标赛 + `12.5%` 上半区最远点多样性，配 `ga_de_step_v3` 整块 MLP 保护，严格满足任意正仿射变换 $a f + b\ (a>0)$ 不变）；单测扩展至 `16` 项（含 `1000*f+500` 仿射不变性与整块保护断言，全仓活跃测试共 `10` 组 `75` 项全通）。
