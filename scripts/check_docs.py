@@ -63,6 +63,7 @@ REQUIRED = (
     "docs/experiments/05-mac-navier-stokes/mac-ns-v10a-puzzle-dev.md",
     "docs/experiments/06-celltype-graph/celltype-graph-v0.md",
     "docs/experiments/06-celltype-graph/celltype-graph-v1.md",
+    "docs/experiments/06-celltype-graph/celltype-graph-v2.md",
     "experiments/README.md",
     "experiments/celltype_graph/README.md",
     "experiments/genomic_agent/README.md",
