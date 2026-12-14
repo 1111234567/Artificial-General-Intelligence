@@ -1,4 +1,4 @@
-# `thetrybe` 独立实验舱：`T1` → `T2` → `T3`（快神经 + 慢回流封闭盒流体）
+# `thetrybe` 独立实验舱：`T1` → `T2` → `T3` → `T4`（血管-路由双相流体）
 
 > 独立实验目录（零入侵主仓 `Artificial-General-Intelegence`），纯 PyTorch 实现、无手写 NVRTC CUDA 字符串，支持 Mac 秒级单测与 Google Colab GPU（T4 / L4 / A100 / RTX PRO 6000）一键运行。
 
@@ -87,3 +87,20 @@ python3 -B thetrybe_lab/run_t3_suite.py --preset local --mode train --worlds mir
 ### 4. 为什么需要方向 1 `T3-Local`（`--preset local`）？
 - 标准 `T3` 6 种子 + `ep3_a4` 5 种子中，训活成功率已达 **100%（11/11）**，但有 **5/6 标准 `T3` 种子把 `l_syn` 顶满 `2.68`（全盒长边直连捷径）**，导致“真必走流体”的成功率仅 **18%（2/11）**；
 - `--preset local` 通过 `k_syn=8`（把输入→输出最小跳数从 3 跳拉深至 5–7 跳，且实测 20 种子 0 个不可达动作口）、`max_lsyn=0.15`（物理掐死长边捷径）、`echo_steps=3`、`raw_bound=5.0`（防撞死 `±12` 护栏）和 `val_n=16`（缩小验证集过拟合落差），并与 `0B`-spill `t3_nvrtc_kernel.py` 原生兼容。
+
+---
+
+## 四、`T4`（[t4_vascular_router.py](t4_vascular_router.py) · 22D · 血管-路由双相流体，主攻 `ep3_a4`）
+
+结合 `T3-Local`（`runs_local` / `runs_local_v3`）与主仓 `V8–V10A` 经验，重做物理机制以解决“流体被右墙衰减 + 无法真正战胜纯突触”的问题：
+1. **Role A（3D 慢涡旋语境路由器：读 + 写双向门控）**：计算节点流体方向与入边矢量对齐度 $s_{ik} = \hat{\mathbf{v}}_i \cdot \mathbf{u}_{ji}$，同时驱动前向路由门控 $g_{\text{read}} = 1 + \alpha_{\text{read}}\tanh(\beta_{\text{read}} s_{ik})$（按涡旋方向切换活体子网络）与可塑性写锁 $g_{\text{write}} = 2\sigma(\beta_{\text{write}} s_{ik})$（仅更新顺流子簇突触，锁仓隔离多情景防遗忘）。
+2. **Role B（Neumann 零损耗血管化学调质场）**：取消会撞死在 `x=1` 硬壁的瞬时速度回波，改由运动口 `M` 释放带符号化学调质浓度 `c`，经 Role A 背景慢涡旋平流送入盒芯并做严格稳定（$\mu_{\text{diff,c}} < 1/6$）的 Neumann 反射扩散与逐节点 RMS 自校准 `c_hat`，让 Role A 血管与 Role B 信使形成物理闭环。
+3. **默认方案 2 拓扑与 `meta4i_v3` GA**：`k_syn=16, max_lsyn=0.25, mod_steps=3, raw_bound=5.0, val_n=16`，配 [t4_nvrtc_kernel.py](t4_nvrtc_kernel.py)（纯 FP32, `k_syn=16` 优先 `2 blocks/SM`）与 [run_t4_suite.py](run_t4_suite.py)，内置 `frozen_fluid / no_read_gate / no_write_gate / no_fwd_flow / no_modulator / no_advect_c / zero_force / omit_ctx / omit_cue1 / omit_sensory` 全套外科手术消融。
+
+```bash
+# 1) 纯 FP32 CUDA 等价预检 + 1-gen 吞吐基准（需 GPU）
+python3 -B thetrybe_lab/t4_vascular_router.py --mode parity --world ep3_a4
+
+# 2) 一键正式并发运行 T4 × ep3_a4 3 种子（360 代 × 7,200 拍，自动断点续跑与 20 盲测全消融）
+python3 -B thetrybe_lab/run_t4_suite.py --mode train --worlds ep3_a4 --seeds 0,1,2 --jobs auto --resume --out-dir thetrybe_lab/runs_t4
+```
