@@ -137,6 +137,7 @@ def test_sync_whitelist_active_packages_only():
     assert "scripts/dual_gpu.py" in files
     assert "scripts/check_docs.py" in files
     assert "scripts/tests/test_scheduler.py" in files
+    assert any(p.startswith("experiments/celltype_graph/") for p in files)
     assert any(p.startswith("experiments/genomic_agent/") for p in files)
     assert any(p.startswith("experiments/continual_benchmark/") for p in files)
     assert not any("pulse_game" in p or p.startswith("src/") or p.startswith("test/") for p in files)

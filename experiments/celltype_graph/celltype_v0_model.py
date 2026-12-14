@@ -1802,7 +1802,7 @@ def run_v10b_rollout_torch(
 
 def _try_import_v10b_kernel() -> Any | None:
     try:
-        from experiments.genomic_agent import celltype_v0_kernel as k10b
+        from experiments.celltype_graph import celltype_v0_kernel as k10b
 
         return k10b
     except ImportError:

@@ -51,9 +51,9 @@ DEFAULT_WIN_PACK_DIR: Path = Path(
 )
 DEFAULT_WIN_TAR_OUT: Path = DEFAULT_WIN_PACK_DIR / "celltype_v0_g4_pack.tar.gz"
 
-V10B_CORE_SCRIPT: str = "experiments/genomic_agent/celltype_v0_model.py"
-V10B_KERNEL_SCRIPT: str = "experiments/genomic_agent/celltype_v0_kernel.py"
-V10B_G4_SCRIPT: str = "experiments/genomic_agent/celltype_v0_g4.py"
+V10B_CORE_SCRIPT: str = "experiments/celltype_graph/celltype_v0_model.py"
+V10B_KERNEL_SCRIPT: str = "experiments/celltype_graph/celltype_v0_kernel.py"
+V10B_G4_SCRIPT: str = "experiments/celltype_graph/celltype_v0_g4.py"
 
 V10B_REQUIRED_FILES: tuple[str, ...] = (
     V10B_CORE_SCRIPT,
@@ -415,7 +415,7 @@ def _render_g4_launch_guide(*, tar_out: Path, n_files: int, n_bytes: int, sha256
 ```bash
 mkdir -p /content/agi && tar -xzf /content/{tar_name} -C /content/agi
 cd /content/agi
-python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode run
+python3 -uB -m experiments.celltype_graph.celltype_v0_g4 --mode run
 ```
 
 或在 Colab Notebook Cell 中直接运行：
@@ -423,7 +423,7 @@ python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode run
 ```python
 !mkdir -p /content/agi && tar -xzf /content/{tar_name} -C /content/agi
 %cd /content/agi
-!python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode run
+!python3 -uB -m experiments.celltype_graph.celltype_v0_g4 --mode run
 ```
 
 ---
@@ -434,14 +434,14 @@ python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode run
 ```bash
 mkdir -p /content/agi && tar -xzf /content/{tar_name} -C /content/agi
 cd /content/agi
-V10B_G4_ARMS="{group_a_csv}" python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode run
+V10B_G4_ARMS="{group_a_csv}" python3 -uB -m experiments.celltype_graph.celltype_v0_g4 --mode run
 ```
 
 **G4 #2（B 组 4 臂单类增量 + C 组 2 臂 `full_perm`）：**
 ```bash
 mkdir -p /content/agi && tar -xzf /content/{tar_name} -C /content/agi
 cd /content/agi
-V10B_G4_ARMS="{group_bc_csv}" python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode run
+V10B_G4_ARMS="{group_bc_csv}" python3 -uB -m experiments.celltype_graph.celltype_v0_g4 --mode run
 ```
 
 > 快捷别名同样可用：`V10B_G4_ARMS="half1"`（等价 A 组 6 臂）、`V10B_G4_ARMS="half2"`（等价 B+C 组 6 臂）。
@@ -468,11 +468,11 @@ V10B_G4_ARMS="{group_bc_csv}" python3 -uB -m experiments.genomic_agent.celltype_
 
 - 仅跑 Stage 0 预检：
   ```bash
-  python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode preflight
+  python3 -uB -m experiments.celltype_graph.celltype_v0_g4 --mode preflight
   ```
 - 断线重连后原地续跑（自动跳过已完成的 `<arm>_s<seed>.pt` / `<arm>_s<seed>_results.json`，未完成臂自动从 `<arm>_s<seed>_gen*_state.pt` 续训）：
   ```bash
-  python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode run
+  python3 -uB -m experiments.celltype_graph.celltype_v0_g4 --mode run
   ```
 
 ---
@@ -916,7 +916,7 @@ def _measure_mirror_b4_internal_snr(
 ) -> dict[str, Any]:
     """Measure synaptic & functional internal SNR on `mirror_b4` (3 active signal ports vs 13 noise-sea ports)."""
     import torch
-    from experiments.genomic_agent import celltype_v0_model as v10b
+    from experiments.celltype_graph import celltype_v0_model as v10b
 
     n_w = int(stream.b_unit)
     g_can = v10b.canonicalize_nuclei_by_x(genome.to(device=device, dtype=torch.float32))
@@ -1075,8 +1075,8 @@ def _run_stage0_preflight_worker(
 ) -> dict[str, Any]:
     """Run all 6 Stage 0 hard gates and fail fast on any violation."""
     import torch
-    from experiments.genomic_agent import celltype_v0_model as v10b
-    from experiments.genomic_agent import celltype_v0_kernel as k10b
+    from experiments.celltype_graph import celltype_v0_model as v10b
+    from experiments.celltype_graph import celltype_v0_kernel as k10b
 
     assert torch.cuda.is_available(), "Stage 0 preflight requires a CUDA GPU"
     device = torch.device("cuda")
@@ -1188,7 +1188,7 @@ def _run_train_one_worker(
     force: bool,
 ) -> None:
     import torch
-    from experiments.genomic_agent import celltype_v0_model as v10b
+    from experiments.celltype_graph import celltype_v0_model as v10b
 
     assert torch.cuda.is_available(), "Training requires CUDA GPU"
     device = torch.device("cuda")
@@ -1254,7 +1254,7 @@ def _run_eval_one_worker(
     force: bool,
 ) -> None:
     import torch
-    from experiments.genomic_agent import celltype_v0_model as v10b
+    from experiments.celltype_graph import celltype_v0_model as v10b
 
     assert torch.cuda.is_available(), "Evaluation requires CUDA GPU"
     device = torch.device("cuda")
@@ -1319,7 +1319,7 @@ def _run_extra_one_worker(
 ) -> None:
     """Run Top-3 extra exams: `mirror_a4`, `mirror_b4` (with internal SNR), and `N in {384,768,1152}` scaling."""
     import torch
-    from experiments.genomic_agent import celltype_v0_model as v10b
+    from experiments.celltype_graph import celltype_v0_model as v10b
 
     assert torch.cuda.is_available(), "Extra exams require CUDA GPU"
     device = torch.device("cuda")
@@ -1639,7 +1639,7 @@ def main() -> None:
         print(
             "\nOne-click G4 start:\n"
             f"  mkdir -p /content/agi && tar -xzf /content/{tar_out.name} -C /content/agi && "
-            "cd /content/agi && python3 -uB -m experiments.genomic_agent.celltype_v0_g4 --mode run",
+            "cd /content/agi && python3 -uB -m experiments.celltype_graph.celltype_v0_g4 --mode run",
             flush=True,
         )
         return
@@ -1835,7 +1835,7 @@ def main() -> None:
                 _snapshot_artifacts(pack_tar=False)
                 hb_state["active"] = "stage0_preflight"
                 cmd_pf = [
-                    sys.executable, "-uB", "-m", "experiments.genomic_agent.celltype_v0_g4",
+                    sys.executable, "-uB", "-m", "experiments.celltype_graph.celltype_v0_g4",
                     "--mode", "preflight",
                     "--world", args.world,
                     "--input-mode", args.input_mode,
@@ -1866,7 +1866,7 @@ def main() -> None:
                     _log(f"SKIP {job_id}: existing valid checkpoint {ckpt}", mfp, io_lock)
                     return (arm, seed)
                 cmd = [
-                    sys.executable, "-uB", "-m", "experiments.genomic_agent.celltype_v0_g4",
+                    sys.executable, "-uB", "-m", "experiments.celltype_graph.celltype_v0_g4",
                     "--mode", "_worker_train",
                     "--arm", arm,
                     "--seed", str(seed),
@@ -1905,7 +1905,7 @@ def main() -> None:
                     _log(f"SKIP {job_id}: existing valid results {res_p}", mfp, io_lock)
                     return
                 cmd = [
-                    sys.executable, "-uB", "-m", "experiments.genomic_agent.celltype_v0_g4",
+                    sys.executable, "-uB", "-m", "experiments.celltype_graph.celltype_v0_g4",
                     "--mode", "_worker_eval",
                     "--arm", arm,
                     "--seed", str(seed),
@@ -1939,7 +1939,7 @@ def main() -> None:
                     _log(f"SKIP {job_id}: existing valid extra exams {extra_p}", mfp, io_lock)
                     return
                 cmd = [
-                    sys.executable, "-uB", "-m", "experiments.genomic_agent.celltype_v0_g4",
+                    sys.executable, "-uB", "-m", "experiments.celltype_graph.celltype_v0_g4",
                     "--mode", "_worker_extra",
                     "--arm", arm,
                     "--seed", str(seed),

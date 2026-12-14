@@ -16,6 +16,8 @@ from .remote_ssh import RemoteConfig, sync_to_remote
 from .worker_runtime import _open_selected_workers
 
 DEFAULT_PYTEST_TARGETS = (
+    "experiments/celltype_graph/tests/test_celltype_v0.py",
+    "experiments/celltype_graph/tests/test_celltype_v1.py",
     "experiments/genomic_agent/tests/test_genomic_agent.py",
     "experiments/genomic_agent/tests/test_genomic_agent_v2.py",
     "experiments/genomic_agent/tests/test_genomic_agent_v3.py",
@@ -23,6 +25,7 @@ DEFAULT_PYTEST_TARGETS = (
     "experiments/genomic_agent/tests/test_fluid_and_tissue_probes.py",
     "experiments/genomic_agent/tests/test_highres_fluid_genetics.py",
     "experiments/genomic_agent/tests/test_mac_ns_fluid.py",
+    "experiments/genomic_agent/tests/test_mac_ns_v10a_puzzle.py",
     "experiments/continual_benchmark/tests/test_continual_benchmark.py",
     "scripts/tests/test_scheduler.py",
 )

@@ -553,9 +553,18 @@ def ga_select_survivors(
 
     valid.sort(key=lambda e: float(e["rank_sc"]), reverse=True)
     unique_valid: list[dict[str, Any]] = []
-    for ent in valid:
-        if all(float(torch.norm(ent["x"] - kept["x"], p=2).item()) > float(dedup_tol) for kept in unique_valid):
-            unique_valid.append(ent)
+    if len(valid) == 1:
+        unique_valid.append(valid[0])
+    elif len(valid) > 1:
+        tol = float(dedup_tol)
+        xs = torch.stack([e["x"].detach().to(dtype=torch.float32) for e in valid], dim=0)
+        dmat = torch.cdist(xs, xs, p=2.0, compute_mode="donot_use_mm_for_euclid_dist").cpu().numpy()
+        kept_idx: list[int] = []
+        for i, ent in enumerate(valid):
+            row = dmat[i]
+            if not kept_idx or all(float(row[k]) > tol for k in kept_idx):
+                kept_idx.append(i)
+                unique_valid.append(ent)
 
     pool = list(unique_valid)
     target_n = int(pop_size)
@@ -717,11 +726,11 @@ def ga_crossover_blocks(
     block_slices: tuple[slice, ...],
     whole_block_indices: tuple[int, ...] = (),
     p_cross: float = 0.85,
-    alpha_blx: float = 0.50,
+    alpha_blx: float = 0.30,
     force_mix: bool = False,
     rng: torch.Generator,
 ) -> torch.Tensor:
-    """Modular crossover: variance-preserving BLX-0.50 on scalar blocks + strict whole-block swaps on MLP blocks."""
+    """Modular crossover: variance-safe BLX-0.30 (< 0.366 critical threshold) on scalar blocks + strict whole-block swaps on MLP blocks."""
     if not force_mix and float(torch.rand((), generator=rng).item()) >= float(p_cross):
         pick = p1 if float(torch.rand((), generator=rng).item()) < 0.5 else p2
         return pick.clone()
@@ -885,9 +894,18 @@ def ga_select_island_survivors(
 
     valid.sort(key=lambda e: float(e["rank_sc"]), reverse=True)
     unique_valid: list[dict[str, Any]] = []
-    for ent in valid:
-        if all(float(torch.norm(ent["x"] - kept["x"], p=2).item()) > float(dedup_tol) for kept in unique_valid):
-            unique_valid.append(ent)
+    if len(valid) == 1:
+        unique_valid.append(valid[0])
+    elif len(valid) > 1:
+        tol = float(dedup_tol)
+        xs = torch.stack([e["x"].detach().to(dtype=torch.float32) for e in valid], dim=0)
+        dmat = torch.cdist(xs, xs, p=2.0, compute_mode="donot_use_mm_for_euclid_dist").cpu().numpy()
+        kept_idx: list[int] = []
+        for i, ent in enumerate(valid):
+            row = dmat[i]
+            if not kept_idx or all(float(row[k]) > tol for k in kept_idx):
+                kept_idx.append(i)
+                unique_valid.append(ent)
 
     pool = list(unique_valid)
     t_n = max(4, int(target_n))
@@ -1871,9 +1889,18 @@ def ga_select_island_survivors_v3(
 
     valid.sort(key=lambda e: float(e["rank_sc"]), reverse=True)
     unique_valid: list[dict[str, Any]] = []
-    for ent in valid:
-        if all(float(torch.norm(ent["x"] - kept["x"], p=2).item()) > float(dedup_tol) for kept in unique_valid):
-            unique_valid.append(ent)
+    if len(valid) == 1:
+        unique_valid.append(valid[0])
+    elif len(valid) > 1:
+        tol = float(dedup_tol)
+        xs = torch.stack([e["x"].detach().to(dtype=torch.float32) for e in valid], dim=0)
+        dmat = torch.cdist(xs, xs, p=2.0, compute_mode="donot_use_mm_for_euclid_dist").cpu().numpy()
+        kept_idx: list[int] = []
+        for i, ent in enumerate(valid):
+            row = dmat[i]
+            if not kept_idx or all(float(row[k]) > tol for k in kept_idx):
+                kept_idx.append(i)
+                unique_valid.append(ent)
 
     pool = list(unique_valid)
     t_n = max(4, int(target_n))
@@ -2243,12 +2270,12 @@ def run_meta4i_v3(
                     e_src = valid_isl[int(torch.randint(0, min(pbest_k, len(valid_isl)), (1,), generator=rng).item())]["x"]
                     child = ga_obl_reflect(e_src, box_lo, box_hi, d_idx=d_idx, d_low=d_lo_val, d_high=d_hi_val, rng=rng)
                 elif u_tr < (p_a / max(1e-6, p_a + p_b + p_c)):
-                    # Track A: Functional-block BLX-0.50 (or whole-block MLP swap) + local refinement
+                    # Track A: Functional-block BLX-0.30 (< 0.366 variance-expansion threshold, kills neutral FP-Div runaway) + local refinement
                     i1, p1_e = ga_tournament_pick(valid_isl, k=3, rng=rng)
                     _, p2_e = ga_tournament_pick(valid_isl, k=3, rng=rng, exclude_idx=i1)
                     child = ga_crossover_blocks(
                         p1_e["x"], p2_e["x"], block_slices=block_slices, whole_block_indices=whole_block_indices,
-                        p_cross=0.85, alpha_blx=0.50, force_mix=force_mix, rng=rng,
+                        p_cross=0.85, alpha_blx=0.30, force_mix=force_mix, rng=rng,
                     )
                     loc_mult = 0.20 if stag < 12 else 0.30
                     child = ga_mutate(child, scale_std=scale_std, scale_mult=loc_mult, p_mut_gene=0.12, rng=rng)

@@ -86,7 +86,7 @@ def collect_sync_whitelist(
         sub_dir = root / "scripts" / sub
         if sub_dir.is_dir():
             candidates.extend(sorted(sub_dir.glob("*.py")))
-    for pkg in ("genomic_agent", "continual_benchmark"):
+    for pkg in ("celltype_graph", "genomic_agent", "continual_benchmark"):
         pkg_dir = root / "experiments" / pkg
         if pkg_dir.is_dir():
             candidates.extend(sorted(pkg_dir.rglob("*.py")))

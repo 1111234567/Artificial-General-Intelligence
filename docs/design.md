@@ -1,6 +1,6 @@
 # 项目核心设计文档：目标原则、极简图架构与无读出统一空间组织
 
-> **本页专注架构设计、数学定义与演进决策，不堆砌具体实验跑分表格。**（更新于 `2026-12-09`）  
+> **本页专注架构设计、数学定义与演进决策，不堆砌具体实验跑分表格。**（更新于 `2026-12-14`）  
 > - **实验实测全表与原始汇总**：[minimal-graph-v1（减法与底牌）](evidence/minimal-graph-v1/README.md) · [minimal-graph-v2（照妖镜 A/B + 对称 Q-TD）](evidence/minimal-graph-v2/README.md) · [spatial-readout-free-v1（空间蓝图与无读出组织）](evidence/spatial-readout-free-v1/README.md) · [true-step-act-wb-v1（真步进稠密基线）](evidence/true-step-act-wb-v1/README.md) · [minimal-flow-toy-v1（无补丁守恒流场玩具）](evidence/minimal-flow-toy-v1/README.md) · [highres-fluid-v1（无界高分辨率空间流场）](evidence/highres-fluid-v1/README.md) · [laminar-fluid-18d-v1（18D 层流矢量场）](evidence/laminar-fluid-18d-v1/README.md) · [**mac-ns-fluid-v1（8×8×8 MAC NS 与闭环/封闭盒流体）**](evidence/mac-ns-fluid-v1/README.md) · [实验总索引](experiments.md)；  
 > - **全部缩写、数学符号与变量字典**见 [全仓参数与符号总定义表 `graph-parameter-terms.md`](graph-parameter-terms.md)；项目概览与当前开放问题见 [README.md](../README.md)；文献核验见 [reference.md](reference.md)；历史早期档案已封存于 Git Tag `archive/pre-v3-2026-12-01`。
 
@@ -243,7 +243,7 @@
 
 1. **51D 纯出端局部架构与双口双符号直读（Zero Softmax / Zero Guardrails）**：回到无盒式边界、无 `D <= 64` 截断的 V7 51D 多核团纯 FP32 空间；权重改挂发送者出端 $W_{i \to k_r}$（$N_{\text{send}} = 784, K_{\text{syn}} = 8$），取消一切前向流场点乘门控与 Softmax/Gumbel/RMS/Oja 包装；出口墙 `x=1` 上 2 个无碰撞对称端口直接以双符号象限解码 $4$ 类动作 $a = 2\,\mathbb{I}[h_{\text{mot},0} > 0] + \mathbb{I}[h_{\text{mot},1} > 0]$；三维 $16^3$ 流场仅通过发送者本地顺流门控 $g_{\text{flow}, i \to k_r} = \max(0, \hat{\mathbf{v}}_i \cdot \mathbf{u}_{i \to k_r})$ 同时调控出边更新与遗忘，并对运动出口墙通量执行 `Arm A (act)` vs `Arm B (rpe)` 严格单因子对照。
 2. **三情节入口上下文脉冲协议 (`ep3_a4`)**：以 `KLEIN4_NONID` 生成 3 组受保护偶置换互斥规则；每个试次首拍进入 `PHASE_CTX = 4`，仅该拍在逻辑感官端口 `6..11` 注入 1-tick 上下文脉冲指示当前情节 $e \in \{0,1,2\}$；前 `60%` 为 `20..40` 试次短块轮换（不计入主适应度），后 `40%` 为逐试次独立随机混合考场。
-3. **干净四岛实数遗传算法 (`meta4i_v3`) 与纯教科书 GA (`run_textbook_ga`)**：针对差分放大发散、单代运气锁死以及模拟退火/绝对分数先验破坏仿射不变性的病灶，在 [mac_ns_v9_ga.py](../experiments/genomic_agent/mac_ns_v9_ga.py) 中并行提供纯 5 步教科书 GA（`run_textbook_ga`）与零退火、零分数先验四岛 **`meta4i_v3`**——同代父子全重测、`4` 岛并行环状迁徙、功能块与 `BLX-0.50` / 整块保护 `DE` 混合繁殖，并以“验证精英（`12.5%`）+ 中位数准入新人（`8.3%`）+ `k=3` 锦标赛（`~66.7%`）+ 上半区最远点多样性（`12.5%`）”替代玻尔兹曼退火，严格满足对任意 $a f + b\ (a>0)$ 正仿射不变。
+3. **干净四岛实数遗传算法 (`meta4i_v3`) 与纯教科书 GA (`run_textbook_ga`)**：针对差分放大发散、单代运气锁死以及模拟退火/绝对分数先验破坏仿射不变性的病灶，在 [mac_ns_v9_ga.py](../experiments/genomic_agent/mac_ns_v9_ga.py) 中并行提供纯 5 步教科书 GA（`run_textbook_ga`）与零退火、零分数先验四岛 **`meta4i_v3`**——同代父子全重测、`4` 岛并行环状迁徙、功能块与方差非发散 **`BLX-0.30`**（严格低于 $\alpha_c \approx 0.366$ 临界值，零基因截断下杜绝 `BLX × FP-Div` 中性维度指数爆冲）/ 整块保护 `DE` 混合繁殖，并以“验证精英（`12.5%`）+ 中位数准入新人（`8.3%`）+ `k=3` 锦标赛（`~66.7%`）+ 上半区最远点多样性（`12.5%`）”替代玻尔兹曼退火，严格满足对任意 $a f + b\ (a>0)$ 正仿射不变。
 4. **`gpu-g4` (`sm_120`) 持续寄存器驻留设计**：通过 `REG_MID_OUT` 将 768 中层出边状态常驻寄存器、用 `d_inv_lap_4096` 与 `__match_any_sync` warp 聚合 P2G 消除全局 `g_fc` 并配合 `suggest_g4_chunk_trials == total_ticks` 实现无头整段单次发射。
 
 ### 5.10 V10-A 416D 串-并浅层拼图发育与全图瓶颈回写
@@ -258,9 +258,18 @@
 
 > 详细数学公式、425D 全维解码表、12 臂完整盲测与图可达性取证见 [experiments/06-celltype-graph/celltype-graph-v0.md](experiments/06-celltype-graph/celltype-graph-v0.md)。
 
-1. **彻底移除 3D 流体，聚焦纯稀疏有向图与 5 类极简细胞分工**：针对阶段 05 全线证实 `frozen_fluid` 无显著独立增益而拼图发育拓扑本身构成核心承重墙的事实，[celltype_v0_model.py](../experiments/genomic_agent/celltype_v0_model.py) 与零依赖纯 FP32 内核 [celltype_v0_kernel.py](../experiments/genomic_agent/celltype_v0_kernel.py)（`0 B` spill，支持动态 $N_{\text{mid}}$ 零样本扩缩）完全去除三维流场，改用 `425D` 七块拼图基因组在 3D 盒内发育出固定接收端入度 $K_{\text{in}}=12$（`32 选 12`，零自环、零 `S -> M` 直连）的稀疏图，并将中层节点经 $W_{\text{type}}\mathbf{z}_n + \mathbf{b}_{\text{type}}$ 离散分化为 5 类极简细胞：`Drive`（线性驱动）、`Mul`（乘性增益 $1+\tanh(z^{\text{mul}})$）、`Gate`（时间常数门控 $\sigma(\operatorname{logit}\lambda_u + z^{\text{gate}})$）、`Inhib`（非负权除性抑制 $1/(1+z^{\text{inh}})$）与 `Mod`（提交拍接收运动传出副本 $W^{\text{mod}}\mathbf{d}_M$ 调制中层局部信用信号 $L_j$，成年期冻结）。
+1. **彻底移除 3D 流体，聚焦纯稀疏有向图与 5 类极简细胞分工**：针对阶段 05 全线证实 `frozen_fluid` 无显著独立增益而拼图发育拓扑本身构成核心承重墙的事实，[celltype_v0_model.py](../experiments/celltype_graph/celltype_v0_model.py) 与零依赖纯 FP32 内核 [celltype_v0_kernel.py](../experiments/celltype_graph/celltype_v0_kernel.py)（`0 B` spill，支持动态 $N_{\text{mid}}$ 零样本扩缩）完全去除三维流场，改用 `425D` 七块拼图基因组在 3D 盒内发育出固定接收端入度 $K_{\text{in}}=12$（`32 选 12`，零自环、零 `S -> M` 直连）的稀疏图，并将中层节点经 $W_{\text{type}}\mathbf{z}_n + \mathbf{b}_{\text{type}}$ 离散分化为 5 类极简细胞：`Drive`（线性驱动）、`Mul`（乘性增益 $1+\tanh(z^{\text{mul}})$）、`Gate`（时间常数门控 $\sigma(\operatorname{logit}\lambda_u + z^{\text{gate}})$）、`Inhib`（非负权除性抑制 $1/(1+z^{\text{inh}})$）与 `Mod`（提交拍接收运动传出副本 $W^{\text{mod}}\mathbf{d}_M$ 调制中层局部信用信号 $L_j$，成年期冻结）。
 2. **固定感官器官区（`typed`）与三套动作读出对照架构**：在左壁 $x=0$ 上显式区分观测器官区（槽位 `0..9`，`CUE1 / DIST / CUE2` 区内共享置换以堵死物理旁路）与上下文器官区（槽位 `10..15`，`CTX` 区内独立置换），并与 `full_perm` 全 16 口洗牌对照；右壁 $x=1$ 同底盘并行支持直接 4 口 `ro4_direct`、双口双符号 `ro2_sign` 与排序求和代数 Soft-WTA `ro4_wta` 三套读出，严格守住暗室归零与双端置换精确等变。
 3. **V0 关键机理诊断与 V1 破局焦点**：12 臂受控盲测与图可达性审计揭示了两项根本机理约束——（a）非 `Drive` 细胞不输出 $z^{\text{drv}}$ 却与 `Drive` 同池争夺固定 12 条入边，容易引发前向驱动链断裂，迫使演化将 `Inhib / Gate / Mod` 直接灭绝或把 `Mul` 驱逐隔离至无驱动空间死角；同时成年冻结的 `Mod` 随机投影无法追踪逐世界翻转的动作置换；（b）虽然去流场稀疏图已实锤真中间层可塑性承重与高内部信噪比，但两体相关资格迹 $e \mathrel{+}= h_j h_i / D$ 叠加全局标量奖惩仍无法解开跨拍条件绑定（`CTX × CUE1 × CUE2`）与延迟异或，构成下一代 V1 的核心攻关目标。
+
+### 5.12 零拐杖真分家与三路激活平台（`06-celltype-graph` V1）
+
+> 详细公式、455D 基因解码表、10 臂完整实测与消融审计见 [experiments/06-celltype-graph/celltype-graph-v1.md](experiments/06-celltype-graph/celltype-graph-v1.md)，独立代码包见 [experiments/celltype_graph/](../experiments/celltype_graph/README.md)。
+
+1. **双记忆物理边界（死守严格局部拓扑）**：坚持工作记忆由局部三维空间中的激活流动承载、长期记忆沉淀于突触参数 $W$；严守接收端 `32 选 12` 局部近邻、零自环、零 `S -> M` 直连与零 `W_mod_in` 全局捷径，绝不引入长程捷径破坏工作记忆流动。
+2. **严格 Dale 细胞真分家与独立类型基础参数（`455D`）**：中层将兴奋推波 `Exc`（纯非负权 $W \ge 0$）与抑制刹车 `Inhib`（纯非负权减性抑制 $-W h$）彻底拆开，以物理规律本身逼出 E/I 共存而不插任何比例或槽位拐杖；5 类细胞（`Exc / Inhib / Mul / Gate / Mod`）及运动口各持独立 6D 基础参数（`type6[0..4]` + `mot6`），并撤除对 `Mod` 的前向禁令与成年冻结，使其成为完整局部可塑神经元；全 455 维保持零硬截断，配合 `meta4i_v3` 的方差非发散 `BLX-0.30` 从数学根源杜绝空核团中性维度爆冲。
+3. **三路静止平台与差分迹单因子对照**：统一直接读出 `ro4_direct`（增加严格唯一最大值平票拒判 `tie_cnt == 1`，保无条件严格 $M_4$ 等变），同底盘正面对比双向 `BiTanh`、单边 `0` 左侧平线 `PosTanh`（$\max(0,\tanh)$）与硬复位脉冲 `LIF`（$\mathbb{I}[a_{\text{act}} u > 1]$ + 1 行 STDP 前迹），并配对验证零新增参数的差分赫布迹 $(h_j^+ - h_j) p_i$。
+4. **V1 机理归因结论（指导 V2 架构取舍）**：全 10 臂受控实测确立四条结构性物理认知——（a）在双向 `BiTanh` 基底上严格拆开 Dale E/I 并赋予独立类型参数，能够无拐杖自发涌现高因果承重的慢兴奋/快抑制分工与上下文响应；（b）`BLX-0.30` 零截断彻底消除中性维度爆冲并维持健康成体权重尺度；（c）单边截断 `PosTanh` 虽归零负负得正假关联并搭配差分赫布迹提升内部信噪比，却因截断负电位压死减性抑制而失去 E/I 协同，同时 5 类同池开放时早期单类 `Exc` 抢跑仍会挤垮辅助细胞分化；（d）硬阶跃阈值 `LIF {0,1}` 在纯无反传演化冷启动下存在全死/脉冲风暴悬崖，缺乏可供黑箱演化爬坡的平滑景观。
 
 ---
 

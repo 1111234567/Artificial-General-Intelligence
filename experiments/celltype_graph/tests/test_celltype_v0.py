@@ -8,8 +8,8 @@ from typing import Any
 import torch
 
 from experiments.genomic_agent import mac_ns_v9_ga as v9_ga
-from experiments.genomic_agent import celltype_v0_model as v10b
-from experiments.genomic_agent import celltype_v0_g4 as v10b_g4
+from experiments.celltype_graph import celltype_v0_model as v10b
+from experiments.celltype_graph import celltype_v0_g4 as v10b_g4
 
 
 def _unpack_nb_pk(nb_pk: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
