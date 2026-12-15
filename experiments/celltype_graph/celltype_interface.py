@@ -74,6 +74,11 @@ _CURVE_META: dict[str, tuple[str, str]] = {
     "max_stag": ("最长停滞代数 max_stag", "evo"),
     "unique_d": ("种群唯一 D_b 个数", "evo"),
     "sec_per_gen": ("单代耗时 sec/gen", "evo"),
+    "elite_age": ("精英延续代数 elite_age", "evo"),
+    "valid_cnt": ("有效评估个体数 valid_cnt", "evo"),
+    "total_cnt": ("种群个体总数 total_cnt", "evo"),
+    "newc_acc": ("交叉新样本率 newc_acc", "evo"),
+    "div_acc": ("多样性保留率 div_acc", "evo"),
     # Biophysical & wiring parameters
     "d_ticks": ("展开微步数 D_b", "param"),
     "gamma_d": ("空间距离惩罚 gamma_d", "param"),
@@ -145,6 +150,36 @@ def _round_list(vals: Sequence[float], digits: int = 5) -> list[float]:
     return [round(_finite(v), digits) for v in vals]
 
 
+def _opt_float(src: dict[str, Any] | None, key: str, digits: int = 4) -> float | None:
+    """Return rounded finite float if present and non-null, else None."""
+    if not isinstance(src, dict) or key not in src or src[key] is None:
+        return None
+    try:
+        val = float(src[key])
+    except (TypeError, ValueError):
+        return None
+    return round(val, digits) if math.isfinite(val) else None
+
+
+def _pick_opt_float(sources: Sequence[dict[str, Any] | None], key: str, digits: int = 4) -> float | None:
+    """Return the first non-null finite float for `key` across candidate mappings."""
+    for src in sources:
+        val = _opt_float(src, key, digits)
+        if val is not None:
+            return val
+    return None
+
+
+def _opt_int(src: dict[str, Any] | None, key: str) -> int | None:
+    """Return integer if present and non-null, else None."""
+    if not isinstance(src, dict) or key not in src or src[key] is None:
+        return None
+    try:
+        return int(src[key])
+    except (TypeError, ValueError):
+        return None
+
+
 def _spearman_rho(vals: Sequence[float]) -> float:
     """Compute Spearman rank correlation with sample index ``0..n-1`` (tie-safe)."""
     n = len(vals)
@@ -212,6 +247,10 @@ class CelltypeVersionSpec:
     summary_filenames: tuple[str, ...] = ()
     dim_summary: str = ""
     hardware_summary: str = ""
+    world_kind: str = "ep3"
+    stage_labels: tuple[str, str, str] = ("Ep0", "Ep1", "Ep2")
+    aux_metric_label: str = "MinEp / MIX-1200"
+    ablation_heat_scale: float = 0.12
 
 
 def _ev_stat(ev_block: dict[str, Any], key: str, field: str = "mean", default: float = 0.0) -> float:
@@ -578,6 +617,10 @@ def _build_v3_adapter() -> CelltypeVersionAdapter:
         summary_filenames=("celltype_v3_g4_summary.json",),
         dim_summary="150D / 210D",
         hardware_summary="AutoDL 2×RTX 4090 (3.65 h, 388 核 0B spill)",
+        world_kind="pond",
+        stage_labels=("S0", "S1", "S2"),
+        aux_metric_label="Rev240 / Fog",
+        ablation_heat_scale=0.08,
     )
     arms: dict[str, CelltypeArmSpec] = {}
     for arm_id in m3.ALL_V3_ARMS:
@@ -1015,7 +1058,7 @@ def analyze_evolution_trends(
     drifts.sort(key=lambda d: abs(d["spearman_rho"]) * (1.0 + min(2.0, d["rel_change"])), reverse=True)
 
     # Version-calibrated significance thresholds
-    if spec.version_id == "v3":
+    if spec.world_kind == "pond":
         stuck_thresh = 0.012
         climb_thresh = 0.008
     else:
@@ -1209,12 +1252,18 @@ def _find_summary_file(runs_dir: Path, spec: CelltypeVersionSpec) -> Path | None
     return None
 
 
-def _compute_factorial_effects(arms: list[dict[str, Any]], version_id: str) -> dict[str, Any]:
+def _compute_factorial_effects(
+    arms: list[dict[str, Any]],
+    version_id: str,
+    *,
+    world_kind: str | None = None,
+) -> dict[str, Any]:
     """Compute factor-level mean/median/best breakdowns across a version's arms."""
     if not arms:
         return {}
-    if version_id == "v3":
-        factor_keys = ("body", "act", "trace", "plast")
+    if world_kind == "pond" or version_id == "v3":
+        cand_keys = ("body", "act", "trace", "plast")
+        factor_keys = tuple(fk for fk in cand_keys if len({str(a.get(fk, "")) for a in arms}) > 1) or cand_keys
     elif version_id == "v2":
         factor_keys = ("act", "trace", "plast")
     elif version_id == "v1":
@@ -1243,6 +1292,83 @@ def _compute_factorial_effects(arms: list[dict[str, Any]], version_id: str) -> d
     return out
 
 
+def _build_extra_summary(
+    extra_exams: dict[str, Any] | None,
+    *,
+    score_format: str,
+    world_kind: str,
+) -> dict[str, Any] | None:
+    """Normalize per-version Top-K extra exams into a uniform cross-version structure."""
+    if not isinstance(extra_exams, dict) or not extra_exams:
+        return None
+    bs_raw = extra_exams.get("brain_scaling") or {}
+    brain_scaling: dict[str, float | None] = {}
+    for n_key in ("384", "768", "1152"):
+        node = bs_raw.get(n_key)
+        val: float | None = None
+        if isinstance(node, dict):
+            if world_kind == "pond" and "j_life" in node:
+                val = _opt_float(node, "j_life", 5)
+            else:
+                raw_v = node.get("mix_2400")
+                if raw_v is None and isinstance(node.get("summary"), dict):
+                    mix_d = node["summary"].get("mix_exam_acc")
+                    if isinstance(mix_d, dict):
+                        raw_v = mix_d.get("mean")
+                if raw_v is None:
+                    raw_v = node.get("acc_2400")
+                if raw_v is None:
+                    raw_v = node.get("j_life")
+                if raw_v is not None:
+                    fv = _finite(raw_v, float("nan"))
+                    if math.isfinite(fv):
+                        val = round(fv, 5)
+        brain_scaling[n_key] = val
+
+    def _fmt(v: float | None) -> str:
+        if v is None:
+            return "—"
+        return f"{v * 100.0:.2f}%" if score_format == "pct" else f"{v:+.4f}"
+
+    extra_cols: list[dict[str, str]] = []
+    if world_kind == "pond" or any(k in extra_exams for k in ("cross_body", "extended_life", "lesion_25")):
+        cb = extra_exams.get("cross_body") or {}
+        el = extra_exams.get("extended_life") or {}
+        ls = extra_exams.get("lesion_25") or {}
+        cb_txt = (
+            f"{cb.get('source_body', '?')}→{cb.get('target_body', '?')}: {_fmt(_opt_float(cb, 'j_life', 5))}"
+            if cb
+            else "—"
+        )
+        el_txt = (
+            f"{_fmt(_opt_float(el, 'j_life', 5))} (后半{_fmt(_opt_float(el, 'second_half_score', 5))})"
+            if el
+            else "—"
+        )
+        ret = _opt_float(ls, "retention_ratio", 4)
+        ls_txt = (
+            f"{_fmt(_opt_float(ls, 'j_life', 5))} ({ret * 100.0:.1f}%)" if ls and ret is not None else "—"
+        )
+        extra_cols = [
+            {"key": "cross_body", "label": "跨机身迁移", "text": cb_txt},
+            {"key": "extended_life", "label": "2× 延寿 (14,400拍)", "text": el_txt},
+            {"key": "lesion_25", "label": "25% 中层损伤 (保持率)", "text": ls_txt},
+        ]
+    else:
+        ma = extra_exams.get("mirror_a4") or {}
+        mb = extra_exams.get("mirror_b4") or {}
+        snr = _opt_float(mb, "internal_snr", 3)
+        snr_db = _opt_float(mb, "internal_snr_db", 2)
+        snr_txt = f"{snr:.2f}× ({snr_db:.1f} dB)" if snr is not None and snr_db is not None else "—"
+        extra_cols = [
+            {"key": "mirror_a4", "label": "Mirror A4 (2400)", "text": _fmt(_opt_float(ma, "acc_2400", 5))},
+            {"key": "mirror_b4", "label": "Mirror B4 (2400)", "text": _fmt(_opt_float(mb, "acc_2400", 5))},
+            {"key": "mirror_b4_snr", "label": "Mirror B4 内部 SNR", "text": snr_txt},
+        ]
+
+    return {"brain_scaling": brain_scaling, "extra_cols": extra_cols}
+
+
 def load_version_dataset(
     version_id: str,
     *,
@@ -1265,6 +1391,10 @@ def load_version_dataset(
     )
     summary_lb = {row["arm"]: row for row in summary_json.get("leaderboard", []) if "arm" in row}
     summary_extras = summary_json.get("top_k_extra_exams") or summary_json.get("top3_extra_exams") or {}
+
+    has_multi_readout = len({a.readout_mode for a in adp.arms.values()}) > 1
+    has_multi_port = len({a.port_mode for a in adp.arms.values()}) > 1
+    has_multi_types = len({tuple(a.allowed_types) for a in adp.arms.values()}) > 1
 
     # Load all *_results.json
     arm_records: list[dict[str, Any]] = []
@@ -1299,7 +1429,7 @@ def load_version_dataset(
         # Normalize evaluation metrics
         ev_block = rj.get(adp._result_eval_key, {})
         lb_row = summary_lb.get(arm, {})
-        if spec.version_id == "v3":
+        if spec.world_kind == "pond":
             raw_pm = rj.get("j_life")
             if raw_pm is None:
                 raw_pm = _ev_stat(ev_block, "j_life", "mean", _finite(lb_row.get("j_life", 0.0)))
@@ -1311,21 +1441,29 @@ def load_version_dataset(
             max_w = round(max(wm_list), 5) if wm_list else round(primary_score, 5)
             fail_frac = round(sum(1 for x in wm_list if x <= 0.0) / max(1, len(wm_list)), 4) if wm_list else 0.0
 
+            s0_v = round(_ev_stat(ev_block, "s0_score"), 5)
+            s1_v = round(_ev_stat(ev_block, "s1_score"), 5)
+            s2_v = round(_ev_stat(ev_block, "s2_score"), 5)
+            rev_v = round(_ev_stat(ev_block, "revisit_240"), 5)
+            fog_v = round(_ev_stat(ev_block, "fog_score"), 5)
             submetrics = {
                 "j_life": round(primary_score, 5),
-                "s0": round(_ev_stat(ev_block, "s0_score"), 5),
-                "s1": round(_ev_stat(ev_block, "s1_score"), 5),
-                "s2": round(_ev_stat(ev_block, "s2_score"), 5),
+                "s0": s0_v,
+                "s1": s1_v,
+                "s2": s2_v,
                 "min_season": round(_ev_stat(ev_block, "min_season"), 5),
-                "revisit_240": round(_ev_stat(ev_block, "revisit_240"), 5),
+                "revisit_240": rev_v,
                 "clear_score": round(_ev_stat(ev_block, "clear_score"), 5),
-                "fog_score": round(_ev_stat(ev_block, "fog_score"), 5),
+                "fog_score": fog_v,
                 "selectivity": round(_ev_stat(ev_block, "selectivity"), 5),
                 "patches_depleted": round(_ev_stat(ev_block, "patches_depleted"), 5),
                 "mean_speed": round(_ev_stat(ev_block, "mean_speed"), 5),
                 "wall_frac": round(_ev_stat(ev_block, "wall_frac"), 5),
                 "eff_mean": round(_ev_stat(ev_block, "eff_mean"), 5),
             }
+            stages = [s0_v, s1_v, s2_v]
+            aux_primary = rev_v
+            aux_secondary = fog_v
         else:
             primary_score = _ev_stat(
                 ev_block,
@@ -1335,25 +1473,31 @@ def load_version_dataset(
             )
             primary_std = _ev_stat(ev_block, spec.primary_metric_key, "std", 0.0)
             ev12 = rj.get("eval_1200", {})
-            ep0 = _ev_stat(ev_block, "ep0_mix_acc", "mean", primary_score)
-            ep1 = _ev_stat(ev_block, "ep1_mix_acc", "mean", primary_score)
-            ep2 = _ev_stat(ev_block, "ep2_mix_acc", "mean", primary_score)
+            ep0 = round(_ev_stat(ev_block, "ep0_mix_acc", "mean", primary_score), 5)
+            ep1 = round(_ev_stat(ev_block, "ep1_mix_acc", "mean", primary_score), 5)
+            ep2 = round(_ev_stat(ev_block, "ep2_mix_acc", "mean", primary_score), 5)
             min_w = round(_ev_stat(ev_block, "mix_exam_min_ep_acc", "mean", primary_score), 5)
             max_w = round(max(ep0, ep1, ep2), 5)
             fail_frac = 0.0
+            mix_1200_v = round(_ev_stat(ev12, "mix_exam_acc", "mean", _finite(lb_row.get("mix_1200", 0.0))), 5)
             submetrics = {
                 "mix_2400": round(primary_score, 5),
-                "mix_1200": round(_ev_stat(ev12, "mix_exam_acc", "mean", _finite(lb_row.get("mix_1200", 0.0))), 5),
+                "mix_1200": mix_1200_v,
                 "ep_switch_2400": round(_ev_stat(ev_block, "ep_switch_acc"), 5),
                 "min_ep": min_w,
                 "overall_return": round(_ev_stat(ev_block, "overall_return"), 5),
-                "ep0": round(ep0, 5),
-                "ep1": round(ep1, 5),
-                "ep2": round(ep2, 5),
+                "ep0": ep0,
+                "ep1": ep1,
+                "ep2": ep2,
             }
+            stages = [ep0, ep1, ep2]
+            aux_primary = min_w
+            aux_secondary = mix_1200_v
 
-        # Live diagnostics & anatomy
+        # Live diagnostics & anatomy (never fake missing fields as 0)
         ls = rj.get("live_stats") or rj.get("live_diagnostics") or lb_row.get("live_diag") or {}
+        if not isinstance(ls, dict):
+            ls = {}
         nf = rj.get("node_frac", [0.0, 0.0])
         if spec.version_id == "v0":
             inh_pct = round(_finite(nf[3] if len(nf) >= 5 else 0.0) * 100.0, 2)
@@ -1361,18 +1505,29 @@ def load_version_dataset(
         else:
             inh_pct = round(_finite(nf[1] if len(nf) >= 2 else 0.0) * 100.0, 2)
             exc_pct = round(_finite(nf[0] if len(nf) >= 1 else 0.0) * 100.0, 2)
+
+        s2m_val = _opt_int(rj, "s2m_total_active")
+        if s2m_val is None and isinstance(rj.get("active_s2m_node_counts"), (list, tuple)) and len(rj["active_s2m_node_counts"]) > 0:
+            s2m_val = int(sum(int(x) for x in rj["active_s2m_node_counts"]))
+
+        mot_dead = _pick_opt_float((ls, rj), "mot_dead_port_frac", 4)
+        if mot_dead is None:
+            mot_dead = _opt_float(rj, "dead_motor_frac_2400", 4)
+
+        has_live_diag = bool(ls) or ("firing_density" in rj)
         live = {
-            "alive_frac": round(_finite(ls.get("alive_frac", 1.0)), 4),
-            "firing_density": round(_finite(ls.get("firing_density", 0.0)), 4),
-            "always_1_frac": round(_finite(ls.get("always_1_frac", 0.0)), 4),
-            "sat_frac": round(_finite(ls.get("sat_frac", 0.0)), 4),
-            "neg_neg_frac": round(_finite(ls.get("neg_neg_frac", 0.0)), 4),
-            "dw_active_frac": round(_finite(ls.get("dw_active_frac", 0.0)), 4),
+            "has_live_diag": has_live_diag,
+            "alive_frac": _pick_opt_float((ls, rj), "alive_frac", 4),
+            "firing_density": _pick_opt_float((ls, rj), "firing_density", 4),
+            "always_1_frac": _pick_opt_float((ls, rj), "always_1_frac", 4),
+            "sat_frac": _pick_opt_float((ls, rj), "sat_frac", 4),
+            "neg_neg_frac": _pick_opt_float((ls, rj), "neg_neg_frac", 4),
+            "dw_active_frac": _pick_opt_float((ls, rj), "dw_active_frac", 4),
             "exc_pct": exc_pct,
             "inhib_pct": inh_pct,
-            "s2m_total_active": int(rj.get("s2m_total_active", sum(rj.get("active_s2m_node_counts", [])))),
+            "s2m_total_active": s2m_val,
             "mot_types": list(rj.get("mot_types", [])),
-            "mot_dead_port_frac": round(_finite(ls.get("mot_dead_port_frac", rj.get("dead_motor_frac_2400", 0.0))), 4),
+            "mot_dead_port_frac": mot_dead,
         }
 
         # Gen log curves & evolutionary trend audit
@@ -1394,7 +1549,7 @@ def load_version_dataset(
             final_inhib_frac=(inh_pct / 100.0),
         )
 
-        # Adult W(t) lifecycle (V3)
+        # Adult W(t) lifecycle (V3 / PondWorld)
         adult_segs = rj.get("adult_convergence", [])
         adult_summary = _classify_adult_regime(adult_segs)
 
@@ -1427,18 +1582,46 @@ def load_version_dataset(
             extra_exams = json.loads(ex_file.read_text(encoding="utf-8"))
         else:
             extra_exams = summary_extras.get(ex_key)
+        extra_summary = _build_extra_summary(
+            extra_exams,
+            score_format=spec.score_format,
+            world_kind=spec.world_kind,
+        )
 
-        # Trajectories & PondWorld kinematics (V3)
+        # Trajectories & PondWorld kinematics (V3+)
         kinematics: dict[str, Any] | None = None
         traj_compact: dict[str, Any] | None = None
         traj_file = rdir / f"{arm}_s{seed}_traj.json"
-        if traj_file.is_file() and (include_trajectories or spec.version_id == "v3"):
+        if traj_file.is_file() and (include_trajectories or spec.world_kind == "pond"):
             tr_raw = json.loads(traj_file.read_text(encoding="utf-8"))
             kinematics, traj_c = compute_pond_kinematics_and_compact_traj(
                 tr_raw, stride_downsample=traj_stride_downsample
             )
             if include_trajectories:
                 traj_compact = traj_c
+
+        # Uniform display_metrics & config_chips across all versions
+        chips: list[str] = [f"{arm_spec.genome_dim}D"]
+        if spec.world_kind == "pond":
+            chips.append(arm_spec.body_mode)
+        chips.extend([arm_spec.act_mode, arm_spec.trace_mode, arm_spec.plast_mode])
+        if has_multi_types and spec.world_kind != "pond":
+            chips.append(f"{len(arm_spec.allowed_types)}type")
+        if has_multi_readout or arm_spec.readout_mode not in ("direct_muscle", "ro4_direct"):
+            chips.append(arm_spec.readout_mode)
+        if has_multi_port or arm_spec.port_mode != "typed":
+            chips.append(arm_spec.port_mode)
+
+        pmax_series = series.get("pop_abs_max") or []
+        final_pmax = round(float(pmax_series[-1]), 3) if pmax_series else None
+
+        display_metrics = {
+            "config_chips": chips,
+            "stages": stages,
+            "aux_primary": aux_primary,
+            "aux_secondary": aux_secondary,
+            "final_pmax": final_pmax,
+        }
 
         tags = set(arm_spec.filter_tags)
         tags.add(f"status_{trend_audit['status']}")
@@ -1465,6 +1648,7 @@ def load_version_dataset(
                 "primary_max_world": max_w,
                 "fail_world_frac": fail_frac,
                 "submetrics": submetrics,
+                "display_metrics": display_metrics,
                 "live": live,
                 "trend_audit": trend_audit,
                 "adult_summary": adult_summary,
@@ -1472,6 +1656,7 @@ def load_version_dataset(
                 "ablations": ablations,
                 "f_plast": f_plast,
                 "extra_exams": extra_exams,
+                "extra_summary": extra_summary,
                 "kinematics": kinematics,
                 "curves": {"gens": gens, "series": series},
                 "traj_compact": traj_compact,
@@ -1511,12 +1696,31 @@ def load_version_dataset(
         if rg != "none":
             regime_counts[rg] = regime_counts.get(rg, 0) + 1
 
+    def _pass_cnt(ab_key: str) -> int:
+        return sum(
+            1
+            for r in arm_records
+            if (ab_key in r["ablations"])
+            and float(r["ablations"][ab_key].get("delta", 0.0)) < 0.0
+            and float(r["ablations"][ab_key].get("p_exact", 1.0)) < 0.05
+        )
+
+    causal_counts = {
+        "no_plast_pass": _pass_cnt("no_plast"),
+        "shuf_rew_pass": _pass_cnt("shuf_rew"),
+        "omit_ctx_pass": _pass_cnt("omit_ctx"),
+    }
+
     return {
         "spec": {
             "version_id": spec.version_id,
             "display_name": spec.display_name,
             "subtitle": spec.subtitle,
             "world_family": spec.world_family,
+            "world_kind": spec.world_kind,
+            "stage_labels": list(spec.stage_labels),
+            "aux_metric_label": spec.aux_metric_label,
+            "ablation_heat_scale": spec.ablation_heat_scale,
             "primary_metric_key": spec.primary_metric_key,
             "primary_metric_label": spec.primary_metric_label,
             "score_format": spec.score_format,
@@ -1541,10 +1745,11 @@ def load_version_dataset(
             "median_score": round(median_sc, 5),
             "status_counts": status_counts,
             "adult_regime_counts": regime_counts,
+            "causal_counts": causal_counts,
         },
         "curve_catalog": curve_catalog,
         "ablation_catalog": ablation_catalog,
-        "factorial": _compute_factorial_effects(arm_records, spec.version_id),
+        "factorial": _compute_factorial_effects(arm_records, spec.version_id, world_kind=spec.world_kind),
         "stage0_preflight": {
             "status": summary_json.get("stage0_preflight", {}).get("status", "unknown"),
             "gpu": summary_json.get("stage0_preflight", {}).get("gpu", ""),

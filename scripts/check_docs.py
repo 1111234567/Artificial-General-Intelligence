@@ -66,6 +66,7 @@ REQUIRED = (
     "docs/experiments/06-celltype-graph/celltype-graph-v1.md",
     "docs/experiments/06-celltype-graph/celltype-graph-v2.md",
     "docs/experiments/06-celltype-graph/celltype-graph-v3.md",
+    "docs/experiments/06-celltype-graph/celltype-graph-v4.md",
     "experiments/README.md",
     "experiments/celltype_graph/README.md",
     "experiments/genomic_agent/README.md",

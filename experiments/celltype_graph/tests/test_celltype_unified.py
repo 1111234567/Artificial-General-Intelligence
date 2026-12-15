@@ -252,9 +252,12 @@ def test_synthetic_loader_summary_and_dashboard_html(tmp_path: Path) -> None:
     html_txt = html_out.read_text(encoding="utf-8")
     assert len(re.findall(r"https?://", html_txt)) == 0
     assert "</script>" in html_txt
+    assert 'version_id === "v3"' not in html_txt
     assert arm in html_txt
     sum_json = json.loads(sum_out.read_text(encoding="utf-8"))
     assert sum_json["versions"]["v3"]["arms"][0]["primary_score"] == 0.115
+    assert "causal_counts" in ds_v3["overview"]
+    assert ds_v3["arms"][0]["display_metrics"]["config_chips"][:2] == ["210D", "jelly"]
 
 
 def test_real_archive_v0_to_v3_if_present() -> None:
@@ -266,6 +269,37 @@ def test_real_archive_v0_to_v3_if_present() -> None:
     assert ds["versions"]["v1"]["overview"]["n_arms"] == 10
     assert ds["versions"]["v2"]["overview"]["n_arms"] == 12
     assert ds["versions"]["v3"]["overview"]["n_arms"] == 24
+
+    # Uniform schema checks across ALL 4 versions
+    for vid in ("v0", "v1", "v2", "v3"):
+        vd = ds["versions"][vid]
+        sp = vd["spec"]
+        ov = vd["overview"]
+        assert sp["world_kind"] in ("ep3", "pond")
+        assert isinstance(sp["stage_labels"], list) and len(sp["stage_labels"]) == 3
+        assert set(ov["causal_counts"].keys()) == {"no_plast_pass", "shuf_rew_pass", "omit_ctx_pass"}
+        for a in vd["arms"]:
+            dm = a["display_metrics"]
+            assert isinstance(dm["config_chips"], list) and len(dm["config_chips"]) >= 4
+            assert isinstance(dm["stages"], list) and len(dm["stages"]) == 3
+            assert "aux_primary" in dm and "aux_secondary" in dm
+            if a["extra_exams"] is not None:
+                es = a["extra_summary"]
+                assert es is not None
+                assert set(es["brain_scaling"].keys()) == {"384", "768", "1152"}
+                assert isinstance(es["extra_cols"], list) and len(es["extra_cols"]) == 3
+
+    # V2 config chips must explicitly retain mlp / hand plasticity label
+    v2_chips = ds["versions"]["v2"]["arms"][0]["display_metrics"]["config_chips"]
+    assert "mlp" in v2_chips or "hand" in v2_chips
+
+    # V0 never recorded firing_density or s2m_total_active -> must stay None (never fake 0)
+    v0_arm0 = ds["versions"]["v0"]["arms"][0]
+    assert v0_arm0["live"]["has_live_diag"] is False
+    assert v0_arm0["live"]["firing_density"] is None
+    assert v0_arm0["live"]["always_1_frac"] is None
+    assert v0_arm0["live"]["s2m_total_active"] is None
+
     v3_top = ds["versions"]["v3"]["arms"][0]
     assert v3_top["arm"] == "v3_jelly_bitanh_diff_mlp"
     assert abs(v3_top["primary_score"] - 0.12037) < 1e-4

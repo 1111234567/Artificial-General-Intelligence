@@ -24,7 +24,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>06-celltype-graph · V0–V3 通用曲线与机理看板</title>
+<title>06-celltype-graph · 全版本通用演化与机理看板</title>
 <style>
   :root {
     --bg: #0b1020;
@@ -112,6 +112,10 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     border-radius: 999px; padding: 3px 9px; font-size: 11px; cursor: pointer;
   }
   .chip.active { background: rgba(56, 189, 248, 0.18); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .chip-sm {
+    display: inline-block; background: var(--bg-soft); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 999px; padding: 1px 6px; font-size: 10px; margin: 1px 2px 1px 0; white-space: nowrap;
+  }
   .badge {
     display: inline-block; padding: 1px 7px; border-radius: 999px;
     font-size: 11px; font-weight: 600; font-family: var(--sans); white-space: nowrap;
@@ -170,7 +174,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <div class="wrap">
   <div class="topbar">
     <div class="brand">
-      <h1>06-celltype-graph · 全版本通用演化与机理看板 (V0–V3)</h1>
+      <h1 id="mainTitle">06-celltype-graph · 全版本通用演化与机理看板</h1>
       <p id="verSubtitle">加载中...</p>
     </div>
     <div class="ver-tabs" id="verTabs"></div>
@@ -259,7 +263,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   <section id="tab-ablation" class="panel-hidden">
     <div class="card" style="margin-bottom:12px;">
       <div class="row-flex" style="margin-bottom:8px;">
-        <div><strong>严格配对因果消融热力图（Δ vs 基准 + 精确置换显著性 * p&lt;0.05, ** p&lt;0.01, *** p&lt;0.001）</strong></div>
+        <div id="ablHeatTitle"><strong>严格配对因果消融热力图（Δ vs 基准 + 精确置换显著性 * p&lt;0.05, ** p&lt;0.01, *** p&lt;0.001）</strong></div>
       </div>
       <div class="tbl-wrap">
         <table id="ablHeatTable" class="heat-tbl"></table>
@@ -268,7 +272,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="card" id="fplastCard"></div>
   </section>
 
-  <!-- Tab 4: PondWorld Trajectory Replay & Extra Exams -->
+  <!-- Tab 4: Extra Exams & PondWorld Trajectory Replay -->
   <section id="tab-pond" class="panel-hidden">
     <div id="pondSection" style="margin-bottom:12px;"></div>
     <div class="card" id="extraCard"></div>
@@ -278,11 +282,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   <section id="tab-cross" class="panel-hidden">
     <div class="grid-2" style="margin-bottom:12px;">
       <div class="card">
-        <div style="margin-bottom:6px;"><strong>跨代里程碑总览：基因维度精简 vs 最高盲测分演进 (V0 → V3)</strong></div>
+        <div style="margin-bottom:6px;" id="crossTblTitle"><strong>跨代里程碑总览：基因维度精简 vs 最高盲测分演进</strong></div>
         <div class="tbl-wrap"><table id="crossTbl"></table></div>
       </div>
       <div class="card">
-        <div style="margin-bottom:6px;"><strong>V2 &amp; V3 受控因子主效应对比 (`act × trace × plast × body`)</strong></div>
+        <div style="margin-bottom:6px;"><strong>全版本受控因子主效应对比</strong></div>
         <div id="factorialDiv"></div>
       </div>
     </div>
@@ -334,15 +338,39 @@ function cssVar(name) {
   return getComputedStyle(document.body).getPropertyValue(name).trim() || "#94a3b8";
 }
 function fmtScore(val, fmt) {
-  if (val === null || val === undefined || Number.isNaN(val)) return "-";
+  if (val === null || val === undefined || Number.isNaN(val)) return "—";
   return fmt === "pct" ? (val * 100).toFixed(2) + "%" : (val >= 0 ? "+" : "") + val.toFixed(4);
 }
+function fmtStageScore(val, fmt) {
+  if (val === null || val === undefined || Number.isNaN(val)) return "—";
+  return fmt === "pct" ? (val * 100).toFixed(1) + "%" : (val >= 0 ? "+" : "") + val.toFixed(3);
+}
+function fmtDelta1(d, fmt) {
+  if (d === null || d === undefined || Number.isNaN(d)) return "—";
+  return fmt === "pct" ? ((d >= 0 ? "+" : "") + (d * 100).toFixed(1) + "pp") : ((d >= 0 ? "+" : "") + d.toFixed(3));
+}
+function fmtPctOrDash(val, digits = 1) {
+  if (val === null || val === undefined || Number.isNaN(val)) return "—";
+  return (val * 100).toFixed(digits) + "%";
+}
 function fmtNum(val) {
-  if (val === null || val === undefined || Number.isNaN(val)) return "-";
+  if (val === null || val === undefined || Number.isNaN(val)) return "—";
   const av = Math.abs(val);
   if (av >= 1e5 || (av > 0 && av < 1e-3)) return val.toExponential(2);
   if (av >= 100) return val.toFixed(1);
   return val.toFixed(3);
+}
+function versionRangeLabel() {
+  const vo = DATA.version_order || [];
+  if (!vo.length) return "";
+  if (vo.length === 1) return vo[0].toUpperCase();
+  return vo[0].toUpperCase() + "–" + vo[vo.length - 1].toUpperCase();
+}
+function totalArmsCount() {
+  return (DATA.version_order || []).reduce((acc, vid) => {
+    const v = DATA.versions[vid];
+    return acc + (v && v.overview ? (v.overview.n_arms || 0) : 0);
+  }, 0);
 }
 function pStars(p) {
   if (p < 0.001) return "***";
@@ -423,9 +451,15 @@ function buildVersionTabs() {
     };
     el.appendChild(btn);
   }
+  const vRange = versionRangeLabel();
+  const titleTxt = `06-celltype-graph · 全版本通用演化与机理看板 (${vRange})`;
+  document.title = titleTxt;
+  const h1 = document.getElementById("mainTitle");
+  if (h1) h1.textContent = titleTxt;
+
   const cbtn = document.createElement("button");
   cbtn.className = "btn" + (state.tab === "cross" ? " active" : "");
-  cbtn.textContent = "跨代总览 V0→V3";
+  cbtn.textContent = "跨代总览 " + vRange;
   cbtn.onclick = () => { stopPond(); state.tab = "cross"; renderAll(); };
   el.appendChild(cbtn);
 
@@ -457,9 +491,9 @@ function buildNavTabs() {
   const defs = [
     ["leaderboard", "1. 总榜与收敛趋势审计"],
     ["curves", "2. 演化与基因参数曲线"],
-    ["adult", v.spec.has_adult_convergence ? "3. 成体权重 W(t) 生命周期" : "3. 活体神经解剖分布"],
-    ["ablation", "4. 因果消融矩阵 & f_plast"],
-    ["pond", v.spec.has_trajectories ? "5. 池塘2D轨迹回放 & 加试" : "5. 扩展加试 & 迁移"],
+    ["adult", "3. 活体解剖 & 成体权重 W(t)"],
+    ["ablation", "4. 因果消融 & 局部可塑性"],
+    ["pond", "5. 扩展加试 & 行为回放"],
   ];
   for (const [tid, lbl] of defs) {
     const b = document.createElement("button");
@@ -480,7 +514,9 @@ function buildKPIs() {
   el.innerHTML = "";
   if (state.tab === "cross") {
     el.style.display = "none";
-    document.getElementById("verSubtitle").textContent = "专题 06-celltype-graph 四代无流体多细胞图跨代总览 (58 臂全部真实盲测数据)";
+    const vo = DATA.version_order || [];
+    document.getElementById("verSubtitle").textContent =
+      `专题 06-celltype-graph · ${vo.length} 个版本无流体多细胞图跨代总览 (${totalArmsCount()} 臂全部真实盲测数据)`;
     return;
   }
   el.style.display = "grid";
@@ -490,17 +526,20 @@ function buildKPIs() {
     `${sp.display_name} · ${sp.subtitle} · 环境: ${sp.world_family} · 算力: ${sp.hardware_summary}`;
   const sc = ov.status_counts || {};
   const ar = ov.adult_regime_counts || {};
+  const cc = ov.causal_counts || {};
+  const stg = (v.stage0_preflight && v.stage0_preflight.status === "passed")
+    ? "PASS"
+    : ((v.stage0_preflight && v.stage0_preflight.status) || "archived");
+  const sub5 = sp.has_adult_convergence
+    ? `成体: ${ar.healthy||0}稳态 / ${ar.explosion||0}权爆 / ${ar.early_freeze||0}冻结`
+    : `成体分段: 未录 · 预检 ${stg}`;
   const cards = [
     ["实验冠军 (" + sp.primary_metric_label + ")", fmtScore(ov.best_score, sp.score_format), ov.best_arm],
     ["全臂均值 / 中位数", fmtScore(ov.mean_score, sp.score_format) + " / " + fmtScore(ov.median_score, sp.score_format), `共 ${ov.n_arms} 臂 · 随机线 ${fmtScore(sp.random_baseline, sp.score_format)}`],
     ["基因组维度 / 代数", sp.dim_summary, `默认演化 ${sp.default_evo_gens} 代 · ${sp.cell_types.join(" / ")}`],
     ["演化收敛趋势统计", `${sc.climbing||0} 爬坡 / ${sc.fake_plateau||0} 伪平台`, `${sc.converged||0} 收敛 · ${sc.stuck||0} 滞留基线`],
+    ["因果检验 & 成体健康", `NoPl ${cc.no_plast_pass||0}/${ov.n_arms} · OmitCtx ${cc.omit_ctx_pass||0}/${ov.n_arms}`, sub5],
   ];
-  if (sp.has_adult_convergence) {
-    cards.push(["成体 W(t) 机制分布", `${ar.healthy||0} 健康稳态`, `${ar.explosion||0} 权爆开关 · ${ar.early_freeze||0} 后期冻结`]);
-  } else {
-    cards.push(["Stage 0 预检 & 文档", v.stage0_preflight.status === "passed" ? "PASS" : (v.stage0_preflight.status || "archived"), sp.doc_relpath]);
-  }
   for (const [lbl, val, sub] of cards) {
     const d = document.createElement("div");
     d.className = "card";
@@ -579,19 +618,22 @@ function adultBadge(ad) {
 
 function renderLeaderboardTab() {
   const v = curVer();
-  const sf = v.spec.score_format;
-  const isV3 = v.spec.version_id === "v3";
+  const sp = v.spec;
+  const sf = sp.score_format;
   let arms = filteredArms().slice();
 
   const valGetter = (a, k) => {
     if (k === "rank" || k === "primary_score") return a.primary_score;
     if (k === "arm") return a.arm;
-    if (k === "inh") return a.live.inhib_pct;
-    if (k === "fire") return a.live.firing_density;
+    if (k === "config") return a.genome_dim;
+    if (k === "stages") return (a.display_metrics && a.display_metrics.aux_primary !== undefined) ? a.display_metrics.aux_primary : 0;
+    if (k === "causal") return a.ablations.no_plast ? a.ablations.no_plast.delta : 0;
+    if (k === "live") return (a.live.firing_density !== null && a.live.firing_density !== undefined) ? a.live.firing_density : -1;
     if (k === "el_rho") return a.trend_audit.elite_rho;
-    if (k === "wmax") return a.adult_summary.w_mid_max || 0;
-    if (k === "rev") return isV3 ? (a.submetrics.revisit_240 || 0) : (a.submetrics.min_ep || 0);
-    if (k === "fog") return isV3 ? (a.submetrics.fog_score || 0) : (a.submetrics.mix_1200 || 0);
+    if (k === "adult") {
+      if (a.adult_summary && a.adult_summary.regime !== "none") return a.adult_summary.w_mid_max || 0;
+      return (a.display_metrics && a.display_metrics.final_pmax !== null && a.display_metrics.final_pmax !== undefined) ? a.display_metrics.final_pmax : 0;
+    }
     return a.primary_score;
   };
   arms.sort((x, y) => {
@@ -600,14 +642,17 @@ function renderLeaderboardTab() {
     return state.sortAsc ? (vx - vy) : (vy - vx);
   });
 
-  const cols = isV3 ? [
-    ["rank", "#"], ["arm", "臂名"], ["body", "因子 (机身/激活/迹/塑)"], ["primary_score", "J_life ± std"],
-    ["rev", "S0/S1/S2 | Rev240"], ["fog", "Fog / Clr | Sel"], ["inh", "Fire% / Alw1% / Inh%"],
-    ["el_rho", "演化趋势"], ["wmax", "成体 W(t) 状态"]
-  ] : [
-    ["rank", "#"], ["arm", "臂名"], ["body", "因子 (维/激活/迹/读出)"], ["primary_score", "MIX-2400 ± std"],
-    ["fog", "MIX-1200 | Ep0/1/2"], ["rev", "MinEp | Ret"], ["inh", "Fire% / Alw1% / Inh%"],
-    ["el_rho", "演化趋势"], ["wmax", "核心消融 (NoPl / OmitCtx)"]
+  const stageTitle = (sp.stage_labels || ["Ep0", "Ep1", "Ep2"]).join("/") + " | " + (sp.aux_metric_label || "Aux");
+  const cols = [
+    ["rank", "#"],
+    ["arm", "臂名"],
+    ["config", "配置标签"],
+    ["primary_score", `${sp.primary_metric_label} ± std`],
+    ["stages", stageTitle],
+    ["causal", "核心消融 (NoPl / ShufR / OmitCtx)"],
+    ["live", "活体神经 (Fire% / Alw1% / Inh%)"],
+    ["el_rho", "演化趋势"],
+    ["adult", "成体 W(t) / 基因幅值"],
   ];
 
   const thead = document.querySelector("#lbTable thead");
@@ -621,6 +666,11 @@ function renderLeaderboardTab() {
     };
   });
 
+  const fmtAblShort = ab => {
+    if (!ab) return "—";
+    return fmtDelta1(ab.delta, sf) + pStars(ab.p_exact);
+  };
+
   const tbody = document.querySelector("#lbTable tbody");
   tbody.innerHTML = "";
   for (const a of arms) {
@@ -633,30 +683,30 @@ function renderLeaderboardTab() {
       buildNavTabs();
       renderTabContent();
     };
-    const sm = a.submetrics, lv = a.live, ta = a.trend_audit, ad = a.adult_summary;
-    const fac = isV3 ? `${a.body} / ${a.act} / ${a.trace} / ${a.plast}` : `${a.genome_dim}D / ${a.act} / ${a.trace} / ${a.readout}`;
-    const c4 = isV3
-      ? `${(sm.s0||0).toFixed(3)} / ${(sm.s1||0).toFixed(3)} / ${(sm.s2||0).toFixed(3)} | <span class="mono">${(sm.revisit_240||0).toFixed(3)}</span>`
-      : `${((sm.mix_1200||0)*100).toFixed(1)}% | ${((sm.ep0||0)*100).toFixed(0)}/${((sm.ep1||0)*100).toFixed(0)}/${((sm.ep2||0)*100).toFixed(0)}%`;
-    const c5 = isV3
-      ? `${(sm.fog_score||0).toFixed(3)} / ${(sm.clear_score||0).toFixed(3)} | ${(sm.selectivity||0).toFixed(2)}`
-      : `${((sm.min_ep||0)*100).toFixed(1)}% | ${(sm.overall_return||0).toFixed(3)}`;
-    const c6 = `${(lv.firing_density*100).toFixed(1)}% / ${(lv.always_1_frac*100).toFixed(1)}% / ${lv.inhib_pct.toFixed(0)}%`;
+    const dm = a.display_metrics || {}, lv = a.live, ta = a.trend_audit, ad = a.adult_summary;
+    const chips = (dm.config_chips || [`${a.genome_dim}D`, a.act, a.trace, a.plast]).map(c => `<span class="chip-sm mono">${c}</span>`).join("");
+    const stVals = (dm.stages || [0, 0, 0]).map(x => fmtStageScore(x, sf)).join(" / ");
+    const auxStr = `${fmtStageScore(dm.aux_primary, sf)} / ${fmtStageScore(dm.aux_secondary, sf)}`;
+    const c4 = `${stVals} | ${auxStr}`;
+    const c5 = `${fmtAblShort(a.ablations.no_plast)} / ${fmtAblShort(a.ablations.shuf_rew)} / ${fmtAblShort(a.ablations.omit_ctx)}`;
+    const c6 = `${fmtPctOrDash(lv.firing_density, 1)} / ${fmtPctOrDash(lv.always_1_frac, 1)} / ${lv.inhib_pct.toFixed(0)}%`;
     const c7 = `${statusBadge(ta.status)} <span class="mono muted" style="font-size:11px;">Δ${ta.elite_delta>=0?"+":""}${ta.elite_delta.toFixed(3)}</span>`;
     let c8 = "";
-    if (isV3) {
+    if (ad && ad.regime !== "none") {
       c8 = `${adultBadge(ad)} <span class="mono muted" style="font-size:11px;">max=${fmtNum(ad.w_mid_max)}</span>`;
     } else {
-      const np = a.ablations.no_plast ? ((a.ablations.no_plast.score*100).toFixed(1)+"%") : "-";
-      const oc = a.ablations.omit_ctx ? ((a.ablations.omit_ctx.delta*100).toFixed(2)+"pp"+pStars(a.ablations.omit_ctx.p_exact)) : "-";
-      c8 = `<span class="mono">${np} / ${oc}</span>`;
+      c8 = `<span class="badge b-stuck">未录分段</span> <span class="mono muted" style="font-size:11px;">pmax=${fmtNum(dm.final_pmax)}</span>`;
     }
     const stdStr = a.primary_std > 0 ? ` ± ${fmtScore(a.primary_std, sf).replace("+","")}` : "";
-    tr.innerHTML = `<td class="mono">#${a.rank}</td><td class="mono"><strong>${a.arm}</strong></td><td>${fac}</td><td class="mono"><strong>${fmtScore(a.primary_score, sf)}</strong>${stdStr}</td><td class="mono">${c4}</td><td class="mono">${c5}</td><td class="mono">${c6}</td><td>${c7}</td><td>${c8}</td>`;
+    tr.innerHTML = `<td class="mono">#${a.rank}</td><td class="mono"><strong>${a.arm}</strong></td><td>${chips}</td><td class="mono"><strong>${fmtScore(a.primary_score, sf)}</strong>${stdStr}</td><td class="mono">${c4}</td><td class="mono">${c5}</td><td class="mono">${c6}</td><td>${c7}</td><td>${c8}</td>`;
     tbody.appendChild(tr);
   }
 
-  // Trend audit table
+  // Trend audit table (explicitly note training-fitness baseline)
+  const trHead = document.querySelector("#trendTable thead");
+  if (trHead) {
+    trHead.innerHTML = `<tr><th>#</th><th>臂名</th><th>状态</th><th>后半程起点→终点</th><th>Elite Δ (训练分 · 基线=${sp.evo_score_baseline}) (ρ)</th><th>Mean Δ (ρ)</th><th>仍在定向漂移的有效物理参数（已剔除中性维）</th></tr>`;
+  }
   const tb2 = document.querySelector("#trendTable tbody");
   tb2.innerHTML = "";
   for (const a of arms) {
@@ -670,16 +720,17 @@ function renderLeaderboardTab() {
   }
 
   document.getElementById("exportCsvBtn").onclick = () => {
-    const headers = ["rank", "arm", "version", "genome_dim", "body", "act", "trace", "plast", "primary_score", "status", "adult_regime"];
+    const headers = ["rank", "arm", "version", "genome_dim", "body", "act", "trace", "plast", "primary_score", "status", "adult_regime", "final_pmax"];
     const lines = [headers.join(",")];
     for (const a of arms) {
-      lines.push([a.rank, a.arm, a.version, a.genome_dim, a.body, a.act, a.trace, a.plast, a.primary_score, a.trend_audit.status, a.adult_summary.regime].join(","));
+      const dm = a.display_metrics || {};
+      lines.push([a.rank, a.arm, a.version, a.genome_dim, a.body, a.act, a.trace, a.plast, a.primary_score, a.trend_audit.status, a.adult_summary.regime, dm.final_pmax ?? ""].join(","));
     }
     const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `celltype_${v.spec.version_id}_leaderboard.csv`;
+    link.download = `celltype_${sp.version_id}_leaderboard.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -861,10 +912,20 @@ function renderCurvesTab() {
   const paramScaleSel = document.getElementById("paramScaleSel");
   const smoothSel = document.getElementById("smoothSel");
 
-  // Populate paramSel dynamically from v.curve_catalog
+  // Populate paramSel grouped cleanly via <optgroup>
   const avail = v.curve_catalog || [];
   if (!avail.some(c => c.key === state.paramMetric)) state.paramMetric = pickDefaultParam(v);
-  paramSel.innerHTML = avail.map(c => `<option value="${c.key}" ${c.key === state.paramMetric ? "selected" : ""}>[${c.category}] ${c.label}</option>`).join("");
+  const catOrder = [["param", "物理与接线参数"], ["fplast", "局部可塑性 f_plast"], ["anatomy", "神经解剖统计"], ["evo", "演化与 GA 过程指标"]];
+  const byCat = new Map(catOrder.map(([k]) => [k, []]));
+  for (const c of avail) {
+    const bucket = byCat.has(c.category) ? c.category : "param";
+    byCat.get(bucket).push(c);
+  }
+  paramSel.innerHTML = catOrder.map(([ck, clbl]) => {
+    const items = byCat.get(ck) || [];
+    if (!items.length) return "";
+    return `<optgroup label="${clbl}">${items.map(c => `<option value="${c.key}" ${c.key === state.paramMetric ? "selected" : ""}>${c.label}</option>`).join("")}</optgroup>`;
+  }).join("");
   fitSel.value = state.fitMetric;
   paramScaleSel.value = state.paramScale;
   smoothSel.value = String(state.smooth);
@@ -949,7 +1010,7 @@ function drawCurveCanvases(hoverFrac = -1) {
   const pTitle = pItem ? pItem.label : state.paramMetric;
 
   drawMultiLineChart(cvFit, tipFit, fitSpecs, {
-    title: `适应度曲线 · ${state.fitMetric}（虚线=后半程趋势审查起点 gen ${Math.round(maxGen/2)}）`,
+    title: `适应度曲线 · ${state.fitMetric}（训练回报口径，随机基线=${v.spec.evo_score_baseline} · 虚线=半程审查起点 gen ${Math.round(maxGen/2)}）`,
     refVal: v.spec.evo_score_baseline,
     refLabel: `随机基线 (${v.spec.evo_score_baseline})`,
     bands: [{ x0: maxGen * 0.5, x1: maxGen, color: "rgba(56, 189, 248, 0.045)" }],
@@ -971,11 +1032,20 @@ function drawCurveCanvases(hoverFrac = -1) {
 function renderAdultTab() {
   const v = curVer();
   const card = document.getElementById("adultCard");
+  const arms = filteredArms();
+
+  const liveHtml = `<div style="margin-bottom:8px;"><strong>${v.spec.display_name} · 活体神经网络与解剖统计对照</strong> <span class="muted" style="font-size:11px;">（未记录字段统一显示 —，不再以假 0 掩盖）</span></div>
+    <div class="tbl-wrap" style="margin-bottom:14px;"><table><thead><tr><th>#</th><th>臂名</th><th>盲测分</th><th>Exc% / Inhib%</th><th>活跃 S→M 节点</th><th>发放密度 Fire%</th><th>常亮癫痫 Alw1%</th><th>负负积 NegNeg%</th><th>死电机 DeadMot%</th></tr></thead><tbody>` +
+    arms.map(a => {
+      const lv = a.live;
+      const s2mTxt = (lv.s2m_total_active !== null && lv.s2m_total_active !== undefined) ? String(lv.s2m_total_active) : "—";
+      return `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td class="mono">${fmtScore(a.primary_score, v.spec.score_format)}</td><td class="mono">${lv.exc_pct.toFixed(1)}% / ${lv.inhib_pct.toFixed(1)}%</td><td class="mono">${s2mTxt}</td><td class="mono">${fmtPctOrDash(lv.firing_density, 1)}</td><td class="mono">${fmtPctOrDash(lv.always_1_frac, 1)}</td><td class="mono">${fmtPctOrDash(lv.neg_neg_frac, 1)}</td><td class="mono">${fmtPctOrDash(lv.mot_dead_port_frac, 1)}</td></tr>`;
+    }).join("") +
+    `</tbody></table></div>`;
+
   if (!v.spec.has_adult_convergence) {
-    card.innerHTML = `<div style="margin-bottom:8px;"><strong>${v.spec.display_name} · 活体神经网络与解剖统计对照</strong> <span class="muted">(注：12 段成体权重 W(t) 分段审计从 V3 开始落盘记录)</span></div>
-      <div class="tbl-wrap"><table><thead><tr><th>#</th><th>臂名</th><th>盲测分</th><th>Exc% / Inhib%</th><th>活跃 S→M 节点</th><th>发放密度 Fire%</th><th>常亮癫痫 Alw1%</th><th>负负积 NegNeg%</th><th>死电机 DeadMot%</th></tr></thead><tbody>` +
-      filteredArms().map(a => `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td class="mono">${fmtScore(a.primary_score, v.spec.score_format)}</td><td class="mono">${a.live.exc_pct.toFixed(1)}% / ${a.live.inhib_pct.toFixed(1)}%</td><td class="mono">${a.live.s2m_total_active}</td><td class="mono">${(a.live.firing_density*100).toFixed(1)}%</td><td class="mono">${(a.live.always_1_frac*100).toFixed(1)}%</td><td class="mono">${(a.live.neg_neg_frac*100).toFixed(1)}%</td><td class="mono">${(a.live.mot_dead_port_frac*100).toFixed(1)}%</td></tr>`).join("") +
-      `</tbody></table></div>`;
+    card.innerHTML = liveHtml +
+      `<div style="padding:10px 12px;border-radius:8px;border:1px dashed var(--border);background:var(--bg-soft);"><strong>成体权重 W(t) 12 段生命周期</strong> <span class="muted">· 本版本未落盘 12 段成体 W(t) 分段审计（自 V3 起启用）。</span></div>`;
     return;
   }
 
@@ -987,7 +1057,8 @@ function renderAdultTab() {
     ["dw_seg_mean_abs", "每600拍突触总改动 |ΔW_seg|mean（抓后期冻结）"],
     ["seg_score", "每600拍分段池塘得分 seg_score"],
   ];
-  card.innerHTML = `
+  card.innerHTML = liveHtml + `
+    <div style="margin-bottom:8px;"><strong>成体权重 W(t) 12 段生命周期曲线与分型</strong></div>
     <div class="row-flex">
       <div class="ctl-grp">
         <label>成体 W(t) 分段指标:
@@ -1007,7 +1078,7 @@ function renderAdultTab() {
     <div class="legend" id="adultLegend"></div>
     <div class="tbl-wrap" style="margin-top:12px;">
       <table><thead><tr><th>#</th><th>臂名</th><th>成体状态</th><th>末段 |W_mid|mean</th><th>全寿 |W_mid|max</th><th>全寿 |W_mot|max</th><th>ΔW₀→ΔW₁₁ 保留比</th></tr></thead><tbody>` +
-    filteredArms().map(a => {
+    arms.map(a => {
       const segs = a.adult_convergence || [];
       const wmEnd = segs.length ? segs[segs.length-1].w_mid_mean_abs : 0;
       return `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td>${adultBadge(a.adult_summary)}</td><td class="mono">${fmtNum(wmEnd)}</td><td class="mono">${fmtNum(a.adult_summary.w_mid_max)}</td><td class="mono">${fmtNum(a.adult_summary.w_mot_max)}</td><td class="mono">${a.adult_summary.dw_ratio.toFixed(3)}</td></tr>`;
@@ -1016,14 +1087,14 @@ function renderAdultTab() {
   document.getElementById("adultMetricSel").onchange = e => { state.adultMetric = e.target.value; drawAdultCanvas(); };
   document.getElementById("adultLogChk").onchange = e => { state.adultLog = e.target.checked; drawAdultCanvas(); };
   document.getElementById("adTop6Btn").onclick = () => {
-    const keep = new Set(filteredArms().slice(0, 6).map(a => a.arm));
+    const keep = new Set(arms.slice(0, 6).map(a => a.arm));
     state.hiddenArms = new Set(v.arms.map(a => a.arm).filter(id => !keep.has(id)));
     renderAdultTab();
   };
   document.getElementById("adAllBtn").onclick = () => { state.hiddenArms.clear(); renderAdultTab(); };
 
   const leg = document.getElementById("adultLegend");
-  filteredArms().forEach(a => {
+  arms.forEach(a => {
     const color = PALETTE[(a.rank - 1) % PALETTE.length];
     const off = state.hiddenArms.has(a.arm);
     const btn = document.createElement("button");
@@ -1070,22 +1141,28 @@ function drawAdultCanvas(hoverFrac = -1) {
 
 function renderAblationTab() {
   const v = curVer();
-  const sf = v.spec.score_format;
+  const sp = v.spec;
+  const sf = sp.score_format;
   const ablCols = v.ablation_catalog || [];
   const arms = filteredArms();
   const tbl = document.getElementById("ablHeatTable");
+  const titleEl = document.getElementById("ablHeatTitle");
+  if (titleEl) {
+    const unitTxt = sf === "pct" ? "百分点 pp" : `${sp.primary_metric_label} 差值`;
+    titleEl.innerHTML = `<strong>严格配对因果消融热力图（Δ vs 基准，单位：${unitTxt} · 精确置换显著性 * p&lt;0.05, ** p&lt;0.01, *** p&lt;0.001）</strong>`;
+  }
 
+  const scale = sp.ablation_heat_scale || 0.12;
   let html = "<thead><tr><th>臂名</th><th>基准</th>" + ablCols.map(c => `<th title="${c.key}">${c.label}</th>`).join("") + "</tr></thead><tbody>";
   for (const a of arms) {
     html += `<tr><td class="mono">#${a.rank} <strong>${a.arm}</strong></td><td class="mono"><strong>${fmtScore(a.primary_score, sf)}</strong></td>`;
     for (const c of ablCols) {
       const ab = a.ablations[c.key];
-      if (!ab) { html += `<td class="muted">-</td>`; continue; }
+      if (!ab) { html += `<td class="muted">—</td>`; continue; }
       const d = ab.delta;
-      const scale = v.spec.version_id === "v3" ? 0.08 : 0.12;
       const alpha = Math.min(0.45, Math.abs(d) / scale * 0.42);
       const bg = d < -1e-4 ? `rgba(244,63,94,${alpha.toFixed(2)})` : (d > 1e-4 ? `rgba(16,185,129,${alpha.toFixed(2)})` : "transparent");
-      const valTxt = v.spec.version_id === "v3" ? ((d>=0?"+":"") + d.toFixed(3)) : ((d>=0?"+":"") + (d*100).toFixed(1));
+      const valTxt = fmtDelta1(d, sf);
       html += `<td class="mono" style="background:${bg};" title="${a.arm} | ${c.label}: score=${fmtScore(ab.score, sf)}, Δ=${valTxt}, p=${ab.p_exact.toExponential(1)}">${valTxt}${pStars(ab.p_exact)}</td>`;
     }
     html += "</tr>";
@@ -1096,17 +1173,29 @@ function renderAblationTab() {
   const fpCard = document.getElementById("fplastCard");
   const mlpArms = arms.filter(a => a.f_plast && a.f_plast.has_fplast);
   if (!mlpArms.length) {
-    fpCard.innerHTML = `<div class="muted">${v.spec.display_name} 无局部可塑性小网 f_plast（采用固定解析律）。</div>`;
+    fpCard.innerHTML = `<div class="muted">${sp.display_name} 无局部可塑性小网 f_plast（采用固定解析律）。</div>`;
     return;
   }
-  fpCard.innerHTML = `<div style="margin-bottom:8px;"><strong>自由可塑性小网 f_plast 原点雅可比 ∂f/∂x(0) 与类型分化审计 (${mlpArms.length} 支 MLP 臂)</strong> <span class="muted" style="font-size:11px;">（输入四元组: [奖惩迹 δ·e/L·e, 二因子 e, Hebb刹车 |e|W, 活动刹车 ρ²W]）</span></div>` +
+  const typeCols = ["exc", "inhib", "mot"].filter(tk =>
+    mlpArms.some(a => a.f_plast && a.f_plast.origin_jacobian && Array.isArray(a.f_plast.origin_jacobian[tk]))
+  );
+  const inNames = ((mlpArms[0].f_plast && mlpArms[0].f_plast.input_names) || ["δ·e", "e", "|e|W", "ρ²W"]).join(", ");
+  const typeLabels = { exc: "Exc", inhib: "Inhib", mot: "Motor" };
+
+  fpCard.innerHTML = `<div style="margin-bottom:8px;"><strong>自由可塑性小网 f_plast 原点雅可比 ∂f/∂x(0) 与类型分化审计 (${mlpArms.length} 支学习律臂)</strong> <span class="muted" style="font-size:11px;">（输入: [${inNames}]）</span></div>` +
     `<div class="chart-box"><canvas id="cvFplast" class="plot" style="height:260px;"></canvas></div>` +
-    `<div class="tbl-wrap" style="margin-top:10px;"><table><thead><tr><th>#</th><th>臂名</th><th>盲测分</th><th>基底||base||</th><th>Exc 雅可比 [δe, e, |e|W, ρ²W]</th><th>Inhib 雅可比 [δe, e, |e|W, ρ²W]</th><th>类型分化比</th></tr></thead><tbody>` +
+    `<div class="tbl-wrap" style="margin-top:10px;"><table><thead><tr><th>#</th><th>臂名</th><th>盲测分</th><th>基底 ||base||</th>` +
+    typeCols.map(tk => `<th>${typeLabels[tk] || tk} 雅可比 [${inNames}]</th>`).join("") +
+    `<th>类型分化比</th></tr></thead><tbody>` +
     mlpArms.map(a => {
       const fp = a.f_plast;
-      const je = (fp.origin_jacobian && fp.origin_jacobian.exc) ? fp.origin_jacobian.exc.map(x => (x>=0?"+":"")+x.toFixed(2)).join(", ") : "-";
-      const ji = (fp.origin_jacobian && fp.origin_jacobian.inhib) ? fp.origin_jacobian.inhib.map(x => (x>=0?"+":"")+x.toFixed(2)).join(", ") : "-";
-      return `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td class="mono">${fmtScore(a.primary_score, sf)}</td><td class="mono">${(fp.base_norm||0).toFixed(2)}</td><td class="mono">[${je}]</td><td class="mono">[${ji}]</td><td class="mono">${(fp.eff_type_diff_ratio||0).toFixed(3)}</td></tr>`;
+      const oj = fp.origin_jacobian || {};
+      const tCells = typeCols.map(tk => {
+        const vec = oj[tk];
+        const s = Array.isArray(vec) ? vec.map(x => (x>=0?"+":"")+x.toFixed(2)).join(", ") : "—";
+        return `<td class="mono">[${s}]</td>`;
+      }).join("");
+      return `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td class="mono">${fmtScore(a.primary_score, sf)}</td><td class="mono">${(fp.base_norm||0).toFixed(2)}</td>${tCells}<td class="mono">${(fp.eff_type_diff_ratio||0).toFixed(3)}</td></tr>`;
     }).join("") + `</tbody></table></div>`;
   drawFplastBars(mlpArms);
 }
@@ -1201,7 +1290,7 @@ function renderPondAndExtraTab() {
           <div id="pondMeta" class="muted" style="font-size:11px;margin-top:6px;"></div>
         </div>
         <div>
-          <div style="margin-bottom:6px;"><strong>24 臂池塘运动学：食物刹车 vs 毒物逃离 (Orthokinesis) &amp; 趋化余弦</strong></div>
+          <div style="margin-bottom:6px;"><strong>${kinArms.length} 臂池塘运动学：食物刹车 vs 毒物逃离 (Orthokinesis) &amp; 趋化余弦</strong></div>
           <div class="tbl-wrap" style="max-height:390px;overflow-y:auto;">
             <table><thead><tr><th>#</th><th>臂名</th><th>食物上速度</th><th>空地速度</th><th>毒物上速度</th><th>毒/食比</th><th>cos(→食)</th><th>cos(→毒)</th><th>滞食%</th><th>滞毒%</th></tr></thead><tbody>` +
       kinArms.map(a => {
@@ -1231,28 +1320,22 @@ function renderPondAndExtraTab() {
     });
     drawPondFrame();
   } else {
-    pSec.innerHTML = "";
+    pSec.innerHTML = `<div class="card"><span class="muted">${v.spec.display_name} · 环境为 <code>${v.spec.world_family}</code>，无连续 2D 池塘轨迹回放（自 V3 起启用）。</span></div>`;
   }
 
-  // Extra exams across versions
-  const exArms = v.arms.filter(a => a.extra_exams);
+  // Unified extra exams table driven by extra_summary across ALL versions
+  const exArms = v.arms.filter(a => a.extra_summary);
   if (!exArms.length) { eCard.innerHTML = `<div class="muted">当前版本暂无扩展加试归档。</div>`; return; }
-  if (v.spec.version_id === "v3") {
-    eCard.innerHTML = `<div style="margin-bottom:8px;"><strong>Top-4 冠军扩展加试（跨脑体量 N={384,768,1152} / 跨机身 jelly↔fish / 2×延寿 / 25%损伤）</strong></div>
-      <div class="tbl-wrap"><table><thead><tr><th>#</th><th>冠军臂</th><th>N=384</th><th>N=768 (基线)</th><th>N=1152</th><th>跨机身迁移</th><th>2× 延寿 (14,400拍)</th><th>25% 中层损伤 (保持率)</th></tr></thead><tbody>` +
-      exArms.map(a => {
-        const ex = a.extra_exams, bs = ex.brain_scaling || {}, cb = ex.cross_body || {}, el = ex.extended_life || {}, ls = ex.lesion_25 || {};
-        return `<tr><td class="mono">#${a.rank}</td><td class="mono"><strong>${a.arm}</strong></td><td class="mono">${fmtScore(bs["384"]&&bs["384"].j_life, sf)}</td><td class="mono">${fmtScore(bs["768"]&&bs["768"].j_life, sf)}</td><td class="mono">${fmtScore(bs["1152"]&&bs["1152"].j_life, sf)}</td><td class="mono">${cb.source_body}→${cb.target_body}: <strong>${fmtScore(cb.j_life, sf)}</strong></td><td class="mono">${fmtScore(el.j_life, sf)} (后半${fmtScore(el.second_half_score, sf)})</td><td class="mono">${fmtScore(ls.j_life, sf)} (${((ls.retention_ratio||0)*100).toFixed(1)}%)</td></tr>`;
-      }).join("") + `</tbody></table></div>`;
-  } else {
-    eCard.innerHTML = `<div style="margin-bottom:8px;"><strong>Top-K 冠军扩展加试（Mirror A4 零样本 / Mirror B4 SNR / 跨脑体量缩放）</strong></div>
-      <div class="tbl-wrap"><table><thead><tr><th>#</th><th>冠军臂</th><th>Mirror A4 (2400)</th><th>Mirror B4 (2400)</th><th>Mirror B4 内部 SNR</th><th>N=384</th><th>N=768</th><th>N=1152</th></tr></thead><tbody>` +
-      exArms.map(a => {
-        const ex = a.extra_exams, ma = ex.mirror_a4 || {}, mb = ex.mirror_b4 || {}, bs = ex.brain_scaling || {};
-        const nVal = k => { const o = bs[k]; if (!o) return "-"; return fmtScore(o.mix_2400 ?? (o.summary && o.summary.mix_exam_acc && o.summary.mix_exam_acc.mean) ?? o.acc_2400, sf); };
-        return `<tr><td class="mono">#${a.rank}</td><td class="mono"><strong>${a.arm}</strong></td><td class="mono">${fmtScore(ma.acc_2400, sf)}</td><td class="mono">${fmtScore(mb.acc_2400, sf)}</td><td class="mono">${(mb.internal_snr||0).toFixed(2)}× (${(mb.internal_snr_db||0).toFixed(1)} dB)</td><td class="mono">${nVal("384")}</td><td class="mono">${nVal("768")}</td><td class="mono">${nVal("1152")}</td></tr>`;
-      }).join("") + `</tbody></table></div>`;
-  }
+  const firstCols = exArms[0].extra_summary.extra_cols || [];
+  eCard.innerHTML = `<div style="margin-bottom:8px;"><strong>Top-K 冠军扩展加试与零样本泛化对比（${exArms.length} 臂）</strong></div>
+    <div class="tbl-wrap"><table><thead><tr><th>#</th><th>冠军臂</th><th>N=384</th><th>N=768</th><th>N=1152</th>` +
+    firstCols.map(c => `<th>${c.label}</th>`).join("") +
+    `</tr></thead><tbody>` +
+    exArms.map(a => {
+      const es = a.extra_summary, bs = es.brain_scaling || {}, cols = es.extra_cols || [];
+      return `<tr><td class="mono">#${a.rank}</td><td class="mono"><strong>${a.arm}</strong></td><td class="mono">${fmtScore(bs["384"], sf)}</td><td class="mono">${fmtScore(bs["768"], sf)}</td><td class="mono">${fmtScore(bs["1152"], sf)}</td>` +
+        cols.map(c => `<td class="mono">${c.text || "—"}</td>`).join("") + `</tr>`;
+    }).join("") + `</tbody></table></div>`;
 }
 
 function drawPondFrame() {
@@ -1326,18 +1409,20 @@ function drawPondFrame() {
 }
 
 function renderCrossTab() {
+  const cTitle = document.getElementById("crossTblTitle");
+  if (cTitle) cTitle.innerHTML = `<strong>跨代里程碑总览：基因维度精简 vs 最高盲测分演进 (${versionRangeLabel()})</strong>`;
   const tbl = document.getElementById("crossTbl");
-  let rows = "<thead><tr><th>版本</th><th>基因维</th><th>冠军臂</th><th>冠军盲测分</th><th>全臂均值 / 中位</th><th>代表机制与突破</th></tr></thead><tbody>";
+  let rows = "<thead><tr><th>版本</th><th>环境族</th><th>臂数</th><th>基因维</th><th>冠军臂</th><th>冠军盲测分</th><th>全臂均值 / 中位</th><th>代表机制与突破</th></tr></thead><tbody>";
   for (const vid of DATA.version_order) {
     const v = DATA.versions[vid], ov = v.overview, sp = v.spec;
-    rows += `<tr><td class="mono"><strong>${vid.toUpperCase()}</strong></td><td class="mono">${sp.dim_summary}</td><td class="mono">${ov.best_arm}</td><td class="mono"><strong>${fmtScore(ov.best_score, sp.score_format)}</strong></td><td class="mono">${fmtScore(ov.mean_score, sp.score_format)} / ${fmtScore(ov.median_score, sp.score_format)}</td><td>${sp.subtitle}</td></tr>`;
+    rows += `<tr><td class="mono"><strong>${vid.toUpperCase()}</strong></td><td class="mono">${sp.world_family}</td><td class="mono">${ov.n_arms}</td><td class="mono">${sp.dim_summary}</td><td class="mono">${ov.best_arm}</td><td class="mono"><strong>${fmtScore(ov.best_score, sp.score_format)}</strong></td><td class="mono">${fmtScore(ov.mean_score, sp.score_format)} / ${fmtScore(ov.median_score, sp.score_format)}</td><td>${sp.subtitle}</td></tr>`;
   }
   rows += "</tbody>";
   tbl.innerHTML = rows;
 
   const fDiv = document.getElementById("factorialDiv");
   let fHtml = "";
-  for (const vid of ["v3", "v2", "v1"]) {
+  for (const vid of DATA.version_order.slice().reverse()) {
     const v = DATA.versions[vid];
     if (!v || !v.factorial) continue;
     fHtml += `<div style="margin-bottom:8px;"><strong>${vid.toUpperCase()} 因子主效应 (${v.spec.primary_metric_label})</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">`;
@@ -1370,8 +1455,9 @@ function renderCrossTab() {
     });
   });
   function drawCrossChart(hoverFrac = -1) {
+    const title = `各代冠军训练期相对随机基线增益曲线（${versionRangeLabel()} · 横轴归一化演化进度 0%–100%）`;
     drawMultiLineChart(cv, tip, crossSpecs, {
-      title: "各代冠军训练期相对随机基线增益曲线（横轴归一化演化进度 0%–100%）",
+      title,
       refVal: 0.0,
       refLabel: "随机基线 (Δ=0)",
       xPrefix: "进度 ",
@@ -1442,7 +1528,7 @@ def generate_dashboard_html(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="celltype_dashboard",
-        description="Build universal V0-V3 interactive HTML curve dashboard and optional frozen summary JSON.",
+        description="Build universal zero-CDN offline HTML curve dashboard and optional frozen summary JSON across registered celltype_graph versions.",
     )
     parser.add_argument(
         "--versions",

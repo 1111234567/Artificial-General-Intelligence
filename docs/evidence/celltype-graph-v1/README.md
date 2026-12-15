@@ -8,8 +8,8 @@
 
 > **核心归档产物**：
 > - **统一接口与看板源码**：[`celltype_interface.py`](../../../experiments/celltype_graph/celltype_interface.py)（全版本 `v0/v1/v2/v3` 注册表、运行调度器、去中性化参数趋势审计与轨迹运动学提取）、[`celltype_dashboard.py`](../../../experiments/celltype_graph/celltype_dashboard.py)（零外部 CDN 单文件交互看板生成器）、[`__init__.py`](../../../experiments/celltype_graph/__init__.py) · [`__main__.py`](../../../experiments/celltype_graph/__main__.py)、[`test_celltype_unified.py`](../../../experiments/celltype_graph/tests/test_celltype_unified.py)；
-> - **通用离线交互式曲线看板**：[**`celltype_dashboard.html`**](celltype_dashboard.html)（`3,231,363` 字节，SHA-256 `0a105d3ec5a38bbbdaf7aee1c1e1135a608b431581aa26c4cf54a49510c4825c`，覆盖 V0 `12` + V1 `10` + V2 `12` + V3 `24` 共 **`58` 臂**，内含多代切换、演化适应度/基因物理参数双联动曲线、去中性化后半程收敛审计、V3 `12` 段成体权重 $W(t)$ 生命周期、严格配对因果消融热力图、V2/V3 `f_plast` 原点雅可比对比、Top-K 扩展加试以及 V3 `24` 臂 `PondWorld` 2D 池塘轨迹交互回放与动趋向性速度表）；
-> - **冻结统一汇总 JSON**：[**`celltype_v0_v3_unified_summary.json`**](celltype_v0_v3_unified_summary.json)（`460,233` 字节，SHA-256 `0c3614610aeb65f4401475af21bfd2d05ff119d281448e7be48a2427a1e77dd6`）。
+> - **通用离线交互式曲线看板**：[**`celltype_dashboard.html`**](celltype_dashboard.html)（`3,252,396` 字节，SHA-256 `5b6952e7e4702beacbdb86c0a887c7172c6dbaeb3124de9b86f5e86950350f63`，覆盖 V0 `12` + V1 `10` + V2 `12` + V3 `24` 共 **`58` 臂**，统一跨代布局与格式，内含多代切换、演化适应度/分组基因物理参数双联动曲线、去中性化后半程收敛审计、全版本活体解剖 & V3 `12` 段成体权重 $W(t)$ 生命周期、严格配对因果消融热力图、V2/V3 `f_plast` 原点雅可比对比、Top-K 扩展加试以及 V3 `24` 臂 `PondWorld` 2D 池塘轨迹交互回放与动趋向性速度表）；
+> - **冻结统一汇总 JSON**：[**`celltype_v0_v3_unified_summary.json`**](celltype_v0_v3_unified_summary.json)（`499,403` 字节，SHA-256 `b851a0e6d36ae2f92beada573b50a94f2407f5478265a356ab10c17ad7668b9b`）。
 
 ---
 

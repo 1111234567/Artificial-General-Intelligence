@@ -13,6 +13,14 @@
         "display_name": "V0 · 5 类细胞 + 固定器官区 (425D)",
         "subtitle": "脱离 3D 流体，4 核团 5 类极简神经元（Drive/Mul/Gate/Inhib/Mod），3 读出对照",
         "world_family": "ep3_a4 (pulse, era=2400)",
+        "world_kind": "ep3",
+        "stage_labels": [
+          "Ep0",
+          "Ep1",
+          "Ep2"
+        ],
+        "aux_metric_label": "MinEp / MIX-1200",
+        "ablation_heat_scale": 0.12,
         "primary_metric_key": "mix_exam_acc",
         "primary_metric_label": "MIX-2400",
         "score_format": "pct",
@@ -45,7 +53,12 @@
           "converged": 6,
           "climbing": 6
         },
-        "adult_regime_counts": {}
+        "adult_regime_counts": {},
+        "causal_counts": {
+          "no_plast_pass": 12,
+          "shuf_rew_pass": 11,
+          "omit_ctx_pass": 0
+        }
       },
       "factorial": {
         "readout": {
@@ -128,16 +141,36 @@
             "ep1": 0.31923,
             "ep2": 0.32202
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "5type",
+              "ro4_direct",
+              "full_perm"
+            ],
+            "stages": [
+              0.28734,
+              0.31923,
+              0.32202
+            ],
+            "aux_primary": 0.05944,
+            "aux_secondary": 0.29101,
+            "final_pmax": 490.067
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 99.28,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -582,6 +615,30 @@
             },
             "wall_sec": 1.99
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.3045,
+              "768": 0.31094,
+              "1152": 0.30547
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "39.73%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "25.00%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "3.08× (4.9 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 1
         },
@@ -620,16 +677,36 @@
             "ep1": 0.31377,
             "ep2": 0.30935
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "2type",
+              "ro4_direct",
+              "typed"
+            ],
+            "stages": [
+              0.29603,
+              0.31377,
+              0.30935
+            ],
+            "aux_primary": 0.08217,
+            "aux_secondary": 0.2819,
+            "final_pmax": 1500.185
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 100.0,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -1065,6 +1142,30 @@
             },
             "wall_sec": 1.67
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.28952,
+              "768": 0.30777,
+              "1152": 0.29675
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "30.05%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "25.14%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "8.16× (9.1 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 2
         },
@@ -1103,16 +1204,36 @@
             "ep1": 0.29251,
             "ep2": 0.32931
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "2type",
+              "ro4_direct",
+              "typed"
+            ],
+            "stages": [
+              0.29306,
+              0.29251,
+              0.32931
+            ],
+            "aux_primary": 0.0814,
+            "aux_secondary": 0.29559,
+            "final_pmax": 65.008
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 26.76,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -1548,6 +1669,30 @@
             },
             "wall_sec": 1.71
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.29933,
+              "768": 0.30691,
+              "1152": 0.2949
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "32.68%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "25.30%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "10.67× (10.3 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 3
         },
@@ -1586,16 +1731,36 @@
             "ep1": 0.29358,
             "ep2": 0.32138
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "2type",
+              "ro4_direct",
+              "typed"
+            ],
+            "stages": [
+              0.29497,
+              0.29358,
+              0.32138
+            ],
+            "aux_primary": 0.09087,
+            "aux_secondary": 0.28909,
+            "final_pmax": 136.225
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 100.0,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -1698,6 +1863,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 4
         },
@@ -1736,16 +1902,36 @@
             "ep1": 0.28251,
             "ep2": 0.3235
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "5type",
+              "ro4_direct",
+              "typed"
+            ],
+            "stages": [
+              0.29451,
+              0.28251,
+              0.3235
+            ],
+            "aux_primary": 0.05289,
+            "aux_secondary": 0.29787,
+            "final_pmax": 2515.472
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 30.77,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -1848,6 +2034,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 5
         },
@@ -1886,16 +2073,36 @@
             "ep1": 0.29405,
             "ep2": 0.30848
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "1type",
+              "ro4_direct",
+              "typed"
+            ],
+            "stages": [
+              0.28057,
+              0.29405,
+              0.30848
+            ],
+            "aux_primary": 0.11485,
+            "aux_secondary": 0.2877,
+            "final_pmax": 35.848
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 100.0,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -1989,6 +2196,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 6
         },
@@ -2026,16 +2234,36 @@
             "ep1": 0.28234,
             "ep2": 0.30872
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "1type",
+              "ro2_sign",
+              "typed"
+            ],
+            "stages": [
+              0.28625,
+              0.28234,
+              0.30872
+            ],
+            "aux_primary": 0.0944,
+            "aux_secondary": 0.29474,
+            "final_pmax": 678.337
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 100.0,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -2138,6 +2366,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 7
         },
@@ -2175,16 +2404,36 @@
             "ep1": 0.2963,
             "ep2": 0.29213
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "5type",
+              "ro4_wta",
+              "typed"
+            ],
+            "stages": [
+              0.28241,
+              0.2963,
+              0.29213
+            ],
+            "aux_primary": 0.12035,
+            "aux_secondary": 0.28348,
+            "final_pmax": 870.229
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 50.77,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -2295,6 +2544,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 8
         },
@@ -2332,16 +2582,36 @@
             "ep1": 0.28541,
             "ep2": 0.29463
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "1type",
+              "ro4_wta",
+              "typed"
+            ],
+            "stages": [
+              0.2695,
+              0.28541,
+              0.29463
+            ],
+            "aux_primary": 0.12847,
+            "aux_secondary": 0.27157,
+            "final_pmax": 352.105
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 100.0,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -2444,6 +2714,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 9
         },
@@ -2482,16 +2753,36 @@
             "ep1": 0.28728,
             "ep2": 0.29764
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "2type",
+              "ro4_direct",
+              "typed"
+            ],
+            "stages": [
+              0.26717,
+              0.28728,
+              0.29764
+            ],
+            "aux_primary": 0.11449,
+            "aux_secondary": 0.25778,
+            "final_pmax": 396.62
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 100.0,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -2585,6 +2876,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 10
         },
@@ -2622,16 +2914,36 @@
             "ep1": 0.2483,
             "ep2": 0.3132
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "5type",
+              "ro2_sign",
+              "typed"
+            ],
+            "stages": [
+              0.26845,
+              0.2483,
+              0.3132
+            ],
+            "aux_primary": 0.12063,
+            "aux_secondary": 0.29121,
+            "final_pmax": 218.077
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 99.98,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -2725,6 +3037,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 11
         },
@@ -2762,16 +3075,36 @@
             "ep1": 0.27767,
             "ep2": 0.28317
           },
+          "display_metrics": {
+            "config_chips": [
+              "425D",
+              "bitanh",
+              "state",
+              "hand",
+              "5type",
+              "ro4_wta",
+              "full_perm"
+            ],
+            "stages": [
+              0.25162,
+              0.27767,
+              0.28317
+            ],
+            "aux_primary": 0.14555,
+            "aux_secondary": 0.26149,
+            "final_pmax": 521.006
+          },
           "live": {
-            "alive_frac": 1.0,
-            "firing_density": 0.0,
-            "always_1_frac": 0.0,
-            "sat_frac": 0.0,
-            "neg_neg_frac": 0.0,
-            "dw_active_frac": 0.0,
+            "has_live_diag": false,
+            "alive_frac": null,
+            "firing_density": null,
+            "always_1_frac": null,
+            "sat_frac": null,
+            "neg_neg_frac": null,
+            "dw_active_frac": null,
             "exc_pct": 89.13,
             "inhib_pct": 0.0,
-            "s2m_total_active": 0,
+            "s2m_total_active": null,
             "mot_types": [],
             "mot_dead_port_frac": 0.0
           },
@@ -2865,6 +3198,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 12
         }
@@ -2876,6 +3210,14 @@
         "display_name": "V1 · Dale E/I 真分家 + 三路激活 (455D)",
         "subtitle": "严格 Dale 正负权、BLX-0.30 零截断、BiTanh/PosTanh/LIF 与差分迹对照",
         "world_family": "ep3_a4 (pulse, era=2400)",
+        "world_kind": "ep3",
+        "stage_labels": [
+          "Ep0",
+          "Ep1",
+          "Ep2"
+        ],
+        "aux_metric_label": "MinEp / MIX-1200",
+        "ablation_heat_scale": 0.12,
         "primary_metric_key": "mix_exam_acc",
         "primary_metric_label": "MIX-2400",
         "score_format": "pct",
@@ -2909,7 +3251,12 @@
           "converged": 6,
           "stuck": 3
         },
-        "adult_regime_counts": {}
+        "adult_regime_counts": {},
+        "causal_counts": {
+          "no_plast_pass": 8,
+          "shuf_rew_pass": 8,
+          "omit_ctx_pass": 2
+        }
       },
       "factorial": {
         "act": {
@@ -3008,10 +3355,29 @@
             "ep1": 0.30707,
             "ep2": 0.34543
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "bitanh",
+              "state",
+              "hand",
+              "2type",
+              "typed"
+            ],
+            "stages": [
+              0.3288,
+              0.30707,
+              0.34543
+            ],
+            "aux_primary": 0.20101,
+            "aux_secondary": 0.30364,
+            "final_pmax": 26.852
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.2855,
             "firing_density": 0.2849,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.0658,
             "neg_neg_frac": 0.3704,
             "dw_active_frac": 0.2884,
@@ -3492,6 +3858,30 @@
             "wall_sec": 1.21,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.32775,
+              "768": 0.32805,
+              "1152": 0.31078
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "41.29%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "25.48%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "3.26× (5.1 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 1
         },
@@ -3530,10 +3920,29 @@
             "ep1": 0.32079,
             "ep2": 0.35587
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "bitanh",
+              "state",
+              "hand",
+              "5type",
+              "typed"
+            ],
+            "stages": [
+              0.29455,
+              0.32079,
+              0.35587
+            ],
+            "aux_primary": 0.03884,
+            "aux_secondary": 0.31354,
+            "final_pmax": 27.427
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.2845,
             "firing_density": 0.2726,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.0,
             "neg_neg_frac": 0.4449,
             "dw_active_frac": 0.2757,
@@ -4008,6 +4417,30 @@
             "wall_sec": 1.38,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.284,
+              "768": 0.32567,
+              "1152": 0.32374
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "44.82%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "25.99%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "2.26× (3.5 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 2
         },
@@ -4046,10 +4479,29 @@
             "ep1": 0.30693,
             "ep2": 0.29521
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "postanh",
+              "diff",
+              "hand",
+              "5type",
+              "typed"
+            ],
+            "stages": [
+              0.30939,
+              0.30693,
+              0.29521
+            ],
+            "aux_primary": 0.09222,
+            "aux_secondary": 0.2962,
+            "final_pmax": 33.737
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.3005,
             "firing_density": 0.3005,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.2783,
             "neg_neg_frac": 0.0,
             "dw_active_frac": 0.3039,
@@ -4533,6 +4985,30 @@
             "wall_sec": 2.01,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.2912,
+              "768": 0.30628,
+              "1152": 0.29574
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "30.73%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "24.40%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "35.48× (15.5 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 3
         },
@@ -4571,10 +5047,29 @@
             "ep1": 0.35035,
             "ep2": 0.27408
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "postanh",
+              "diff",
+              "hand",
+              "2type",
+              "typed"
+            ],
+            "stages": [
+              0.28208,
+              0.35035,
+              0.27408
+            ],
+            "aux_primary": 0.06522,
+            "aux_secondary": 0.29518,
+            "final_pmax": 27.689
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.3229,
             "firing_density": 0.3229,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.3229,
             "neg_neg_frac": 0.0,
             "dw_active_frac": 0.3264,
@@ -4674,6 +5169,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 4
         },
@@ -4712,10 +5208,29 @@
             "ep1": 0.34261,
             "ep2": 0.25952
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "postanh",
+              "state",
+              "hand",
+              "5type",
+              "typed"
+            ],
+            "stages": [
+              0.2823,
+              0.34261,
+              0.25952
+            ],
+            "aux_primary": 0.08766,
+            "aux_secondary": 0.28253,
+            "final_pmax": 22.975
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 1.0,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 1.0,
             "neg_neg_frac": 0.0,
             "dw_active_frac": 1.0,
@@ -4815,6 +5330,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 5
         },
@@ -4853,10 +5369,29 @@
             "ep1": 0.31639,
             "ep2": 0.2935
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "postanh",
+              "state",
+              "hand",
+              "5type",
+              "full_perm"
+            ],
+            "stages": [
+              0.27843,
+              0.31639,
+              0.2935
+            ],
+            "aux_primary": 0.0676,
+            "aux_secondary": 0.28465,
+            "final_pmax": 25.356
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.2796,
             "firing_density": 0.0794,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.0256,
             "neg_neg_frac": 0.0,
             "dw_active_frac": 0.2833,
@@ -4956,6 +5491,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 6
         },
@@ -4994,10 +5530,29 @@
             "ep1": 0.31825,
             "ep2": 0.3016
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "postanh",
+              "state",
+              "hand",
+              "2type",
+              "typed"
+            ],
+            "stages": [
+              0.26161,
+              0.31825,
+              0.3016
+            ],
+            "aux_primary": 0.09375,
+            "aux_secondary": 0.28312,
+            "final_pmax": 25.096
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.2835,
             "firing_density": 0.2827,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.0677,
             "neg_neg_frac": 0.0,
             "dw_active_frac": 0.2862,
@@ -5097,6 +5652,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 7
         },
@@ -5135,10 +5691,29 @@
             "ep1": 0.25116,
             "ep2": 0.25747
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "lif",
+              "state",
+              "hand",
+              "5type",
+              "typed"
+            ],
+            "stages": [
+              0.25721,
+              0.25116,
+              0.25747
+            ],
+            "aux_primary": 0.22771,
+            "aux_secondary": 0.24679,
+            "final_pmax": 33.683
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.541,
             "firing_density": 0.4252,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.4252,
             "neg_neg_frac": 0.0,
             "dw_active_frac": 0.5373,
@@ -5238,6 +5813,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 8
         },
@@ -5276,10 +5852,29 @@
             "ep1": 0.24673,
             "ep2": 0.25111
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "lif",
+              "state",
+              "hand",
+              "2type",
+              "typed"
+            ],
+            "stages": [
+              0.25083,
+              0.24673,
+              0.25111
+            ],
+            "aux_primary": 0.22309,
+            "aux_secondary": 0.2437,
+            "final_pmax": 32.268
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.8105,
             "firing_density": 0.8077,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.8077,
             "neg_neg_frac": 0.0,
             "dw_active_frac": 0.8115,
@@ -5379,6 +5974,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 9
         },
@@ -5417,10 +6013,29 @@
             "ep1": 0.2496,
             "ep2": 0.24523
           },
+          "display_metrics": {
+            "config_chips": [
+              "455D",
+              "lif",
+              "state",
+              "hand",
+              "5type",
+              "full_perm"
+            ],
+            "stages": [
+              0.24507,
+              0.2496,
+              0.24523
+            ],
+            "aux_primary": 0.22071,
+            "aux_secondary": 0.24648,
+            "final_pmax": 32.265
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.1445,
             "firing_density": 0.1316,
-            "always_1_frac": 0.0,
+            "always_1_frac": null,
             "sat_frac": 0.1316,
             "neg_neg_frac": 0.0,
             "dw_active_frac": 0.1479,
@@ -5520,6 +6135,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 10
         }
@@ -5531,6 +6147,14 @@
         "display_name": "V2 · 全员减法 + 3 类独立 f_plast (156D/216D)",
         "subtitle": "无核团 U(0.02,0.98)³、全激活统一 RC 方程、3×20D f_plast 对打手写律 (12 臂)",
         "world_family": "ep3_a4 (pulse, era=2400)",
+        "world_kind": "ep3",
+        "stage_labels": [
+          "Ep0",
+          "Ep1",
+          "Ep2"
+        ],
+        "aux_metric_label": "MinEp / MIX-1200",
+        "ablation_heat_scale": 0.12,
         "primary_metric_key": "mix_exam_acc",
         "primary_metric_label": "MIX-2400",
         "score_format": "pct",
@@ -5562,7 +6186,12 @@
           "converged": 3,
           "stuck": 7
         },
-        "adult_regime_counts": {}
+        "adult_regime_counts": {},
+        "causal_counts": {
+          "no_plast_pass": 5,
+          "shuf_rew_pass": 5,
+          "omit_ctx_pass": 3
+        }
       },
       "factorial": {
         "act": {
@@ -5660,7 +6289,24 @@
             "ep1": 0.35787,
             "ep2": 0.36631
           },
+          "display_metrics": {
+            "config_chips": [
+              "216D",
+              "bitanh",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.38196,
+              0.35787,
+              0.36631
+            ],
+            "aux_primary": 0.25707,
+            "aux_secondary": 0.34824,
+            "final_pmax": 23.729
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9833,
             "always_1_frac": 0.0006,
@@ -6136,6 +6782,30 @@
             "wall_sec": 3.01,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.3589,
+              "768": 0.36958,
+              "1152": 0.35498
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "43.97%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "25.10%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "1.52× (1.8 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 1
         },
@@ -6173,7 +6843,24 @@
             "ep1": 0.36531,
             "ep2": 0.3508
           },
+          "display_metrics": {
+            "config_chips": [
+              "156D",
+              "bitanh",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.3718,
+              0.36531,
+              0.3508
+            ],
+            "aux_primary": 0.24002,
+            "aux_secondary": 0.34874,
+            "final_pmax": 27.392
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9909,
             "always_1_frac": 0.0088,
@@ -6616,6 +7303,30 @@
             "wall_sec": 2.4,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.3686,
+              "768": 0.36335,
+              "1152": 0.36112
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "45.36%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "25.44%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "2.39× (3.8 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 2
         },
@@ -6653,7 +7364,24 @@
             "ep1": 0.32616,
             "ep2": 0.35702
           },
+          "display_metrics": {
+            "config_chips": [
+              "156D",
+              "bitanh",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.38173,
+              0.32616,
+              0.35702
+            ],
+            "aux_primary": 0.2421,
+            "aux_secondary": 0.33007,
+            "final_pmax": 16.27
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9962,
             "always_1_frac": 0.0298,
@@ -7096,6 +7824,30 @@
             "wall_sec": 1.75,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.35453,
+              "768": 0.35694,
+              "1152": 0.34879
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "45.24%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "25.01%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "1.04× (0.2 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 3
         },
@@ -7133,7 +7885,24 @@
             "ep1": 0.28534,
             "ep2": 0.32737
           },
+          "display_metrics": {
+            "config_chips": [
+              "156D",
+              "postanh",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.29454,
+              0.28534,
+              0.32737
+            ],
+            "aux_primary": 0.15891,
+            "aux_secondary": 0.28805,
+            "final_pmax": 18.642
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9986,
             "always_1_frac": 0.8339,
@@ -7567,6 +8336,30 @@
             "wall_sec": 1.79,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.29815,
+              "768": 0.30316,
+              "1152": 0.29863
+            },
+            "extra_cols": [
+              {
+                "key": "mirror_a4",
+                "label": "Mirror A4 (2400)",
+                "text": "31.75%"
+              },
+              {
+                "key": "mirror_b4",
+                "label": "Mirror B4 (2400)",
+                "text": "24.91%"
+              },
+              {
+                "key": "mirror_b4_snr",
+                "label": "Mirror B4 内部 SNR",
+                "text": "4.96× (7.0 dB)"
+              }
+            ]
+          },
           "kinematics": null,
           "rank": 4
         },
@@ -7604,7 +8397,24 @@
             "ep1": 0.30632,
             "ep2": 0.30039
           },
+          "display_metrics": {
+            "config_chips": [
+              "156D",
+              "postanh",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.29137,
+              0.30632,
+              0.30039
+            ],
+            "aux_primary": 0.08205,
+            "aux_secondary": 0.29149,
+            "final_pmax": 30.418
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9941,
             "always_1_frac": 0.1917,
@@ -7709,6 +8519,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 5
         },
@@ -7746,7 +8557,24 @@
             "ep1": 0.23665,
             "ep2": 0.25637
           },
+          "display_metrics": {
+            "config_chips": [
+              "216D",
+              "postanh",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.27024,
+              0.23665,
+              0.25637
+            ],
+            "aux_primary": 0.17009,
+            "aux_secondary": 0.252,
+            "final_pmax": 18.255
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.3443,
             "always_1_frac": 0.01,
@@ -7867,6 +8695,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 6
         },
@@ -7904,7 +8733,24 @@
             "ep1": 0.25844,
             "ep2": 0.25423
           },
+          "display_metrics": {
+            "config_chips": [
+              "216D",
+              "lif",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.24918,
+              0.25844,
+              0.25423
+            ],
+            "aux_primary": 0.22604,
+            "aux_secondary": 0.24576,
+            "final_pmax": 25.427
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.6628,
             "firing_density": 0.567,
             "always_1_frac": 0.5638,
@@ -8025,6 +8871,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 7
         },
@@ -8062,7 +8909,24 @@
             "ep1": 0.25366,
             "ep2": 0.26037
           },
+          "display_metrics": {
+            "config_chips": [
+              "216D",
+              "postanh",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.24344,
+              0.25366,
+              0.26037
+            ],
+            "aux_primary": 0.22679,
+            "aux_secondary": 0.24392,
+            "final_pmax": 19.235
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9993,
             "always_1_frac": 0.7953,
@@ -8183,6 +9047,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 8
         },
@@ -8220,7 +9085,24 @@
             "ep1": 0.24953,
             "ep2": 0.25105
           },
+          "display_metrics": {
+            "config_chips": [
+              "216D",
+              "lif",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.25444,
+              0.24953,
+              0.25105
+            ],
+            "aux_primary": 0.22493,
+            "aux_secondary": 0.2544,
+            "final_pmax": 20.131
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9989,
             "always_1_frac": 1.0,
@@ -8341,6 +9223,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 9
         },
@@ -8378,7 +9261,24 @@
             "ep1": 0.25592,
             "ep2": 0.25048
           },
+          "display_metrics": {
+            "config_chips": [
+              "156D",
+              "lif",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.24873,
+              0.25592,
+              0.25048
+            ],
+            "aux_primary": 0.22365,
+            "aux_secondary": 0.2465,
+            "final_pmax": 29.142
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9382,
             "firing_density": 0.8983,
             "always_1_frac": 0.8941,
@@ -8466,6 +9366,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 10
         },
@@ -8503,7 +9404,24 @@
             "ep1": 0.24849,
             "ep2": 0.25236
           },
+          "display_metrics": {
+            "config_chips": [
+              "216D",
+              "bitanh",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.24915,
+              0.24849,
+              0.25236
+            ],
+            "aux_primary": 0.21792,
+            "aux_secondary": 0.24455,
+            "final_pmax": 28.151
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.7298,
             "always_1_frac": 0.0115,
@@ -8624,6 +9542,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 11
         },
@@ -8661,7 +9580,24 @@
             "ep1": 0.24685,
             "ep2": 0.25621
           },
+          "display_metrics": {
+            "config_chips": [
+              "156D",
+              "lif",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.24274,
+              0.24685,
+              0.25621
+            ],
+            "aux_primary": 0.22282,
+            "aux_secondary": 0.24703,
+            "final_pmax": 28.956
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9756,
             "always_1_frac": 0.9775,
@@ -8749,6 +9685,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": null,
           "rank": 12
         }
@@ -8760,6 +9697,14 @@
         "display_name": "V3 · 纯真拍 2D 池塘 PondWorld (150D/210D)",
         "subtitle": "Db≡1 无微拍、去运动特权普通神经元、共享基底+残差 f_plast、水母 vs 游鱼 24 臂 × 1280 代",
         "world_family": "PondWorld (T=7200, 3 季 + 浓雾)",
+        "world_kind": "pond",
+        "stage_labels": [
+          "S0",
+          "S1",
+          "S2"
+        ],
+        "aux_metric_label": "Rev240 / Fog",
+        "ablation_heat_scale": 0.08,
         "primary_metric_key": "j_life",
         "primary_metric_label": "J_life",
         "score_format": "score",
@@ -8795,6 +9740,11 @@
           "healthy": 5,
           "explosion": 13,
           "early_freeze": 6
+        },
+        "causal_counts": {
+          "no_plast_pass": 23,
+          "shuf_rew_pass": 24,
+          "omit_ctx_pass": 3
         }
       },
       "factorial": {
@@ -8916,7 +9866,25 @@
             "wall_frac": 0.08695,
             "eff_mean": 0.00805
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "jelly",
+              "bitanh",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.13855,
+              0.13864,
+              0.08391
+            ],
+            "aux_primary": 0.04202,
+            "aux_secondary": 0.1254,
+            "final_pmax": 74.556
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9918,
             "always_1_frac": 0.0,
@@ -9657,6 +10625,30 @@
             "wall_sec": 1.37,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.11471,
+              "768": 0.12037,
+              "1152": 0.12155
+            },
+            "extra_cols": [
+              {
+                "key": "cross_body",
+                "label": "跨机身迁移",
+                "text": "jelly→fish: +0.0405"
+              },
+              {
+                "key": "extended_life",
+                "label": "2× 延寿 (14,400拍)",
+                "text": "+0.1194 (后半+0.1182)"
+              },
+              {
+                "key": "lesion_25",
+                "label": "25% 中层损伤 (保持率)",
+                "text": "+0.1182 (98.2%)"
+              }
+            ]
+          },
           "kinematics": {
             "speed_food": 0.01066,
             "speed_idle": 0.03879,
@@ -9711,7 +10703,25 @@
             "wall_frac": 0.07878,
             "eff_mean": 0.00623
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "jelly",
+              "postanh",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.12449,
+              0.11594,
+              0.06859
+            ],
+            "aux_primary": 0.04311,
+            "aux_secondary": 0.10495,
+            "final_pmax": 36.448
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9999,
             "firing_density": 0.441,
             "always_1_frac": 0.0001,
@@ -10452,6 +11462,30 @@
             "wall_sec": 1.6,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.10031,
+              "768": 0.10301,
+              "1152": 0.10362
+            },
+            "extra_cols": [
+              {
+                "key": "cross_body",
+                "label": "跨机身迁移",
+                "text": "jelly→fish: +0.0172"
+              },
+              {
+                "key": "extended_life",
+                "label": "2× 延寿 (14,400拍)",
+                "text": "+0.1053 (后半+0.1037)"
+              },
+              {
+                "key": "lesion_25",
+                "label": "25% 中层损伤 (保持率)",
+                "text": "+0.0884 (85.8%)"
+              }
+            ]
+          },
           "kinematics": {
             "speed_food": 0.00964,
             "speed_idle": 0.03129,
@@ -10506,7 +11540,25 @@
             "wall_frac": 0.11858,
             "eff_mean": 0.0105
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "jelly",
+              "bitanh",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.11088,
+              0.09861,
+              0.06596
+            ],
+            "aux_primary": 0.04476,
+            "aux_secondary": 0.09461,
+            "final_pmax": 40.142
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.7747,
             "always_1_frac": 0.0,
@@ -10663,6 +11715,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00779,
             "speed_idle": 0.03271,
@@ -10717,7 +11770,25 @@
             "wall_frac": 0.07743,
             "eff_mean": 0.01992
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "jelly",
+              "bitanh",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.09453,
+              0.08403,
+              0.06094
+            ],
+            "aux_primary": 0.03012,
+            "aux_secondary": 0.0818,
+            "final_pmax": 38.588
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9138,
             "always_1_frac": 0.0,
@@ -10817,6 +11888,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.01931,
             "speed_idle": 0.0286,
@@ -10871,7 +11943,25 @@
             "wall_frac": 0.09038,
             "eff_mean": 0.01996
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "fish",
+              "bitanh",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.06778,
+              0.06607,
+              0.06768
+            ],
+            "aux_primary": 0.05569,
+            "aux_secondary": 0.06733,
+            "final_pmax": 46.633
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.6763,
             "always_1_frac": 0.0239,
@@ -11564,6 +12654,30 @@
             "wall_sec": 7.43,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.06184,
+              "768": 0.06718,
+              "1152": 0.06148
+            },
+            "extra_cols": [
+              {
+                "key": "cross_body",
+                "label": "跨机身迁移",
+                "text": "fish→jelly: +0.0441"
+              },
+              {
+                "key": "extended_life",
+                "label": "2× 延寿 (14,400拍)",
+                "text": "+0.0702 (后半+0.0718)"
+              },
+              {
+                "key": "lesion_25",
+                "label": "25% 中层损伤 (保持率)",
+                "text": "+0.0645 (96.0%)"
+              }
+            ]
+          },
           "kinematics": {
             "speed_food": 0.01157,
             "speed_idle": 0.02042,
@@ -11618,7 +12732,25 @@
             "wall_frac": 0.22641,
             "eff_mean": 0.0315
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "jelly",
+              "bitanh",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.07687,
+              0.07162,
+              0.04442
+            ],
+            "aux_primary": 0.01473,
+            "aux_secondary": 0.06422,
+            "final_pmax": 40.322
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9623,
             "always_1_frac": 0.0006,
@@ -11727,6 +12859,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00981,
             "speed_idle": 0.03888,
@@ -11781,7 +12914,25 @@
             "wall_frac": 0.12965,
             "eff_mean": 0.00715
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "fish",
+              "lif",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.06918,
+              0.07146,
+              0.0433
+            ],
+            "aux_primary": 0.02299,
+            "aux_secondary": 0.06199,
+            "final_pmax": 34.002
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.8956,
             "firing_density": 0.1442,
             "always_1_frac": 0.0002,
@@ -12522,6 +13673,30 @@
             "wall_sec": 1.56,
             "train_seed": 0
           },
+          "extra_summary": {
+            "brain_scaling": {
+              "384": 0.06199,
+              "768": 0.06132,
+              "1152": 0.05947
+            },
+            "extra_cols": [
+              {
+                "key": "cross_body",
+                "label": "跨机身迁移",
+                "text": "fish→jelly: -0.0099"
+              },
+              {
+                "key": "extended_life",
+                "label": "2× 延寿 (14,400拍)",
+                "text": "+0.0629 (后半+0.0624)"
+              },
+              {
+                "key": "lesion_25",
+                "label": "25% 中层损伤 (保持率)",
+                "text": "+0.0548 (89.3%)"
+              }
+            ]
+          },
           "kinematics": {
             "speed_food": 0.00727,
             "speed_idle": 0.03094,
@@ -12576,7 +13751,25 @@
             "wall_frac": 0.12604,
             "eff_mean": 0.01208
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "fish",
+              "bitanh",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.06219,
+              0.05856,
+              0.0319
+            ],
+            "aux_primary": 0.00727,
+            "aux_secondary": 0.04981,
+            "final_pmax": 37.32
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.5294,
             "always_1_frac": 0.0,
@@ -12725,6 +13918,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00512,
             "speed_idle": 0.02279,
@@ -12779,7 +13973,25 @@
             "wall_frac": 0.18289,
             "eff_mean": 0.00595
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "fish",
+              "postanh",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.05244,
+              0.05925,
+              0.02572
+            ],
+            "aux_primary": 0.01295,
+            "aux_secondary": 0.04772,
+            "final_pmax": 31.168
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.957,
             "firing_density": 0.6561,
             "always_1_frac": 0.0,
@@ -12919,6 +14131,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00938,
             "speed_idle": 0.03021,
@@ -12973,7 +14186,25 @@
             "wall_frac": 0.14049,
             "eff_mean": 0.00505
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "fish",
+              "postanh",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.04985,
+              0.05786,
+              0.02934
+            ],
+            "aux_primary": 0.01916,
+            "aux_secondary": 0.04424,
+            "final_pmax": 29.93
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9674,
             "firing_density": 0.5458,
             "always_1_frac": 0.0,
@@ -13122,6 +14353,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.0028,
             "speed_idle": 0.00414,
@@ -13176,7 +14408,25 @@
             "wall_frac": 0.09845,
             "eff_mean": 0.01092
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "fish",
+              "bitanh",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.05403,
+              0.04964,
+              0.02757
+            ],
+            "aux_primary": 0.01511,
+            "aux_secondary": 0.04442,
+            "final_pmax": 62.211
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9827,
             "always_1_frac": 0.2215,
@@ -13316,6 +14566,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00973,
             "speed_idle": 0.02711,
@@ -13370,7 +14621,25 @@
             "wall_frac": 0.21028,
             "eff_mean": 0.00848
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "jelly",
+              "lif",
+              "state",
+              "mlp"
+            ],
+            "stages": [
+              0.05194,
+              0.04736,
+              0.02788
+            ],
+            "aux_primary": 0.01241,
+            "aux_secondary": 0.04772,
+            "final_pmax": 40.338
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9986,
             "firing_density": 0.1623,
             "always_1_frac": 0.0,
@@ -13527,6 +14796,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00612,
             "speed_idle": 0.0208,
@@ -13581,7 +14851,25 @@
             "wall_frac": 0.1556,
             "eff_mean": 0.01567
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "fish",
+              "bitanh",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.03156,
+              0.05058,
+              0.03702
+            ],
+            "aux_primary": 0.01812,
+            "aux_secondary": 0.03946,
+            "final_pmax": 64.259
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.9382,
             "always_1_frac": 0.0061,
@@ -13681,6 +14969,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00222,
             "speed_idle": 0.01406,
@@ -13735,7 +15024,25 @@
             "wall_frac": 0.09815,
             "eff_mean": 0.00663
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "fish",
+              "lif",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.03593,
+              0.0283,
+              0.02078
+            ],
+            "aux_primary": 0.01659,
+            "aux_secondary": 0.03204,
+            "final_pmax": 50.986
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.7802,
             "firing_density": 0.1492,
             "always_1_frac": 0.0,
@@ -13875,6 +15182,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00948,
             "speed_idle": 0.01309,
@@ -13929,7 +15237,25 @@
             "wall_frac": 0.13971,
             "eff_mean": 0.00876
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "jelly",
+              "lif",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.04603,
+              0.02837,
+              0.00976
+            ],
+            "aux_primary": -0.01269,
+            "aux_secondary": 0.02843,
+            "final_pmax": 26.159
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.2651,
             "always_1_frac": 0.0,
@@ -14102,6 +15428,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.0077,
             "speed_idle": 0.01051,
@@ -14156,7 +15483,25 @@
             "wall_frac": 0.372,
             "eff_mean": 0.00329
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "jelly",
+              "postanh",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.02729,
+              0.0202,
+              0.01185
+            ],
+            "aux_primary": 0.01651,
+            "aux_secondary": 0.01966,
+            "final_pmax": 39.687
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9989,
             "firing_density": 0.5268,
             "always_1_frac": 0.1476,
@@ -14265,6 +15610,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00111,
             "speed_idle": 0.00897,
@@ -14319,7 +15665,25 @@
             "wall_frac": 0.10846,
             "eff_mean": 0.00487
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "fish",
+              "postanh",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.01643,
+              0.02402,
+              0.01359
+            ],
+            "aux_primary": 0.01437,
+            "aux_secondary": 0.01922,
+            "final_pmax": 70.073
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9372,
             "firing_density": 0.3262,
             "always_1_frac": 0.0041,
@@ -14428,6 +15792,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00233,
             "speed_idle": 0.00851,
@@ -14482,7 +15847,25 @@
             "wall_frac": 0.03218,
             "eff_mean": 0.00048
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "fish",
+              "postanh",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.01444,
+              0.01869,
+              0.01396
+            ],
+            "aux_primary": 0.01508,
+            "aux_secondary": 0.01705,
+            "final_pmax": 65.94
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.8616,
             "firing_density": 0.2167,
             "always_1_frac": 0.0,
@@ -14591,6 +15974,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00169,
             "speed_idle": 0.00203,
@@ -14645,7 +16029,25 @@
             "wall_frac": 0.11197,
             "eff_mean": 0.00386
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "fish",
+              "lif",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.01468,
+              0.0183,
+              0.01167
+            ],
+            "aux_primary": 0.00571,
+            "aux_secondary": 0.01553,
+            "final_pmax": 39.124
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9475,
             "firing_density": 0.2377,
             "always_1_frac": 0.0662,
@@ -14745,6 +16147,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00118,
             "speed_idle": 0.00557,
@@ -14799,7 +16202,25 @@
             "wall_frac": 0.01247,
             "eff_mean": 0.0006
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "fish",
+              "lif",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.01002,
+              0.01532,
+              0.01216
+            ],
+            "aux_primary": 0.00929,
+            "aux_secondary": 0.01333,
+            "final_pmax": 34.829
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.6408,
             "firing_density": 0.0425,
             "always_1_frac": 0.0004,
@@ -14916,6 +16337,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.0002,
             "speed_idle": 7e-05,
@@ -14970,7 +16392,25 @@
             "wall_frac": 0.0859,
             "eff_mean": 0.00047
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "jelly",
+              "lif",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.01693,
+              0.00035,
+              -4e-05
+            ],
+            "aux_primary": 0.00178,
+            "aux_secondary": 0.00621,
+            "final_pmax": 29.195
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 1.0,
             "firing_density": 0.0146,
             "always_1_frac": 0.0,
@@ -15070,6 +16510,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00378,
             "speed_idle": 0.00099,
@@ -15124,7 +16565,25 @@
             "wall_frac": 0.32537,
             "eff_mean": 0.00037
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "jelly",
+              "postanh",
+              "diff",
+              "hand"
+            ],
+            "stages": [
+              0.01055,
+              0.00266,
+              -0.00021
+            ],
+            "aux_primary": 0.00107,
+            "aux_secondary": 0.00593,
+            "final_pmax": 24.199
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9885,
             "firing_density": 0.2968,
             "always_1_frac": 0.0,
@@ -15224,6 +16683,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.0,
             "speed_idle": 3e-05,
@@ -15278,7 +16738,25 @@
             "wall_frac": 0.81976,
             "eff_mean": 0.00029
           },
+          "display_metrics": {
+            "config_chips": [
+              "210D",
+              "jelly",
+              "postanh",
+              "diff",
+              "mlp"
+            ],
+            "stages": [
+              0.01247,
+              0.0001,
+              1e-05
+            ],
+            "aux_primary": -0.00027,
+            "aux_secondary": 0.00459,
+            "final_pmax": 38.389
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.8548,
             "firing_density": 0.5311,
             "always_1_frac": 0.0001,
@@ -15435,6 +16913,7 @@
             }
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00022,
             "speed_idle": 0.00016,
@@ -15489,7 +16968,25 @@
             "wall_frac": 0.00011,
             "eff_mean": 0.00025
           },
+          "display_metrics": {
+            "config_chips": [
+              "150D",
+              "jelly",
+              "lif",
+              "state",
+              "hand"
+            ],
+            "stages": [
+              0.00856,
+              0.0012,
+              -0.0
+            ],
+            "aux_primary": -3e-05,
+            "aux_secondary": 0.00429,
+            "final_pmax": 81.556
+          },
           "live": {
+            "has_live_diag": true,
             "alive_frac": 0.9535,
             "firing_density": 0.0056,
             "always_1_frac": 0.0,
@@ -15589,6 +17086,7 @@
             "has_fplast": false
           },
           "extra_exams": null,
+          "extra_summary": null,
           "kinematics": {
             "speed_food": 0.00017,
             "speed_idle": 8e-05,
