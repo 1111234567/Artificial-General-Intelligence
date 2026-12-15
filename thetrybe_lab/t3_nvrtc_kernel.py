@@ -41,8 +41,10 @@ CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES: int = 3
 CU_FUNC_ATTRIBUTE_NUM_REGS: int = 4
 CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES: int = 8
 CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT: int = 9
+CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK: int = 8
+CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN: int = 97
 
-ALL_T3_GPU_PROFILES: tuple[str, ...] = ("auto", "sm120", "a100", "l4", "4060ti", "t4", "generic")
+ALL_T3_GPU_PROFILES: tuple[str, ...] = ("auto", "sm120", "4090", "a100", "l4", "4060ti", "t4", "generic")
 
 _NVRTC_DLL: ctypes.CDLL | None = None
 _CUDA_DLL: ctypes.CDLL | None = None
@@ -63,9 +65,9 @@ def enforce_pure_fp32() -> None:
 
 
 def resolve_t3_gpu_profile(gpu_profile: str = "auto", props: Any | None = None) -> str:
-    """Resolve GPU profile (`sm120` for Colab G4 PRO 6000, `a100`, `l4`, `4060ti`, `t4`, `generic`)."""
+    """Resolve GPU profile (`sm120` for Colab G4 PRO 6000, `4090`, `a100`, `l4`, `4060ti`, `t4`, `generic`)."""
     req = str(gpu_profile).strip().lower()
-    if req in ("sm120", "a100", "l4", "4060ti", "t4", "generic"):
+    if req in ("sm120", "4090", "a100", "l4", "4060ti", "t4", "generic"):
         return req
     if req != "auto":
         raise ValueError(f"Unsupported gpu_profile={gpu_profile!r}; expected one of {ALL_T3_GPU_PROFILES}")
@@ -81,6 +83,8 @@ def resolve_t3_gpu_profile(gpu_profile: str = "auto", props: Any | None = None) 
         return "sm120"
     if maj == 8 and min_ == 0:
         return "a100"
+    if "4090" in name or (maj == 8 and min_ == 9 and sms >= 100):
+        return "4090"
     if "l4" in name or (maj == 8 and min_ == 9 and sms >= 50):
         return "l4"
     if maj == 8 and min_ == 9:
@@ -107,7 +111,16 @@ def suggest_t3_chunk_trials(
     if plat != "win32":
         return tot
     prof = resolve_t3_gpu_profile(gpu_profile, None) if gpu_profile != "auto" else "4060ti"
-    sms = int(sm_count) if sm_count is not None else (58 if prof == "l4" else (188 if prof == "sm120" else 34))
+    if sm_count is not None:
+        sms = int(sm_count)
+    elif prof == "sm120":
+        sms = 188
+    elif prof == "4090":
+        sms = 128
+    elif prof == "l4":
+        sms = 58
+    else:
+        sms = 34
     waves = max(1, math.ceil(max(1, int(b_size)) / max(1, sms)))
     d_m = max(1, int(max_d_ticks))
     return max(32, min(tot, 96_000 // max(1, waves * d_m)))
@@ -127,9 +140,40 @@ def recommended_parallel_seeds(
 
     if prof == "sm120" or sms >= 140 or vram_gb >= 64.0:
         return 3
-    if prof in ("a100", "l4") or (sms >= 50 and vram_gb >= 20.0):
+    if prof in ("4090", "a100", "l4") or (sms >= 50 and vram_gb >= 20.0):
         return 2
     return 1
+
+
+def query_max_shared_optin(nvcuda: Any, props: Any, dev_idx: int | None = None) -> int:
+    """Query per-block opt-in shared memory limit, falling back to CUDA Driver API for PyTorch < 2.6."""
+    optin = getattr(props, "shared_memory_per_block_optin", None)
+    if optin is not None and int(optin) > 0:
+        return int(optin)
+
+    if nvcuda is not None and hasattr(nvcuda, "cuDeviceGetAttribute"):
+        cu_dev = ctypes.c_int(-1)
+        got_dev = False
+        if hasattr(nvcuda, "cuCtxGetDevice"):
+            if int(nvcuda.cuCtxGetDevice(ctypes.byref(cu_dev))) == 0 and int(cu_dev.value) >= 0:
+                got_dev = True
+        if (not got_dev) and hasattr(nvcuda, "cuDeviceGet"):
+            ord_idx = int(
+                torch.cuda.current_device()
+                if (dev_idx is None and torch.cuda.is_available())
+                else (0 if dev_idx is None else dev_idx)
+            )
+            if int(nvcuda.cuDeviceGet(ctypes.byref(cu_dev), ctypes.c_int(ord_idx))) == 0 and int(cu_dev.value) >= 0:
+                got_dev = True
+        if got_dev:
+            val = ctypes.c_int(0)
+            for attr in (
+                CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
+                CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK,
+            ):
+                if int(nvcuda.cuDeviceGetAttribute(ctypes.byref(val), ctypes.c_int(attr), cu_dev)) == 0 and int(val.value) > 0:
+                    return int(val.value)
+    return 49152
 
 
 # ---------------------------------------------------------------------------
@@ -299,6 +343,15 @@ def _init_nvrtc() -> tuple[ctypes.CDLL, ctypes.CDLL, str]:
         ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p,
     ]
     nvcuda.cuLaunchKernel.restype = ctypes.c_int
+    if hasattr(nvcuda, "cuCtxGetDevice"):
+        nvcuda.cuCtxGetDevice.argtypes = [ctypes.POINTER(ctypes.c_int)]
+        nvcuda.cuCtxGetDevice.restype = ctypes.c_int
+    if hasattr(nvcuda, "cuDeviceGet"):
+        nvcuda.cuDeviceGet.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
+        nvcuda.cuDeviceGet.restype = ctypes.c_int
+    if hasattr(nvcuda, "cuDeviceGetAttribute"):
+        nvcuda.cuDeviceGetAttribute.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int]
+        nvcuda.cuDeviceGetAttribute.restype = ctypes.c_int
 
     _NVRTC_DLL = nvrtc
     _CUDA_DLL = nvcuda
@@ -2034,7 +2087,7 @@ def compile_t3_nvrtc_kernel(
         cache_dir = Path(cache_dir_str) if cache_dir_str else (Path(tempfile.gettempdir()) / "agi_nvrtc_cache")
 
     cands = _t3_layout_candidates(int(n_mid), int(k_syn))
-    max_optin = int(props.shared_memory_per_block_optin)
+    max_optin = query_max_shared_optin(nvcuda, props, dev_idx=dev_idx)
     base_opts = ("--fmad=false",) if strict_fp32 else ()
 
     arch_attempts: list[tuple[str, str]] = [

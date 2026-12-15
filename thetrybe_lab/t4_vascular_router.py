@@ -708,6 +708,33 @@ def _get_cell_coords_3d(device: torch.device) -> tuple[torch.Tensor, torch.Tenso
     return _CELL_COORD_CACHE[key]
 
 
+def _sample_box_cell(
+    field: torch.Tensor,
+    x: torch.Tensor,
+    y: torch.Tensor,
+    z: torch.Tensor,
+) -> torch.Tensor:
+    """Cell-centered trilinear interpolation on `[0, 1]^3` `8x8x8` grid (no wall zeroing)."""
+    b = int(field.shape[0])
+    b_idx = torch.arange(b, device=field.device)[:, None]
+
+    def _c(coord: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        s = torch.clamp(coord * 8.0 - 0.5, 0.0, 7.0)
+        i0 = torch.clamp(torch.floor(s).to(torch.long), 0, 6)
+        return i0, i0 + 1, s - i0.to(torch.float32)
+
+    i0, i1, tx = _c(x)
+    j0, j1, ty = _c(y)
+    k0, k1, tz = _c(z)
+
+    wx0, wy0, wz0 = 1.0 - tx, 1.0 - ty, 1.0 - tz
+    v00 = wz0 * field[b_idx, i0, j0, k0] + tz * field[b_idx, i0, j0, k1]
+    v01 = wz0 * field[b_idx, i0, j1, k0] + tz * field[b_idx, i0, j1, k1]
+    v10 = wz0 * field[b_idx, i1, j0, k0] + tz * field[b_idx, i1, j0, k1]
+    v11 = wz0 * field[b_idx, i1, j1, k0] + tz * field[b_idx, i1, j1, k1]
+    return wx0 * (wy0 * v00 + ty * v01) + tx * (wy0 * v10 + ty * v11)
+
+
 def mac_box_modulator_step(
     *,
     c_grid: torch.Tensor,
@@ -740,7 +767,7 @@ def mac_box_modulator_step(
         xs = torch.clamp(xc_3d[None] - ma * uc_x, 0.0625, 0.9375).reshape(b, MAC_CELLS)
         ys = torch.clamp(yc_3d[None] - ma * uc_y, 0.0625, 0.9375).reshape(b, MAC_CELLS)
         zs = torch.clamp(zc_3d[None] - ma * uc_z, 0.0625, 0.9375).reshape(b, MAC_CELLS)
-        c_adv = _sample_box_face(c_grid, xs, ys, zs, "p").reshape(b, MAC_N, MAC_N, MAC_N)
+        c_adv = _sample_box_cell(c_grid, xs, ys, zs).reshape(b, MAC_N, MAC_N, MAC_N)
     else:
         c_adv = c_grid
 

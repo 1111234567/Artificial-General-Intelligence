@@ -1,0 +1,341 @@
+{
+  "schema": "thetrybe_t4_stage0_preflight_v1",
+  "status": "passed",
+  "gpu": "NVIDIA GeForce RTX 4090 D (sm_89)",
+  "gpu_name": "NVIDIA GeForce RTX 4090 D",
+  "sm": "sm_89",
+  "sm_count": 114,
+  "vram_gb": 23.52,
+  "profile": "4090",
+  "gpu_profile_arg": "auto",
+  "n_mid": 192,
+  "k_syn": 16,
+  "max_d": 24,
+  "mod_steps": 3,
+  "cuda_attrs": {
+    "k_syn": 16,
+    "plastic": true,
+    "frozen_fluid": false,
+    "profile": "4090",
+    "sm": "sm_89",
+    "sm_count": 114,
+    "active_blks_per_sm": 1,
+    "num_regs": 133,
+    "shared_bytes": 36928,
+    "local_spill_bytes": 0,
+    "tpn": 2,
+    "reg_wek": 1,
+    "block_threads": 384
+  },
+  "bench": {
+    "gpu": "NVIDIA GeForce RTX 4090 D",
+    "profile": "4090",
+    "sm_count": 114,
+    "recommended_parallel_seeds": 2,
+    "gen_sec": 1.818,
+    "est_360g_1seed_min": 10.91,
+    "cuda_attrs": {
+      "profile": "4090",
+      "sm": "sm_89",
+      "sm_count": 114,
+      "tpn": 2,
+      "reg_wek": 1,
+      "block_threads": 384,
+      "shared_bytes": 36928,
+      "local_spill_bytes": 0,
+      "num_regs": 133,
+      "active_blks_per_sm": 1,
+      "strict_fp32": true,
+      "plastic": true,
+      "frozen_fluid": false
+    },
+    "price_rmb_per_gpu_hr": 2.1,
+    "est_360g_1seed_rmb": 0.3819,
+    "est_360g_3seeds_rmb": 1.1456
+  },
+  "gates": {
+    "compile_zero_spill": {
+      "pass": true,
+      "n_compiled": 5,
+      "kernels": {
+        "k16_pl1_fr0": {
+          "k_syn": 16,
+          "plastic": true,
+          "frozen_fluid": false,
+          "profile": "4090",
+          "sm": "sm_89",
+          "sm_count": 114,
+          "active_blks_per_sm": 1,
+          "num_regs": 133,
+          "shared_bytes": 36928,
+          "local_spill_bytes": 0,
+          "tpn": 2,
+          "reg_wek": 1,
+          "block_threads": 384
+        },
+        "k16_pl1_fr1": {
+          "k_syn": 16,
+          "plastic": true,
+          "frozen_fluid": true,
+          "profile": "4090",
+          "sm": "sm_89",
+          "sm_count": 114,
+          "active_blks_per_sm": 2,
+          "num_regs": 79,
+          "shared_bytes": 11164,
+          "local_spill_bytes": 0,
+          "tpn": 2,
+          "reg_wek": 1,
+          "block_threads": 384
+        },
+        "k16_pl0_fr0": {
+          "k_syn": 16,
+          "plastic": false,
+          "frozen_fluid": false,
+          "profile": "4090",
+          "sm": "sm_89",
+          "sm_count": 114,
+          "active_blks_per_sm": 2,
+          "num_regs": 80,
+          "shared_bytes": 35272,
+          "local_spill_bytes": 0,
+          "tpn": 2,
+          "reg_wek": 1,
+          "block_threads": 384
+        },
+        "k16_pl0_fr1": {
+          "k_syn": 16,
+          "plastic": false,
+          "frozen_fluid": true,
+          "profile": "4090",
+          "sm": "sm_89",
+          "sm_count": 114,
+          "active_blks_per_sm": 3,
+          "num_regs": 53,
+          "shared_bytes": 9564,
+          "local_spill_bytes": 0,
+          "tpn": 2,
+          "reg_wek": 1,
+          "block_threads": 384
+        },
+        "k8_pl1_fr0": {
+          "k_syn": 8,
+          "plastic": true,
+          "frozen_fluid": false,
+          "profile": "4090",
+          "sm": "sm_89",
+          "sm_count": 114,
+          "active_blks_per_sm": 2,
+          "num_regs": 128,
+          "shared_bytes": 36144,
+          "local_spill_bytes": 0,
+          "tpn": 1,
+          "reg_wek": 1,
+          "block_threads": 256
+        }
+      }
+    },
+    "cuda_parity": {
+      "pass": true,
+      "n_variants": 24,
+      "max_diff": 0.0004815161,
+      "variants": {
+        "ep3_a4/full_clamped": {
+          "hit_diff": 0,
+          "max_diff": 5.07832e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/full_pulse": {
+          "hit_diff": 0,
+          "max_diff": 0.0004815161,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/frozen_fluid": {
+          "hit_diff": 0,
+          "max_diff": 1.7956e-06,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 2
+        },
+        "ep3_a4/no_read_gate": {
+          "hit_diff": 0,
+          "max_diff": 5.57899e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/no_write_gate": {
+          "hit_diff": 0,
+          "max_diff": 4.86374e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/no_fwd_flow": {
+          "hit_diff": 0,
+          "max_diff": 2.14577e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/no_modulator": {
+          "hit_diff": 0,
+          "max_diff": 7.4029e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/no_advect_c": {
+          "hit_diff": 0,
+          "max_diff": 3.71449e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/zero_force": {
+          "hit_diff": 0,
+          "max_diff": 2.0564e-06,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/no_plasticity": {
+          "hit_diff": 0,
+          "max_diff": 4.29153e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 2
+        },
+        "ep3_a4/shuffled_reward": {
+          "hit_diff": 0,
+          "max_diff": 4.42266e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/omit_ctx": {
+          "hit_diff": 0,
+          "max_diff": 1.41561e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/omit_cue1": {
+          "hit_diff": 0,
+          "max_diff": 8.78572e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/omit_sensory": {
+          "hit_diff": 0,
+          "max_diff": 0.0,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "ep3_a4/paired_halves_gumbel": {
+          "hit_diff": 0,
+          "max_diff": 4.8697e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "mirror_a4/full_clamped": {
+          "hit_diff": 0,
+          "max_diff": 8.2612e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "mirror_a4/frozen_fluid": {
+          "hit_diff": 0,
+          "max_diff": 7.153e-07,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 2
+        },
+        "mirror_a4/no_read_gate": {
+          "hit_diff": 0,
+          "max_diff": 0.0001013726,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "mirror_a4/no_write_gate": {
+          "hit_diff": 0,
+          "max_diff": 0.0001789927,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "mirror_a4/no_modulator": {
+          "hit_diff": 0,
+          "max_diff": 4.3869e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "stress6/ep3_a4/full_clamped": {
+          "hit_diff": 0,
+          "max_diff": 0.0001509488,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "stress6/ep3_a4/full_pulse": {
+          "hit_diff": 0,
+          "max_diff": 1.59219e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "stress6/ep3_a4/no_advect_c": {
+          "hit_diff": 0,
+          "max_diff": 7.20769e-05,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 1
+        },
+        "long240/ep3_a4/frozen_fluid": {
+          "hit_diff": 0,
+          "max_diff": 0.0001279116,
+          "spill_bytes": 0,
+          "active_blks_per_sm": 2
+        }
+      }
+    },
+    "bench": {
+      "pass": true,
+      "gpu": "NVIDIA GeForce RTX 4090 D",
+      "profile": "4090",
+      "sm_count": 114,
+      "recommended_parallel_seeds": 2,
+      "gen_sec": 1.818,
+      "est_360g_1seed_min": 10.91,
+      "cuda_attrs": {
+        "profile": "4090",
+        "sm": "sm_89",
+        "sm_count": 114,
+        "tpn": 2,
+        "reg_wek": 1,
+        "block_threads": 384,
+        "shared_bytes": 36928,
+        "local_spill_bytes": 0,
+        "num_regs": 133,
+        "active_blks_per_sm": 1,
+        "strict_fp32": true,
+        "plastic": true,
+        "frozen_fluid": false
+      },
+      "price_rmb_per_gpu_hr": 2.1,
+      "est_360g_1seed_rmb": 0.3819,
+      "est_360g_3seeds_rmb": 1.1456
+    },
+    "smoke_checks": {
+      "pass": true,
+      "world": "ep3_a4",
+      "device": "cuda",
+      "backend": "cuda",
+      "k_syn": 16,
+      "max_lsyn": 0.25,
+      "smoke_sec": 0.009,
+      "s_to_m_shortcuts": 0,
+      "omit_sensory_max": 0.0,
+      "flow_diag": {
+        "div_rms": 0.00538,
+        "curl_rms": 1.93943,
+        "vx_energy_frac": 0.39131,
+        "spatial_dir_diversity": 0.92464,
+        "v_norm_mean": 0.23741,
+        "c_rms_mean": 0.00102,
+        "g_read_std": 0.32398,
+        "g_write_std": 0.56799
+      },
+      "perm_h_diff": 5.4955482482910156e-05
+    }
+  },
+  "wall_sec": 11.01,
+  "generated_at": "2026-12-15 17:41:30"
+}
