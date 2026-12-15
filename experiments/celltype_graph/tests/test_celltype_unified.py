@@ -30,12 +30,12 @@ from experiments.celltype_graph.celltype_dashboard import generate_dashboard_htm
 from experiments.celltype_graph.celltype_interface import DATA_ROOT
 
 
-def test_registry_and_58_arms_completeness() -> None:
+def test_registry_and_70_arms_completeness() -> None:
     versions = list_versions()
-    assert versions == ("v0", "v1", "v2", "v3")
-    expected_counts = {"v0": 12, "v1": 10, "v2": 12, "v3": 24}
+    assert versions == ("v0", "v1", "v2", "v3", "v4")
+    expected_counts = {"v0": 12, "v1": 10, "v2": 12, "v3": 24, "v4": 12}
     all_arms = list_arms()
-    assert len(all_arms) == 58
+    assert len(all_arms) == 70
     seen_ids: set[str] = set()
     for vid, cnt in expected_counts.items():
         adp = get_version_adapter(vid)
@@ -50,7 +50,7 @@ def test_registry_and_58_arms_completeness() -> None:
             assert adp.spec.version_id == vid
 
 
-def test_unified_runtime_init_decode_develop_v0_to_v3() -> None:
+def test_unified_runtime_init_decode_develop_v0_to_v4() -> None:
     reps = [
         ("a2_5type_ro4", "v0", 425),
         ("v1_bitanh_ei", "v1", 455),
@@ -58,6 +58,8 @@ def test_unified_runtime_init_decode_develop_v0_to_v3() -> None:
         ("v2_postanh_state_hand", "v2", 156),
         ("v3_jelly_bitanh_diff_mlp", "v3", 210),
         ("v3_fish_lif_state_hand", "v3", 150),
+        ("v4_jelly_bitanh_diff_gru2d", "v4", 183),
+        ("v4_fish_lif_state_gru2d", "v4", 183),
     ]
     for arm_id, vid, dim in reps:
         g = init_genome(arm_id)
@@ -258,6 +260,20 @@ def test_synthetic_loader_summary_and_dashboard_html(tmp_path: Path) -> None:
     assert sum_json["versions"]["v3"]["arms"][0]["primary_score"] == 0.115
     assert "causal_counts" in ds_v3["overview"]
     assert ds_v3["arms"][0]["display_metrics"]["config_chips"][:2] == ["210D", "jelly"]
+
+    # Synthetic V4 adapter & loader smoke
+    runs_v4 = tmp_path / "v4_runs"
+    runs_v4.mkdir(parents=True)
+    arm_v4 = "v4_jelly_bitanh_diff_gru2d"
+    res_v4 = dict(res_payload)
+    res_v4["arm"] = arm_v4
+    res_v4["gru2d_audit"] = {"plast_mode": "gru2d", "gru_norm": 4.2, "quadrant_three_factor_score": 0.65}
+    res_v4.pop("f_plast_audit", None)
+    (runs_v4 / f"{arm_v4}_s0_results.json").write_text(json.dumps(res_v4), encoding="utf-8")
+    ds_v4 = load_version_dataset("v4", runs_dir=runs_v4, include_trajectories=False)
+    assert ds_v4["overview"]["n_arms"] == 1
+    assert ds_v4["arms"][0]["display_metrics"]["config_chips"] == ["183D", "jelly", "bitanh", "diff", "gru2d"]
+    assert ds_v4["arms"][0]["f_plast"]["gru_norm"] == 4.2
 
 
 def test_real_archive_v0_to_v3_if_present() -> None:

@@ -1,7 +1,7 @@
 # 实验 `celltype-graph-v4`：减法收口、零手工特征原味 2D GRU 突触（`183D` 统一基因维）与 `12 臂 × 2,560 代` `PondWorld` 对照方案
 
 > **实验代号**：`celltype-graph-v4`（专题 `06-celltype-graph` V4；12 臂全对称受控矩阵 `2 机身 (jelly / fish) × 3 激活 (BiTanh / PosTanh / LIF) × 2 迹 (diff / state) × 原味 2D GRU`，统一 `183D` 基因维数、纯 2 类 `Exc / Inhib`、`port_mode = typed`、`P = 16`、`A = 4` 无特权肌肉直读、$D_b \equiv 1$ 纯真拍同步闭环、连续 2D 池塘 `PondWorld` $T = 7,200$ 真拍）  
-> **当前状态**：**已按用户拍板最终锁版（逐节点 `s_W` `183D` + 档 1 全维 DE 与三路混合细粒度杂交），待确认看板统一整理后即可启动 V4 代码、`NVRTC` 内核与 `Stage 0` 预检编写，尚未开训**。计划新建源码模块 `celltype_v4_model.py`、`celltype_v4_kernel.py`、`celltype_v4_g4.py` 与 `tests/test_celltype_v4.py`（当前尚未创建）；池塘环境与评估框架 100% 复用已验证的 [celltype_v3_pond.py](../../../experiments/celltype_graph/celltype_v3_pond.py) 与 [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)。
+> **当前状态**：**已按用户拍板最终锁版并完成代码落地、统一接口注册、离线单测与本地 `RTX 4060 Ti (sm_89)` `Stage 0` 五项硬门禁预检全过（AutoDL `2×RTX 4090` 待开训）**。已落地源码与测试模块：[celltype_v4_model.py](../../../experiments/celltype_graph/celltype_v4_model.py)、[celltype_v4_kernel.py](../../../experiments/celltype_graph/celltype_v4_kernel.py)、[celltype_v4_g4.py](../../../experiments/celltype_graph/celltype_v4_g4.py) 与 [tests/test_celltype_v4.py](../../../experiments/celltype_graph/tests/test_celltype_v4.py)；池塘环境与演化外环分别复用 [celltype_v3_pond.py](../../../experiments/celltype_graph/celltype_v3_pond.py) 与（向后兼容扩展后的）[mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)。
 
 > [!IMPORTANT]
 > **V4 六项核心架构裁决（主做减法 + 把局部可塑性规则做到极致，已全部锁版）**：
@@ -37,14 +37,14 @@
 
 - **100% 原样复用的现有模块（绝不修改，保证 V3 vs V4 跨代同考场公平可比）**：
   - [celltype_v3_pond.py](../../../experiments/celltype_graph/celltype_v3_pond.py)：全套 `PondWorld` 动力学、$C^1$ 紧支四次摄食核、A/B 斑块能量守恒与 SplitMix32 再生、无标签 3 宏观季节与乱序 Season 2、120 拍周期浓雾、双机身 `jelly / fish`、16 口 `typed` 感官、`dual_perm == 0.0` 规范逻辑序，以及开发/验证/留出盲测世界种子完全复用。
-  - [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)：零退火四岛演化引擎 `run_meta4i_v3(..., d_idx=None, build_stream_fn=...)` 原样复用。
-  - [celltype_interface.py](../../../experiments/celltype_graph/celltype_interface.py) 与 [celltype_dashboard.py](../../../experiments/celltype_graph/celltype_dashboard.py)：沿用统一结构，V4 实现完成后向 `CELLTYPE_REGISTRY` 注册 `"v4"`（12 臂 × 183D）即可一键纳入全系列看板与趋势/成体审计。
+  - [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)：零退火四岛演化引擎 `run_meta4i_v3(..., d_idx=None, build_stream_fn=...)` 原样复用主干；已向后兼容追加三路混合交叉可选参数（`gene_uniform_prob`, `whole_swap_prob`，默认仍保持 `0.0 / 0.5` 完全等价 V0–V3）与里程碑检查点回调（`milestone_gens`, `milestone_cb`）。
+  - [celltype_interface.py](../../../experiments/celltype_graph/celltype_interface.py) 与 [celltype_dashboard.py](../../../experiments/celltype_graph/celltype_dashboard.py)：已向 `CELLTYPE_REGISTRY` 正式注册 `"v4"`（12 臂 × 183D、`gru2d_audit` 与 V4 曲线指标；尚无 `*_results.json` 时自动跳过避免空页签，V4 落盘后即可一键纳入全系列看板）。
 - **核心基准与术语表引用**：[design.md](../../design.md)、[graph-parameter-terms.md](../../graph-parameter-terms.md)、[V3 实测报告](celltype-graph-v3.md)、[V2 实测报告](celltype-graph-v2.md)、[experiments/celltype_graph/](../../../experiments/celltype_graph/README.md)。
-- **待确认后新建的 V4 模块（本轮仅规划接口，尚未创建文件）**：
-  - `celltype_v4_model.py`：183D 基因组解码、统一 3D 发育（含 `n_p4 = [lam_u, s_W, b_ze, b_zW]`）、纯 FP32 PyTorch 原味 2D GRU 参考 rollout、12 臂配置、`gen = 640 / 1280 / 1920 / 2560` 审计、2D GRU 门控与成体 `(e, W)` 分型审计；
-  - `celltype_v4_kernel.py`：基于 [celltype_v3_kernel.py](../../../experiments/celltype_graph/celltype_v3_kernel.py) `v2_warp_pipe` 骨架改写的纯 FP32（`--fmad=false`）2D GRU 片上融合内核（`34 floats = 136 B` SMEM 共享规则、`+0` 每边状态寄存器、零 `0 B` spill 硬校验）；
-  - `celltype_v4_g4.py`：`--mode preflight / pack / run / summary`（支持 `V4_G4_ARMS="jelly" / "fish" / "all"` 与四档检查点落盘）；
-  - `tests/test_celltype_v4.py`：纯 CPU 离线回归单测（183D 统一维数、拓扑零退化、暗室零自激 `omit_sens == 0.0`、双机身 `dual_perm == 0.0`、原味 2D GRU 凸包有界与无补丁核验、四档检查点接口）。
+- **已落地的 V4 模块**：
+  - [celltype_v4_model.py](../../../experiments/celltype_graph/celltype_v4_model.py)：183D 基因组解码、统一 3D 发育（含 `n_p4 = [lam_u, s_W, b_ze, b_zW]`）、纯 FP32 PyTorch 原味 2D GRU 参考 rollout、12 臂配置、`gen = 640 / 1280 / 1920 / 2560` 原子里程碑存盘、2D GRU 门控与成体 `(e, W)` 分型审计；
+  - [celltype_v4_kernel.py](../../../experiments/celltype_graph/celltype_v4_kernel.py)：基于 [celltype_v3_kernel.py](../../../experiments/celltype_graph/celltype_v3_kernel.py) `v2_warp_pipe` 骨架改写的纯 FP32（`--fmad=false`）2D GRU 片上融合内核（`34 floats = 136 B` SMEM 共享规则、`+0` 每边状态寄存器、零 `0 B` spill 硬校验、识别 `4090` 配置档）；
+  - [celltype_v4_g4.py](../../../experiments/celltype_graph/celltype_v4_g4.py)：原生多卡 `AutoDL 2×RTX 4090` 断点续跑调度与打包 CLI（`--mode preflight / pack / run / summary`，支持 `--gpus auto`、`V4_G4_ARMS="jelly" / "fish" / "all"`、四档里程碑与 `@1280` 同代盲测横评）；
+  - [tests/test_celltype_v4.py](../../../experiments/celltype_graph/tests/test_celltype_v4.py)：纯 CPU 离线回归单测（183D 统一维数、档 1 三路混合交叉与全维 DE、`milestone_cb` 回调、拓扑零退化、暗室零自激 `omit_sens == 0.0`、双机身 `dual_perm == 0.0`、原味 2D GRU 凸包有界与无补丁核验、10 项消融与打包归档校验）。
 
 ---
 
@@ -267,8 +267,8 @@ $$
 
 沿用 [celltype_v3_kernel.py](../../../experiments/celltype_graph/celltype_v3_kernel.py) 验证通过的 `v2_warp_pipe`（32-lane warp 并行感官核 + 两阶段物理流水线 + `--fmad=false` 纯 IEEE-754 FP32）：
 - **SMEM 从 `160 B` 降至 `136 B`**：只需广播 1 套 34 个 float 共享 2D GRU 权重（`s_gru[34]`，不再需要双份 `2×20 = 40` 个 float，也不再按 `node_type` 做两套可塑性切换分支，只用直接读取的 `n_p4` 中的 `s_W, b_ze, b_zW`）；
-- **寄存器零新增（`+0` 每边状态变量）**：突触三维状态 `W_s[12]`、`e_s[12]`、`nb_pk[12]` 原地保留，2D GRU 仅多出局部临时标量 `ze, zW, re, rW, he, hW`，**预计 $N_{\text{mid}} = 768$ 全变体可控制在 `<= 76 regs`、`0 B` local spill**（同时去掉 `active_edge` 跳变分支后 warp 收敛更规整）；
-- **双 `RTX 4090` 算力预算**：V3 `12` 支 `mlp` 在 `2×4090` 跑 `1,280` 代合计 `4.64` GPU-hr（即单卡单臂约 `23` 分钟）；V4 因去掉残差多套切换与外层激活包装、仅做 `34D` 2D GRU，`2,560` 代预计耗时约为 **`~8–10` GPU-hr**，即 **`2×RTX 4090` 双卡并行（GPU 0 跑 6 支 `jelly` + GPU 1 跑 6 支 `fish`）仅需约 `4–5` 小时墙钟**。
+- **寄存器零新增（`+0` 每边状态变量）与本地 Stage 0 实测验证**：突触三维状态 `W_s[12]`、`e_s[12]`、`nb_pk[12]` 原地保留，2D GRU 仅多出局部临时标量 `ze, zW, re, rW, he, hW`；在本地 `RTX 4060 Ti (sm_89)` 实测探测全部 `196` 个内核（`192` rollout 对应 `144` `.cubin` + `4` `dev_wire_fused`），**`196/196` 严格 `0 B` local spill**，核心规模 $N_{\text{mid}} = 768$ 仅用 **`70–72 regs`**（优于 `<= 76 regs` 设计目标），全尺度最高 `119 regs`、最高共享内存 `19,372 B`；
+- **双 `RTX 4090` 算力预算（按每代全种群 `B_per_gen = 1,536` 实测折算）**：本地 `RTX 4060 Ti (34 SMs)` 微基准实测 `B_bench = 768, N = 768, T = 240` 单波耗时 **`46.70 ms`**，按每代真实种群评价量 `B_per_gen = 2 × 192 × 4 = 1,536`（`2.0` 波）与 `T = 7,200` 真拍推算为 **`~3.14 s/gen`**；按 SM 数比例线性折算至 `RTX 4090 (128 SMs)` 为 **`~0.83 s/gen`**，即 `12 臂 × 2,560 代` 核心演化约 **`7.11 GPU-hr`**（计入 `@1280` 同代盲测与 Top-4 扩展加试约 `7.1–8.0 GPU-hr`，**`2×RTX 4090` 并行墙钟仅约 `3.6–4.2` 小时**）。
 
 ---
 
@@ -280,7 +280,7 @@ $$
 > 2. **自由非零偏置 $\mathbf{b}^{\text{node}}_{z}, \mathbf{b}_r, \mathbf{b}_h$ 的双刃剑效应**：虽然定理 2 证明它**绝不破坏暗室 `omit_sens == 0.0` 红线**，但在真实世界中，空闲突触可能会向演化出的静息权重缓慢漂移——这既可能变成稳态记忆回弹（有益），也可能在中途雾期/季切换时冲刷掉季 0 记忆（有风险），需要靠 12 段成体审计与 `revisit_240` 如实观测；
 > 3. **未对 `s_W` 设额外小硬上限**：`s_W = exp(clip(..., -12, 12))` 只防浮点爆炸，不人为限制 `1..100`（严守不插拐杖原则）。如果 `LIF` 依然想借助高 `s_W` 做大电导开关，权重最高仍可到达较大量级，但凸包组合机制彻底封死了 V3 的无限累乘飙飞。
 
-**编码实施与上云前的 Stage 0 硬门禁标准（`--mode preflight`，届时全部必过才允许开跑）**：
-1. 全部编译内核（4 尺度 `dev_wire_fused` + `N_mid ∈ {192, 384, 768, 1152} × 2 bodies × 3 act × 2 trace × plastic(0/1) × no_abl(0/1)`）强制 `local_spill_bytes == 0`、`0 < num_regs <= 255`；
-2. PyTorch vs On-Chip CUDA 全 `12` 臂逐拍精确等价（`max_pos / max_rew / max_W / max_e_diff < 1e-5`、`chunk_state_diff == 0.0`）；
-3. 全不变量全过：`omit_sens == 0.0`、`dual_perm == 0.0`（全 12 臂，含 `M -> I / M -> M`）、`no_plast` 反演孪生零均值、`s_to_m_shortcuts == 0`、`s_out_min >= 1`、严格 Dale $W \ge 0$ 与 `gen = 0` 全统一 LIF 存活校验。
+**本地 `RTX 4060 Ti (sm_89)` `Stage 0` 硬门禁预检（`--mode preflight`）实测五项全过（80.6s）**：
+1. 全部 **`196/196`** 编译内核（`4` 尺度 `dev_wire_fused` + `192` rollout 变体 `N_mid ∈ {192, 384, 768, 1152} × 2 bodies × 3 act × 2 trace × plastic(0/1) × no_abl(0/1)`）实测 **`local_spill_bytes == 0`**、`70..72 regs` (`n768`) / `max_regs = 119`、`max_smem = 19,372 B`；
+2. PyTorch vs On-Chip CUDA 全 **`12/12`** 臂逐拍等价全部 **PASS**：`max_pos_diff = 1.13e-6`、`max_rew_diff = 3.37e-6`、`max_W_diff = 1.19e-6`、`max_e_diff = 9.83e-7`、`respawn_diff = 0.0`、`live_diff = 1.19e-7`、`chunk_diff = 0.0`；
+3. 全不变量、3 类执行器 `PondWorld` 基线与 `gen = 0` LIF 存活全部 **PASS**：`omit_sens == 0.0`、`dual_perm == 0.0`、`no_plast <= 0`、`s_to_m_shortcuts == 0`、`s_out_min >= 1`、严格 Dale $W \ge 0$、动态扩脑 `{384, 768, 1152}` 与 `gen = 0` LIF 存活实测 **`mid_alive = 0.8333 / mid_gold = 0.5260 / mot_alive = 0.5104 / gold_mob = 0.1563`**；AutoDL 自包含压缩包已生成至 `data/celltype-graph/v4_g4_pack/celltype_v4_g4_pack.tar.gz`（`60` 个 `.py` + `AUTODL_4090_LAUNCH_COMMANDS.md` + `manifest.json`，零测试与零凭据）。

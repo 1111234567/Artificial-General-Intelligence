@@ -4,7 +4,8 @@
 
 ## 模块结构
 
-- **统一接口与跨代离线曲线看板（`V0 / V1 / V2 / V3` 共 `58` 臂收口，可扩展至 `V4+`）**：[__init__.py](__init__.py) · [__main__.py](__main__.py) · [celltype_interface.py](celltype_interface.py) · [celltype_dashboard.py](celltype_dashboard.py) — 提供唯一 `CELLTYPE_REGISTRY`、运行时适配器（`init_genome` / `decode_genome` / `develop_batch` / `load_checkpoint` / `dispatch_g4_cli`）、去中立后半段 Spearman $\rho$ 参数趋势审计与 V3 成体 12 段 $W(t)$ 分型、零 CDN 离线 HTML 看板生成器与 `python -m experiments.celltype_graph` CLI（输出已归档于 [`celltype_dashboard.html`](../../docs/evidence/celltype-graph-v1/celltype_dashboard.html) 与 [`celltype_v0_v3_unified_summary.json`](../../docs/evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json)）。
+- **统一接口与跨代离线曲线看板（`V0 / V1 / V2 / V3 / V4` 共 `70` 臂收口）**：[__init__.py](__init__.py) · [__main__.py](__main__.py) · [celltype_interface.py](celltype_interface.py) · [celltype_dashboard.py](celltype_dashboard.py) — 提供唯一 `CELLTYPE_REGISTRY`、运行时适配器（`init_genome` / `decode_genome` / `develop_batch` / `load_checkpoint` / `dispatch_g4_cli`）、去中立后半段 Spearman $\rho$ 参数趋势审计、2D GRU 门控与成体 12 段 `(e, W)` 分型、零 CDN 离线 HTML 看板生成器与 `python -m experiments.celltype_graph` CLI（`V0–V3` 实测归档于 [`celltype_dashboard.html`](../../docs/evidence/celltype-graph-v1/celltype_dashboard.html) 与 [`celltype_v0_v3_unified_summary.json`](../../docs/evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json)；`v4` 尚无结果文件时自动跳过，待云端开训后自动并入）。
+- **V4 减法收口与原味 2D GRU（`183D` 统一维数、12 臂 × `2,560` 代方案已落地并过本地 `Stage 0` 预检，待 `AutoDL 2×RTX 4090` 开训，参见 [V4 实验文档](../../docs/experiments/06-celltype-graph/celltype-graph-v4.md)）**：[celltype_v4_model.py](celltype_v4_model.py) · [celltype_v4_kernel.py](celltype_v4_kernel.py) · [celltype_v4_g4.py](celltype_v4_g4.py) · [tests/test_celltype_v4.py](tests/test_celltype_v4.py) — 砍掉 `hand`、`lam_r / r_bar`、`lam_w` 与外包 `tanh`，`BiTanh / PosTanh / LIF` 统一 `183D` 喂裸 3D 输入的共享 `34D` 原味 2D GRU + 逐节点 `s_W` 与双更新偏置（`n_p4 = [lam_u, s_W, b_ze, b_zW]`），配档 1 三路混合细粒度杂交与全维 DE + `640/1280/1920/2560` 四档里程碑；纯 FP32 `v2_warp_pipe` 内核在本地 `RTX 4060 Ti (sm_89)` 通过 `196/196` 核 `0 B` spill（`n768` 仅 `70–72 regs`）、`12/12` 等价校验（`<= 3.37e-6`, `chunk=0.0`）及 `gen=0` LIF 存活校验（`mid_alive=0.833 / mot_alive=0.510`），已打出 AutoDL 自包含包并推算 `2×RTX 4090` 墙钟约 `3.6–4.2` 小时。
 - **V3 连续二维 `PondWorld` 终版（`2026-12-15` AutoDL `2×RTX 4090` 24 臂 × `1,280` 代 + Top-4 加试 + 收敛审计全量收官，参见 [V3 实验文档](../../docs/experiments/06-celltype-graph/celltype-graph-v3.md)）**：[celltype_v3_pond.py](celltype_v3_pond.py) · [celltype_v3_model.py](celltype_v3_model.py) · [celltype_v3_kernel.py](celltype_v3_kernel.py) · [celltype_v3_g4.py](celltype_v3_g4.py) — 取消微拍进入连续二维 `PondWorld`（`jelly/fish × 3 激活 × 2 迹 × 2 可塑性 = 24` 臂，`150D hand / 210D mlp`），`v2_warp_pipe` 纯 FP32 内核在 `Stage 0` 通过 `388/388` 核 `0 B` spill 与 `<= 2.04e-6` 等价性校验；24 臂均值 `J_life = +0.04212`（`#1 v3_jelly_bitanh_diff_mlp = +0.12037 ± 0.0076`），成体呈现 `5 healthy / 13 explosion / 6 early_freeze` 分化。
 - **V2 终版（`2026-12-14` Colab `gpu-g4` 12 臂 × 420 代 + Top-4 加试全量收官，`#1 v2_bitanh_diff_mlp = 0.3696`、`omit_ctx = -6.77 pp`、`sm_89 / sm_120` 全 `196/196` 核 `0 B` spill；完整公式、基因表、双卡实测与基因/成体双重收敛审计见 [`celltype-graph-v2.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v2.md)）**：
   - `celltype_v2_model.py`：`V2_DIM_HAND = 156`（3 块，`Block 0: 0..18`, `Block 1: 19..88`, `Block 2: 89..155`，整块保护 `(1, 2)`）与 `V2_DIM_MLP = 216`（6 块，按 `0=Exc / 1=Inhib / 2=Motor` 追加 `Block 3..5` 共 3 套独立无偏置 `4->4(tanh)->1` `20D f_plast`，整块保护 `(1, 2, 3, 4, 5)`）；默认 `V2_DEFAULT_EVO_GENS = 420`；全三激活统一砍除 `a_act`（固定 `1.0`）与输入前 `* lam_u`（共享 `u_pre = (1 - lam_u)*u + z_drv`）；均匀三维盒 $U(0.02,0.98)^3$ 零核团发育（产出 `node_type`）、纯 2 类 Dale `Exc/Inhib`、LIF EMA 归一化前迹、Dale `Inhib` 负号资格迹 `sgn_r`、整拍均率 `rho_bar`、无偏线性 RPE `delta = r_eff - r_bar`、每外拍三类独立 `PLAST_MLP`（静默边零漂移跳过、`W2_pl==0` 退化 `no_plast`）、12 臂矩阵、9 项配对因果消融、`always_1_frac` 活体诊断、`gen=0` LIF 存活/Goldilocks 率检查，以及 `LPT` 降序 `D_b` 发射排序（`sort_lpt=True`）、零重建流适配 `_adapt_v9_stream_to_v2`（`25.7×–33.1×`）与 GPU 模板缓存/纯接线投机批重抽/批量回退重修（发育 `3.82×`）。
@@ -18,13 +19,19 @@
   - `tests/test_celltype_v1.py`：12 项离线 CPU 回归单测，覆盖 `455D` 编解码与零退化、严格 Dale 正负权分家、`BiTanh / PosTanh / LIF` 暗室归零与 `dual_perm == 0.0`、`tax_neg005`、差分赫布迹、动态扩脑与 `meta4i_v3`（`BLX-0.30`）仿射不变性。
 - **V0（`2026-12-13` Colab `gpu-g4` 12 臂全量收官，报告见 [`celltype-graph-v0.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v0.md)）**：
   - `celltype_v0_model.py` / `celltype_v0_kernel.py` / `celltype_v0_g4.py` / `tests/test_celltype_v0.py`（12 项）：`425D` 5 类极简神经元（`Drive / Mul / Gate / Inhib / Mod`）、固定器官区（`typed` vs `full_perm`）与三读出（`ro4_direct / ro2_sign / ro4_wta`）12 臂对照；Top-5 全员 `0.3033–0.3109` 全面反超带 3D 流场的 V10-A，`ro4_direct` 完胜，并经图可达性与活体动力学取证锁定“双向 `tanh` 缺 0 平台致 96–98% 混沌全亮 + 30% 负负得正假关联”及“非 `Drive` 细胞死角隔离”两大根因，直接催生 V1。
-- [单元测试说明](tests/README.md)（[test_celltype_unified.py](tests/test_celltype_unified.py) · [test_celltype_v3.py](tests/test_celltype_v3.py) · [test_celltype_v2.py](tests/test_celltype_v2.py) · [test_celltype_v1.py](tests/test_celltype_v1.py) · [test_celltype_v0.py](tests/test_celltype_v0.py)）。
+- [单元测试说明](tests/README.md)（[test_celltype_unified.py](tests/test_celltype_unified.py) · [test_celltype_v4.py](tests/test_celltype_v4.py) · [test_celltype_v3.py](tests/test_celltype_v3.py) · [test_celltype_v2.py](tests/test_celltype_v2.py) · [test_celltype_v1.py](tests/test_celltype_v1.py) · [test_celltype_v0.py](tests/test_celltype_v0.py)）。
 
 ## 常用运行命令
 
 ```powershell
-# 运行 06-celltype-graph 全套 CPU 离线单测（V0 + V1 + V2）
+# 运行 06-celltype-graph 全套 CPU 离线单测（统一接口 + V0 + V1 + V2 + V3 + V4）
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/celltype_graph
+
+# V4（183D 原味 2D GRU，12 臂 × 2,560 代）本地 Stage 0 预检、AutoDL 打包与双卡调度
+.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v4_g4 --mode preflight
+.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v4_g4 --mode pack
+.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v4_g4 --mode run --gpus auto
+.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v4_g4 --mode summary
 
 # 统一接口 CLI 与零 CDN 跨代曲线看板（V0-V3 共 58 臂）
 .\.venv\Scripts\python.exe -B -m experiments.celltype_graph list

@@ -37,6 +37,8 @@ from experiments.celltype_graph import (
     celltype_v2_model as m2,
     celltype_v3_g4 as g3,
     celltype_v3_model as m3,
+    celltype_v4_g4 as g4,
+    celltype_v4_model as m4,
 )
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -99,17 +101,25 @@ _CURVE_META: dict[str, tuple[str, str]] = {
     "exc_eta_w": ("Exc 学习率 exc_eta_w", "param"),
     "exc_lam_e": ("Exc 资格迹衰减 exc_lam_e", "param"),
     "exc_lam_w": ("Exc 权重衰减 exc_lam_w (mlp中性)", "param"),
+    "exc_s_W": ("Exc 目标权幅 exc_s_W", "param"),
+    "exc_b_ze": ("Exc 迹门偏置 exc_b_ze", "param"),
+    "exc_b_zW": ("Exc 权门偏置 exc_b_zW", "param"),
     "inh_sigma_w0": ("Inhib 初权尺度 inh_sigma_w0", "param"),
+    "inh_lam_u": ("Inhib 膜漏率 inh_lam_u", "param"),
     "inh_eta_w": ("Inhib 学习率 inh_eta_w", "param"),
+    "inh_s_W": ("Inhib 目标权幅 inh_s_W", "param"),
+    "inh_b_ze": ("Inhib 迹门偏置 inh_b_ze", "param"),
+    "inh_b_zW": ("Inhib 权门偏置 inh_b_zW", "param"),
     "mot_eta_w": ("Motor 学习率 mot_eta_w", "param"),
-    # Anatomy & f_plast evolution diagnostics
+    # Anatomy & plasticity evolution diagnostics
     "inhib_frac": ("中层抑制神经元占比 Inhib%", "anatomy"),
     "exc_frac": ("中层兴奋/Drive 占比 Exc%", "anatomy"),
     "s2m_total_active": ("S->M 活跃通路总节点数", "anatomy"),
     "block_std_0": ("Block 0 种群标准差", "anatomy"),
     "block_std_1": ("Block 1 (g_cell) 标准差", "anatomy"),
     "block_std_2": ("Block 2 (f_wire) 标准差", "anatomy"),
-    "block_std_3": ("Block 3 (f_plast) 标准差", "anatomy"),
+    "block_std_3": ("Block 3 (规则/可塑) 标准差", "anatomy"),
+    "gru_norm": ("共享 2D GRU 权范数 gru_norm", "fplast"),
     "fp_base_norm": ("f_plast 共享基底 L2 范数", "fplast"),
     "fp_delta_exc_ratio": ("Exc 残差分化比 ||ΔExc||/||base||", "fplast"),
     "fp_delta_inh_ratio": ("Inhib 残差分化比 ||ΔInh||/||base||", "fplast"),
@@ -213,13 +223,13 @@ def _spearman_rho(vals: Sequence[float]) -> float:
 
 def _short_arm_label(arm: str) -> str:
     s = arm
-    for prefix in ("v3_", "v2_", "v1_"):
+    for prefix in ("v4_", "v3_", "v2_", "v1_"):
         if s.startswith(prefix):
             s = s[len(prefix) :]
             break
     s = s.replace("postanh", "pos").replace("bitanh", "bi").replace("jelly", "jel")
     s = s.replace("5type", "5t").replace("state", "st").replace("diff", "df")
-    s = s.replace("hand", "H").replace("mlp", "M")
+    s = s.replace("hand", "H").replace("mlp", "M").replace("gru2d", "G2")
     return s
 
 
@@ -693,6 +703,103 @@ def _build_v3_adapter() -> CelltypeVersionAdapter:
     )
 
 
+def _build_v4_adapter() -> CelltypeVersionAdapter:
+    spec = CelltypeVersionSpec(
+        version_id="v4",
+        display_name="V4 · 减法收口原味 2D GRU (183D)",
+        subtitle="去hand/去lam_r/去人工乘积，共享 34D 原味 2D GRU + 逐节点 s_W/b_z，档 1 全维 DE × 2560 代",
+        world_family="PondWorld (T=7200, 3 季 + 浓雾)",
+        primary_metric_key="j_life",
+        primary_metric_label="J_life",
+        score_format="score",
+        random_baseline=0.0,
+        evo_score_baseline=0.0,
+        default_evo_gens=2560,
+        default_runs_relpath="data/celltype-graph/v4_g4_runs",
+        doc_relpath="docs/experiments/06-celltype-graph/celltype-graph-v4.md",
+        cell_types=("Exc", "Inhib"),
+        has_microticks=False,
+        has_fplast=True,
+        has_adult_convergence=True,
+        has_trajectories=True,
+        summary_filenames=("celltype_v4_g4_summary.json",),
+        dim_summary="183D",
+        hardware_summary="AutoDL 2×RTX 4090 (196 核 0B spill, 待跑)",
+        world_kind="pond",
+        stage_labels=("S0", "S1", "S2"),
+        aux_metric_label="Rev240 / Fog",
+        ablation_heat_scale=0.08,
+    )
+    arms: dict[str, CelltypeArmSpec] = {}
+    for arm_id in m4.ALL_V4_ARMS:
+        parsed = m4.parse_v4_arm(arm_id)
+        tags = tuple(
+            sorted(
+                {
+                    "v4",
+                    parsed.body_mode,
+                    parsed.act_mode,
+                    parsed.trace_mode,
+                    parsed.plast_mode,
+                }
+            )
+        )
+        arms[arm_id] = CelltypeArmSpec(
+            arm_id=arm_id,
+            version_id="v4",
+            short_label=_short_arm_label(arm_id),
+            genome_dim=int(m4.V4_DIM),
+            body_mode=str(parsed.body_mode),
+            act_mode=str(parsed.act_mode),
+            trace_mode=str(parsed.trace_mode),
+            plast_mode=str(parsed.plast_mode),
+            readout_mode="direct_muscle",
+            port_mode="typed",
+            allowed_types=(0, 1),
+            filter_tags=tags,
+        )
+
+    def _dev_v4(
+        arm_spec: CelltypeArmSpec,
+        raw_genomes: torch.Tensor,
+        *,
+        birth_seeds: list[int] | tuple[int, ...] | int,
+        n_mid: int = 768,
+        euclid_topo: bool = False,
+        zero_birth_mu: bool = False,
+        device: torch.device | str | None = None,
+    ) -> dict[str, Any]:
+        return m4.develop_v4_batch(
+            raw_genomes,
+            birth_seeds=birth_seeds,
+            n_mid=int(n_mid),
+            allowed_types=arm_spec.allowed_types,
+            body_mode=arm_spec.body_mode,
+            act_mode=arm_spec.act_mode,
+            trace_mode=arm_spec.trace_mode,
+            plast_mode=arm_spec.plast_mode,
+            euclid_topo=euclid_topo,
+            zero_birth_mu=zero_birth_mu,
+            device=device,
+            use_cuda_dev=False,
+        )
+
+    return CelltypeVersionAdapter(
+        spec=spec,
+        arms=arms,
+        arm_order=tuple(m4.ALL_V4_ARMS),
+        _init_genome_fn=lambda a: m4.init_v4_genome(act_mode=a.act_mode),
+        _zero_degen_fn=lambda _a, bg: m4.make_zero_degen_v4_genome(bg),
+        _decode_fn=lambda _a, g: m4.decode_v4_genome(g),
+        _develop_fn=_dev_v4,
+        _g4_main=g4.main,
+        _summary_eval_key="j_life",
+        _result_eval_key="eval_7200",
+        _result_ablation_key="ablations",
+        _ablation_score_key="j_life",
+    )
+
+
 CELLTYPE_REGISTRY: dict[str, CelltypeVersionAdapter] = {}
 
 
@@ -701,7 +808,7 @@ def register_celltype_version(adapter: CelltypeVersionAdapter) -> None:
     CELLTYPE_REGISTRY[adapter.spec.version_id] = adapter
 
 
-for _builder in (_build_v0_adapter, _build_v1_adapter, _build_v2_adapter, _build_v3_adapter):
+for _builder in (_build_v0_adapter, _build_v1_adapter, _build_v2_adapter, _build_v3_adapter, _build_v4_adapter):
     register_celltype_version(_builder())
 
 
@@ -1030,7 +1137,7 @@ def analyze_evolution_trends(
     if arm_spec.act_mode != "lif":
         exclude_keys.add("lam_pre")
     if not inhib_alive or (3 not in arm_spec.allowed_types and 1 not in arm_spec.allowed_types):
-        exclude_keys.update({"inh_sigma_w0", "inh_eta_w"})
+        exclude_keys.update({"inh_sigma_w0", "inh_lam_u", "inh_eta_w", "inh_s_W", "inh_b_ze", "inh_b_zW"})
     if arm_spec.readout_mode != "ro4_wta":
         exclude_keys.add("temp_wta")
 
@@ -1568,10 +1675,21 @@ def load_version_dataset(
                 "p_exact": float(av.get("p_exact", 1.0)),
             }
 
-        # f_plast audit (V3 from JSON; V2 computed on-the-fly from saved raw_genome)
+        # f_plast / 2D-GRU audit (V3 from JSON; V2 computed on-the-fly from raw_genome; V4 from gru2d_audit)
         f_plast = rj.get("f_plast_audit")
         if f_plast is None and arm_spec.plast_mode == "mlp" and "raw_genome" in rj:
             f_plast = compute_v2_fplast_audit(rj["raw_genome"])
+        elif f_plast is None and isinstance(rj.get("gru2d_audit"), dict):
+            ga_aud = rj["gru2d_audit"]
+            f_plast = {
+                "plast_mode": "gru2d",
+                "has_fplast": False,
+                "gru_norm": ga_aud.get("gru_norm"),
+                "quadrant_three_factor_score": ga_aud.get("quadrant_three_factor_score"),
+                "e_channel_hebb_corr": ga_aud.get("e_channel_hebb_corr"),
+                "reset_at_reward": ga_aud.get("reset_at_reward"),
+                "rollout_gate_quantiles": ga_aud.get("rollout_gate_quantiles"),
+            }
         elif f_plast is None:
             f_plast = {"plast_mode": arm_spec.plast_mode, "has_fplast": False}
 
@@ -1776,7 +1894,7 @@ def load_all_versions(
         rdir = overrides.get(vid)
         adp = get_version_adapter(vid)
         candidate = Path(rdir) if rdir is not None else (root / adp.spec.default_runs_relpath)
-        if not candidate.is_dir():
+        if (not candidate.is_dir()) or (not any(candidate.glob("*_results.json"))):
             continue
         loaded[vid] = load_version_dataset(
             vid,
@@ -1835,20 +1953,20 @@ def _fmt_score(val: float, score_format: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="celltype_interface",
-        description="Unified interface, archive auditor, G4 launcher, and curve dashboard CLI for 06-celltype-graph (V0-V3).",
+        description="Unified interface, archive auditor, G4 launcher, and curve dashboard CLI for 06-celltype-graph (V0-V4).",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_list = sub.add_parser("list", help="List registered versions and arms")
-    p_list.add_argument("--version", default="all", help="all | v0 | v1 | v2 | v3")
+    p_list.add_argument("--version", default="all", help="all | v0 | v1 | v2 | v3 | v4")
 
     p_insp = sub.add_parser("inspect", help="Inspect leaderboard, convergence trends, and adult regimes from disk")
-    p_insp.add_argument("--version", default="v3", help="v0 | v1 | v2 | v3")
+    p_insp.add_argument("--version", default="v3", help="v0 | v1 | v2 | v3 | v4")
     p_insp.add_argument("--runs-dir", default=None, help="Override runs directory path")
     p_insp.add_argument("--arm", default=None, help="Show detailed report for one specific arm")
 
     p_g4 = sub.add_parser("g4", help="Dispatch to version-specific celltype_v*_g4 runner")
-    p_g4.add_argument("--version", required=True, help="v0 | v1 | v2 | v3")
+    p_g4.add_argument("--version", required=True, help="v0 | v1 | v2 | v3 | v4")
     p_g4.add_argument("g4_args", nargs=argparse.REMAINDER, help="Arguments passed after --")
 
     p_dash = sub.add_parser("dashboard", help="Build unified offline interactive HTML dashboard")

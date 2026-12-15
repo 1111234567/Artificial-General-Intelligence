@@ -728,9 +728,17 @@ def ga_crossover_blocks(
     p_cross: float = 0.85,
     alpha_blx: float = 0.30,
     force_mix: bool = False,
+    gene_uniform_prob: float = 0.0,
+    whole_swap_prob: float = 0.5,
     rng: torch.Generator,
 ) -> torch.Tensor:
-    """Modular crossover: variance-safe BLX-0.30 (< 0.366 critical threshold) on scalar blocks + strict whole-block swaps on MLP blocks."""
+    """Modular crossover: configurable 3-way mix (whole-block swap / per-gene uniform / variance-safe BLX-0.30).
+
+    Defaults (`gene_uniform_prob=0.0, whole_swap_prob=0.5`) reproduce the legacy V0-V3 bit-identical behavior
+    (50% whole-slice pick / 50% BLX-alpha on non-whole blocks). Setting `whole_block_indices=()`,
+    `gene_uniform_prob=0.40`, `whole_swap_prob=0.20` yields the locked V4 Mode-1 mix:
+    20% whole-block swap / 40% per-gene 50-50 uniform swap / 40% BLX-alpha.
+    """
     if not force_mix and float(torch.rand((), generator=rng).item()) >= float(p_cross):
         pick = p1 if float(torch.rand((), generator=rng).item()) < 0.5 else p2
         return pick.clone()
@@ -751,8 +759,17 @@ def ga_crossover_blocks(
     def _blend_indices(idxs: slice | list[int], *, whole_only: bool, use_p2: bool) -> None:
         s1 = p1[idxs]
         s2 = p2[idxs]
-        if whole_only or float(torch.rand((), generator=rng).item()) < 0.5:
+        if whole_only:
             child[idxs] = s2 if use_p2 else s1
+            return
+        u_mode = float(torch.rand((), generator=rng).item())
+        p_ws = float(whole_swap_prob)
+        p_gu = float(gene_uniform_prob)
+        if u_mode < p_ws:
+            child[idxs] = s2 if use_p2 else s1
+        elif p_gu > 0.0 and u_mode < p_ws + p_gu:
+            mask_p2 = torch.rand(s1.shape, generator=rng) < 0.5
+            child[idxs] = torch.where(mask_p2, s2, s1)
         else:
             lo = torch.minimum(s1, s2)
             diff = torch.abs(s1 - s2)
@@ -2052,10 +2069,14 @@ def run_meta4i_v3(
     core_block_indices: tuple[int, ...] = (0, 1, 2),
     whole_block_indices: tuple[int, ...] = (),
     force_mix: bool = False,
+    gene_uniform_prob: float = 0.0,
+    whole_swap_prob: float = 0.5,
     d_idx: int | None = 0,
     device: torch.device,
     state_out: Path | None = None,
     log_every: int = 5,
+    milestone_gens: tuple[int, ...] = (),
+    milestone_cb: Callable[[int, torch.Tensor, dict[str, Any]], None] | None = None,
     val_dev_seeds: tuple[int, ...] | list[int],
     dynamic_dev_seeds_fn: Callable[[int, int, int], list[int]],
     eval_batch_fn: Callable[[torch.Tensor, Any, list[int], int], torch.Tensor],
@@ -2210,6 +2231,7 @@ def run_meta4i_v3(
 
     d_lo_val = float(low[int(d_idx)].item()) if d_idx is not None else 0.0
     d_hi_val = float(high[int(d_idx)].item()) if d_idx is not None else 4.0
+    milestone_set = {int(g) for g in milestone_gens if int(g) > 0}
 
     for gen_idx in range(start_gen, int(evo_gens) + 1):
         tg0 = time.perf_counter()
@@ -2282,7 +2304,8 @@ def run_meta4i_v3(
                     _, p2_e = ga_tournament_pick(valid_isl, k=3, rng=rng, exclude_idx=i1)
                     child = ga_crossover_blocks(
                         p1_e["x"], p2_e["x"], block_slices=block_slices, whole_block_indices=whole_block_indices,
-                        p_cross=0.85, alpha_blx=0.30, force_mix=force_mix, rng=rng,
+                        p_cross=0.85, alpha_blx=0.30, force_mix=force_mix,
+                        gene_uniform_prob=gene_uniform_prob, whole_swap_prob=whole_swap_prob, rng=rng,
                     )
                     loc_mult = 0.20 if stag < 12 else 0.30
                     child = ga_mutate(child, scale_std=scale_std, scale_mult=loc_mult, p_mut_gene=0.12, rng=rng)
@@ -2417,7 +2440,12 @@ def run_meta4i_v3(
         dev_trace.append(round(best_sc_cur, 4))
         gen_times.append(time.perf_counter() - tg0)
 
-        if gen_idx == 1 or gen_idx == evo_gens or (log_every > 0 and gen_idx % int(log_every) == 0):
+        if (
+            gen_idx == 1
+            or gen_idx == evo_gens
+            or (log_every > 0 and gen_idx % int(log_every) == 0)
+            or (gen_idx in milestone_set)
+        ):
             pop_stack = torch.stack([e["x"] for e in all_pop_sorted], dim=0)
             rep_ent = all_pop_sorted[0]
             rep_x = rep_ent["x"]
@@ -2490,6 +2518,18 @@ def run_meta4i_v3(
                     payload.update(resume_meta)
                 torch.save(payload, tmp_p)
                 os.replace(tmp_p, state_out)
+        if milestone_cb is not None and gen_idx in milestone_set:
+            ms_meta: dict[str, Any] = {
+                "gen": int(gen_idx),
+                "elite_ema": round(float(elite_best_ema), 5),
+                "elite_age": int(rep_ent["age"]),
+                "best_cur": round(float(best_sc_cur), 5),
+                "mean_score": round(float(pop_mean_sc), 5),
+                "pop_abs_max": float(p_abs_max),
+                "global_std": float(g_std),
+                "hof_ver": [(round(float(sc_h), 5), gx_h.detach().cpu().clone()) for sc_h, gx_h in hof_ver],
+            }
+            milestone_cb(int(gen_idx), rep_x.detach().cpu().clone(), ms_meta)
 
     # Final validation on held-out VAL_DEV_SEEDS across verified island elites + verified HoF (8 birth seeds)
     cand_pool: list[torch.Tensor] = []
