@@ -2063,6 +2063,7 @@ def run_meta4i_v3(
     guard_fn: Callable[[torch.Tensor], torch.Tensor] | None = None,
     canonicalize_fn: Callable[[torch.Tensor], torch.Tensor] | None = None,
     custom_offspring_fn: Callable[[list[dict[str, Any]], int, torch.Generator], list[torch.Tensor]] | None = None,
+    build_stream_fn: Callable[[int, list[int], str, int, torch.device], Any] | None = None,
     resume_meta: dict[str, Any] | None = None,
 ) -> tuple[torch.Tensor, dict[str, Any]]:
     """Surgical `meta4i_v2` upgrade (`meta4i_v3`):
@@ -2106,7 +2107,13 @@ def run_meta4i_v3(
             xs = torch.stack([_post_vec(xs[i]) for i in range(count)], dim=0)
         return xs
 
-    val_stream = build_v9_stream(world_tag, val_dev_seeds, split="dev", era_len=era_len, device=device)
+    def _build_stream(gen_i: int, seeds: list[int] | tuple[int, ...], split: str) -> Any:
+        seeds_l = [int(s) for s in seeds]
+        if build_stream_fn is not None:
+            return build_stream_fn(int(gen_i), seeds_l, str(split), int(era_len), device)
+        return build_v9_stream(world_tag, seeds_l, split=split, era_len=era_len, device=device)
+
+    val_stream = _build_stream(-1, val_dev_seeds, "dev")
 
     resumed_st: dict[str, Any] | None = None
     if state_out is not None and state_out.is_file():
@@ -2142,7 +2149,7 @@ def run_meta4i_v3(
         print(f"\nResumed [{arm_tag} | meta4i_v3 | {world_tag} era={era_len} pop={pop_size} s{train_seed}] from gen {start_gen - 1}/{evo_gens}", flush=True)
     else:
         x0_pop = _sample_fresh(n_total).to(dtype=torch.float32)
-        stream_0 = build_v9_stream(world_tag, dynamic_dev_seeds_fn(train_seed, 0, n_dev), split="dev", era_len=era_len, device=device)
+        stream_0 = _build_stream(0, dynamic_dev_seeds_fn(train_seed, 0, n_dev), "dev")
         sc0 = eval_batch_fn(x0_pop, stream_0, [6_000 + int(train_seed) * 100], 0).detach().cpu()
         gen0_valid = torch.sort(sc0[sc0 > -1e5], descending=True).values
         gen0_stats = {
@@ -2313,9 +2320,7 @@ def run_meta4i_v3(
         cand_x = torch.cat([parent_x, offspring_x], dim=0).to(dtype=torch.float32)
         assert int(cand_x.shape[0]) == n_total
 
-        stream_g = build_v9_stream(
-            world_tag, dynamic_dev_seeds_fn(train_seed, gen_idx, n_dev), split="dev", era_len=era_len, device=device
-        )
+        stream_g = _build_stream(gen_idx, dynamic_dev_seeds_fn(train_seed, gen_idx, n_dev), "dev")
         b_seeds_g = [6_000 + int(train_seed) * 100 + gen_idx * 17]
         scores = eval_batch_fn(cand_x, stream_g, b_seeds_g, gen_idx).detach().cpu()
 

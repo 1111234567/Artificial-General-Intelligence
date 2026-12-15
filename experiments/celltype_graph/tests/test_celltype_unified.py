@@ -1,0 +1,273 @@
+"""CPU-only unit tests for the unified `06-celltype-graph` interface and dashboard."""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+import re
+
+import torch
+
+from experiments.celltype_graph import (
+    CELLTYPE_REGISTRY,
+    analyze_evolution_trends,
+    compute_v2_fplast_audit,
+    decode_genome,
+    develop_batch,
+    export_frozen_summary,
+    get_arm_spec,
+    get_version_adapter,
+    init_genome,
+    list_arms,
+    list_versions,
+    load_all_versions,
+    load_version_dataset,
+    make_zero_degenerate_genome,
+    resolve_version_for_arm,
+)
+from experiments.celltype_graph.celltype_dashboard import generate_dashboard_html
+from experiments.celltype_graph.celltype_interface import DATA_ROOT
+
+
+def test_registry_and_58_arms_completeness() -> None:
+    versions = list_versions()
+    assert versions == ("v0", "v1", "v2", "v3")
+    expected_counts = {"v0": 12, "v1": 10, "v2": 12, "v3": 24}
+    all_arms = list_arms()
+    assert len(all_arms) == 58
+    seen_ids: set[str] = set()
+    for vid, cnt in expected_counts.items():
+        adp = get_version_adapter(vid)
+        v_arms = list_arms(vid)
+        assert len(v_arms) == cnt
+        assert len(CELLTYPE_REGISTRY[vid].arms) == cnt
+        for sp in v_arms:
+            assert sp.arm_id not in seen_ids
+            seen_ids.add(sp.arm_id)
+            assert resolve_version_for_arm(sp.arm_id) == vid
+            assert get_arm_spec(sp.arm_id).genome_dim == sp.genome_dim
+            assert adp.spec.version_id == vid
+
+
+def test_unified_runtime_init_decode_develop_v0_to_v3() -> None:
+    reps = [
+        ("a2_5type_ro4", "v0", 425),
+        ("v1_bitanh_ei", "v1", 455),
+        ("v2_bitanh_diff_mlp", "v2", 216),
+        ("v2_postanh_state_hand", "v2", 156),
+        ("v3_jelly_bitanh_diff_mlp", "v3", 210),
+        ("v3_fish_lif_state_hand", "v3", 150),
+    ]
+    for arm_id, vid, dim in reps:
+        g = init_genome(arm_id)
+        assert tuple(g.shape) == (dim,)
+        assert bool(torch.isfinite(g).all().item())
+        z = make_zero_degenerate_genome(arm_id, g)
+        assert tuple(z.shape) == (dim,)
+        dec = decode_genome(arm_id, g)
+        assert isinstance(dec, dict) and len(dec) > 0
+        dev = develop_batch(
+            arm_id,
+            g.unsqueeze(0),
+            birth_seeds=[77],
+            n_mid=32,
+            device="cpu",
+        )
+        assert int(dev["s_to_m_shortcuts"]) == 0
+        assert "nb_pk" in dev or "nb_src" in dev or "edge_src" in dev
+
+    # V2 f_plast origin Jacobian extractor sanity
+    g_v2_mlp = init_genome("v2_bitanh_diff_mlp")
+    fp2 = compute_v2_fplast_audit(g_v2_mlp)
+    assert fp2["has_fplast"] is True
+    assert set(fp2["origin_jacobian"].keys()) == {"exc", "inhib", "mot"}
+    assert all(len(v) == 4 and all(math.isfinite(x) for x in v) for v in fp2["origin_jacobian"].values())
+
+
+def test_evolution_trend_auditor_four_buckets_and_deneutralization() -> None:
+    v3_spec = get_version_adapter("v3").spec
+    arm_mlp = get_arm_spec("v3_jelly_lif_diff_mlp")
+    arm_hand = get_arm_spec("v3_jelly_bitanh_diff_hand")
+    gens = [i * 10 for i in range(1, 21)]  # 20 points, mid_idx = 9
+
+    # 1. Climbing arm: score steadily rising + active param rising
+    tr_climb = analyze_evolution_trends(
+        gens,
+        {
+            "elite_ema": [0.01 + 0.005 * i for i in range(20)],
+            "mean_score": [0.005 + 0.004 * i for i in range(20)],
+            "lam_pre": [0.9 - 0.02 * i for i in range(20)],
+        },
+        arm_spec=arm_mlp,
+        spec=v3_spec,
+        primary_score=0.08,
+        final_inhib_frac=0.25,
+    )
+    assert tr_climb["status"] == "climbing"
+
+    # 2. Fake plateau: flat score, strong drift on non-neutral exc_eta_w, neutral exc_lam_w ignored for MLP!
+    tr_fake = analyze_evolution_trends(
+        gens,
+        {
+            "elite_ema": [0.07 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "mean_score": [0.05 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "exc_lam_w": [0.1 + 0.04 * i for i in range(20)],  # neutral for MLP -> must be filtered out!
+            "exc_eta_w": [0.02 + 0.01 * i for i in range(20)],  # real active drift!
+        },
+        arm_spec=arm_mlp,
+        spec=v3_spec,
+        primary_score=0.07,
+        final_inhib_frac=0.30,
+    )
+    assert tr_fake["status"] == "fake_plateau"
+    drifting_names = [d["param"] for d in tr_fake["top_drifting_params"]]
+    assert "exc_eta_w" in drifting_names
+    assert "exc_lam_w" not in drifting_names
+
+    # 3. True converged when ONLY neutral param drifts (non-LIF lam_pre or extinct inhib)
+    tr_conv = analyze_evolution_trends(
+        gens,
+        {
+            "elite_ema": [0.08 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "mean_score": [0.06 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "lam_pre": [0.1 + 0.04 * i for i in range(20)],       # neutral for bitanh!
+            "inh_sigma_w0": [1.0 - 0.04 * i for i in range(20)],  # neutral when inhib_frac == 0!
+        },
+        arm_spec=arm_hand,
+        spec=v3_spec,
+        primary_score=0.08,
+        final_inhib_frac=0.0,
+    )
+    assert tr_conv["status"] == "converged"
+    assert tr_conv["top_drifting_params"] == []
+
+    # 4. Stuck on baseline
+    tr_stuck = analyze_evolution_trends(
+        gens,
+        {
+            "elite_ema": [0.002 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "mean_score": [-0.001 + 0.0001 * ((-1) ** i) for i in range(20)],
+        },
+        arm_spec=arm_hand,
+        spec=v3_spec,
+        primary_score=0.002,
+        final_inhib_frac=0.5,
+    )
+    assert tr_stuck["status"] == "stuck"
+
+
+def test_synthetic_loader_summary_and_dashboard_html(tmp_path: Path) -> None:
+    runs = tmp_path / "v3_runs"
+    runs.mkdir(parents=True)
+    arm = "v3_jelly_bitanh_diff_mlp"
+    gen_log = [
+        {
+            "gen": g,
+            "sec_per_gen": 0.8,
+            "mean_score": 0.01 * (g / 10.0),
+            "elite_ema": 0.012 * (g / 10.0),
+            "best_cur": 0.015 * (g / 10.0),
+            "pop_abs_max": 12.0 + 0.2 * g,
+            "global_std": 0.9,
+            "exc_eta_w": 0.05 + 0.01 * g,
+            "node_frac": [0.55, 0.45],
+        }
+        for g in (1, 5, 10, 15, 20, 25, 30, 35)
+    ]
+    res_payload = {
+        "arm": arm,
+        "train_seed": 0,
+        "j_life": 0.115,
+        "eval_7200": {
+            "j_life": {"mean": 0.115, "std": 0.01},
+            "s0_score": {"mean": 0.12, "std": 0.01},
+            "s1_score": {"mean": 0.12, "std": 0.01},
+            "s2_score": {"mean": 0.10, "std": 0.01},
+            "min_season": {"mean": 0.09, "std": 0.01},
+            "revisit_240": {"mean": 0.08, "std": 0.01},
+            "clear_score": {"mean": 0.12, "std": 0.01},
+            "fog_score": {"mean": 0.11, "std": 0.01},
+        },
+        "world_means": {"j_life": [0.11, 0.12]},
+        "node_frac": [0.55, 0.45],
+        "live_stats": {"alive_frac": 1.0, "firing_density": 0.98, "always_1_frac": 0.0},
+        "adult_convergence": [
+            {
+                "seg": s,
+                "t_start": s * 600,
+                "t_end": (s + 1) * 600,
+                "seg_score": 0.10,
+                "w_mid_mean_abs": 0.40,
+                "w_mid_max_abs": 2.0,
+                "w_mot_mean_abs": 0.20,
+                "w_mot_max_abs": 0.5,
+                "dw_seg_mean_abs": 0.50,
+                "dw_seg_max_abs": 1.2,
+            }
+            for s in range(12)
+        ],
+        "ablations": {
+            "no_plast": {"j_life": -0.02, "delta": -0.135, "p_exact": 2e-6},
+            "omit_ctx": {"j_life": 0.11, "delta": -0.005, "p_exact": 0.30},
+        },
+        "f_plast_audit": {
+            "plast_mode": "mlp",
+            "has_fplast": True,
+            "base_norm": 6.0,
+            "eff_type_diff_ratio": 0.20,
+            "origin_jacobian": {"exc": [-3.0, 1.5, -2.0, -4.0], "inhib": [-3.0, 1.0, -2.0, -3.5]},
+        },
+        "train_log": {"gen_log": gen_log, "dyn_dev_trace": [0.02 * i for i in range(10)]},
+    }
+    (runs / f"{arm}_s0_results.json").write_text(json.dumps(res_payload), encoding="utf-8")
+    traj_payload = {
+        "schema": "v3_traj_v1",
+        "world_seeds": [5201, 5202],
+        "polarities": [1.0, -1.0],
+        "stride": 12,
+        "total_ticks": 120,
+        "data": {
+            "x": [[0.1 * i for i in range(10)], [0.0 for _ in range(10)]],
+            "y": [[0.0 for _ in range(10)], [0.0 for _ in range(10)]],
+            "th": [[0.0 for _ in range(10)], [0.0 for _ in range(10)]],
+            "cx": [[[0.2, -0.2, 0.5, -0.5, 0.4, -0.4] for _ in range(10)] for _ in range(2)],
+            "cy": [[[0.2, -0.2, -0.5, 0.5, 0.0, 0.0] for _ in range(10)] for _ in range(2)],
+            "E": [[[0.9] * 6 for _ in range(10)] for _ in range(2)],
+            "v_fog": [[1.0 for _ in range(10)] for _ in range(2)],
+            "u_season": [[1.0 for _ in range(10)] for _ in range(2)],
+            "r": [[0.05 for _ in range(10)] for _ in range(2)],
+        },
+    }
+    (runs / f"{arm}_s0_traj.json").write_text(json.dumps(traj_payload), encoding="utf-8")
+
+    ds_v3 = load_version_dataset("v3", runs_dir=runs, traj_stride_downsample=1)
+    assert ds_v3["overview"]["n_arms"] == 1
+    assert ds_v3["arms"][0]["adult_summary"]["regime"] == "healthy"
+    assert ds_v3["arms"][0]["kinematics"] is not None
+
+    bundle = {"schema": "celltype_graph_unified_v1", "version_order": ["v3"], "versions": {"v3": ds_v3}}
+    html_out = generate_dashboard_html(bundle, tmp_path / "dash.html")
+    sum_out = export_frozen_summary(bundle, tmp_path / "summary.json")
+    html_txt = html_out.read_text(encoding="utf-8")
+    assert len(re.findall(r"https?://", html_txt)) == 0
+    assert "</script>" in html_txt
+    assert arm in html_txt
+    sum_json = json.loads(sum_out.read_text(encoding="utf-8"))
+    assert sum_json["versions"]["v3"]["arms"][0]["primary_score"] == 0.115
+
+
+def test_real_archive_v0_to_v3_if_present() -> None:
+    if not (DATA_ROOT / "v3_g4_runs" / "celltype_v3_g4_summary.json").is_file():
+        return
+    ds = load_all_versions(include_trajectories=True, traj_stride_downsample=6)
+    assert ds["version_order"] == ["v0", "v1", "v2", "v3"]
+    assert ds["versions"]["v0"]["overview"]["n_arms"] == 12
+    assert ds["versions"]["v1"]["overview"]["n_arms"] == 10
+    assert ds["versions"]["v2"]["overview"]["n_arms"] == 12
+    assert ds["versions"]["v3"]["overview"]["n_arms"] == 24
+    v3_top = ds["versions"]["v3"]["arms"][0]
+    assert v3_top["arm"] == "v3_jelly_bitanh_diff_mlp"
+    assert abs(v3_top["primary_score"] - 0.12037) < 1e-4
+    assert v3_top["adult_summary"]["regime"] == "healthy"
+    assert v3_top["kinematics"]["orthokinesis_ratio"] > 2.0

@@ -19,6 +19,8 @@ DEFAULT_PYTEST_TARGETS = (
     "experiments/celltype_graph/tests/test_celltype_v0.py",
     "experiments/celltype_graph/tests/test_celltype_v1.py",
     "experiments/celltype_graph/tests/test_celltype_v2.py",
+    "experiments/celltype_graph/tests/test_celltype_v3.py",
+    "experiments/celltype_graph/tests/test_celltype_unified.py",
     "experiments/genomic_agent/tests/test_genomic_agent.py",
     "experiments/genomic_agent/tests/test_genomic_agent_v2.py",
     "experiments/genomic_agent/tests/test_genomic_agent_v3.py",

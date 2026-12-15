@@ -283,6 +283,15 @@
    - 核函数层通过单一 `float4` `n_p4` 加载、`edge_flags` 位掩码与 `6 × uint32_t`（`ushort2`）打包 `pk6[6]`、线程 `0..59` 一次性协作加载 `240 B` SMEM 驻留 3 套 `f_plast` 权重（按 `pl_id = node_type[j]` 无分支直索引）、无发散统一展开 `v2_eval_fplast` 与 `N = 1152` 阶梯 `bt = (768, 640, 512, 384)` 启动回退，确保全 `192` 个滚动核变体 + `4` 尺度 `dev_wire_fused`（共 `196` 核）在 `sm_89 / sm_120` 严格 `0 B` spill，统一在 `3 激活 × 2 迹 × 2 可塑性` 12 臂上开展受控裁决。
 4. **V2 机理归因结论（指导下一代 V3 架构收口）**：12 臂全因子受控对照确立三条清晰的结构性物理边界——（a）全员去核团、去 `a_act` 与去 `* lam_u` 的纯减法底盘配合双向 `BiTanh` 与每外拍自由可塑性小网 `f_plast`，能够在零手工公式前提下自发重新演化出“三因子奖惩赫布 + 活动率 Oja 稳态刹车”并显著强化上下文脉冲门控，同时保持极度收敛的成体权重尺度；（b）三套完全独立随机初始化的 `20D f_plast` 使同时命中正学习与稳态刹车的冷启动概率呈三次方衰减，需在下一代改为“共享基底可塑性小网 + 零中心微幅类型残差”以保留类型分化能力并根除冷启动彩票；（c）裸单变量硬阶跃 LIF 在开启在线权重可塑性后处于零宽分支比临界刀刃（权略降即全网链式熄火受罚、权拉高则退入常亮癫痫掩体存活），若继续推进硬脉冲路线须补入零目标发放率的纯物理短时突触耗竭（STD）负反馈刹车；此外，直接 `argmax` 读出对运动端正倍乘尺度不变，需防范运动端弱衰减下出现的线性权飘。
 
+### 5.14 纯真拍连续池塘小世界与无特权运动神经元（`06-celltype-graph` V3）与统一接口封装
+
+> 详细公式、`150D / 210D` 基因解码全表、24 臂全量实测、Top-4 加试、成体权重审计与复现命令见 [experiments/06-celltype-graph/celltype-graph-v3.md](experiments/06-celltype-graph/celltype-graph-v3.md)，跨版本统一接口与离线看板见 [celltype_interface.py](../experiments/celltype_graph/celltype_interface.py) · [celltype_dashboard.py](../experiments/celltype_graph/celltype_dashboard.py)。
+
+1. **废除微拍 $D_b$ 与 `argmax` 读出，转入 $D_b \equiv 1$ 同步闭环连续小世界 `PondWorld`**：彻底取消 `log_d_ticks`、`ready` 门控与离散试次；每一真拍 $t \in \{0, \dots, 7199\}$ 严格同步完成“感官采样（`Zone 0/1` A/B 宽嗅羽 × 平滑浓雾 + `Zone 2` 墙体触须 + `Zone 3` 无标签平滑季节通道）→ 全脑统一 RC 前向推进 `1` 步 → 右壁连续肌力输出 → 2D 池塘阻尼惯性动力学（全向 `jelly` vs 差速第一视角 `fish`）+ $C^1$ 紧支四次摄食核 − 二次肌肉耗能 → 实时线性 RPE 与全脑局部可塑性更新”。
+2. **右壁运动神经元 100% 普通化（`150D hand / 210D mlp`，全脑零 `j >= N_mid` 特例）**：彻底删除独立 `mot5`、独立 `Δf_plast_mot` 与特殊对比输出公式 $d_M$；右壁 4 个神经元与中层执行完全一致的 `g_cell` 2 类 Dale 分化（含 `M -> I / M -> M` 边）、完全一致的激活平台（`BiTanh / PosTanh / LIF`）、完全一致的局部资格迹与局部调制 $L_j \equiv \delta(t)$，仅通过空间位置 $x = 1$ 经 $W_{\text{node}}\mathbf{z}_j$ 自主分化动力学并支付肌肉做功成本（从物理底层终结运动端 `argmax` 权爆与 `LIF -1.00` 癫痫悬崖）。
+3. **共享基底 + 2 类零中心残差 `f_plast`（`210D mlp`）与片上物理融合核**：将 `Block 3 [150:210]` 封装为 1 套共享基底 `f_plast_base (20D)` 与 `Exc / Inhib` 2 套零中心微幅类型残差（启动前叠加进 `160 B` SMEM，以线性代价保留类型分化同时消除冷启动彩票）；NVRTC 内核（`v3_pond_k12_fp32_v2_warp_pipe`，严格 `--fmad=false`）在 `336 B` 片上池塘 SMEM 基础上采用 32-lane warp 并行感官计算与两阶段流水线再生实现 `388/388` 核 `0 B` spill。
+4. **全系列统一接口与通用诊断范式（V0–V3）**：[celltype_interface.py](../experiments/celltype_graph/celltype_interface.py) 注册 `V0 / V1 / V2 / V3` 共 58 个标准实验臂，统一暴露运行时模型调度与归档归一化分析（后半程去中性化参数 Spearman $\rho$ 趋势分类识别“伪平台”、V3 12 段成体权重 $W(t)$ 稳态/权爆/冻结分型、`f_plast` 原点雅可比与池塘动趋向性提取），并由 [celltype_dashboard.py](../experiments/celltype_graph/celltype_dashboard.py) 生成零外部依赖交互看板 [celltype_dashboard.html](evidence/celltype-graph-v1/celltype_dashboard.html)。
+
 ---
 
 ## 六、仓库五层文档职责与维护规矩
