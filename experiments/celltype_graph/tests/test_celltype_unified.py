@@ -127,7 +127,7 @@ def test_evolution_trend_auditor_four_buckets_and_deneutralization() -> None:
     assert "exc_eta_w" in drifting_names
     assert "exc_lam_w" not in drifting_names
 
-    # 3. True converged when ONLY neutral param drifts (non-LIF lam_pre or extinct inhib)
+    # 3. True converged when ONLY neutral param drifts (non-LIF lam_pre or extinct inhib or extinct exc)
     tr_conv = analyze_evolution_trends(
         gens,
         {
@@ -140,9 +140,30 @@ def test_evolution_trend_auditor_four_buckets_and_deneutralization() -> None:
         spec=v3_spec,
         primary_score=0.08,
         final_inhib_frac=0.0,
+        final_exc_frac=1.0,
     )
     assert tr_conv["status"] == "converged"
     assert tr_conv["top_drifting_params"] == []
+
+    # 3b. Extinct Exc (100% Inhib) must filter exc_* neutral drift
+    arm_v4 = get_arm_spec("v4_jelly_bitanh_diff_gru2d")
+    v4_spec = get_version_adapter("v4").spec
+    tr_conv_exc0 = analyze_evolution_trends(
+        gens,
+        {
+            "elite_ema": [0.11 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "mean_score": [0.09 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "exc_s_W": [0.45 - 0.01 * i for i in range(20)],      # neutral when exc_frac == 0!
+            "exc_b_zW": [-3.0 + 0.2 * i for i in range(20)],      # neutral when exc_frac == 0!
+        },
+        arm_spec=arm_v4,
+        spec=v4_spec,
+        primary_score=0.11,
+        final_inhib_frac=1.0,
+        final_exc_frac=0.0,
+    )
+    assert tr_conv_exc0["status"] == "converged"
+    assert tr_conv_exc0["top_drifting_params"] == []
 
     # 4. Stuck on baseline
     tr_stuck = analyze_evolution_trends(
@@ -261,33 +282,57 @@ def test_synthetic_loader_summary_and_dashboard_html(tmp_path: Path) -> None:
     assert "causal_counts" in ds_v3["overview"]
     assert ds_v3["arms"][0]["display_metrics"]["config_chips"][:2] == ["210D", "jelly"]
 
-    # Synthetic V4 adapter & loader smoke
+    # Synthetic V4 adapter & loader smoke + 2D GRU dashboard rendering check
     runs_v4 = tmp_path / "v4_runs"
     runs_v4.mkdir(parents=True)
     arm_v4 = "v4_jelly_bitanh_diff_gru2d"
     res_v4 = dict(res_payload)
     res_v4["arm"] = arm_v4
-    res_v4["gru2d_audit"] = {"plast_mode": "gru2d", "gru_norm": 4.2, "quadrant_three_factor_score": 0.65}
+    res_v4["node_frac"] = [0.0, 1.0]
+    res_v4["gru2d_audit"] = {
+        "plast_mode": "gru2d",
+        "gru_norm": 4.2,
+        "dominant_type": "inhib",
+        "quadrant_three_factor_score": 0.65,
+        "e_channel_hebb_corr": 0.42,
+        "reset_at_reward": {"z_e_idle_r0": 0.12, "z_e_reward_abs02": 0.68},
+        "rollout_gate_quantiles": {
+            "inhib": {
+                g: {"p10": 0.1, "med": 0.5, "p90": 0.9}
+                for g in ("z_e", "z_W", "r_e", "r_W")
+            }
+        },
+    }
+    res_v4["milestone_evals"] = {"1280": {"j_life": 0.108}}
     res_v4.pop("f_plast_audit", None)
     (runs_v4 / f"{arm_v4}_s0_results.json").write_text(json.dumps(res_v4), encoding="utf-8")
     ds_v4 = load_version_dataset("v4", runs_dir=runs_v4, include_trajectories=False)
     assert ds_v4["overview"]["n_arms"] == 1
     assert ds_v4["arms"][0]["display_metrics"]["config_chips"] == ["183D", "jelly", "bitanh", "diff", "gru2d"]
     assert ds_v4["arms"][0]["f_plast"]["gru_norm"] == 4.2
+    assert ds_v4["arms"][0]["f_plast"]["dominant_type"] == "inhib"
+    assert ds_v4["arms"][0]["submetrics"]["j_life_1280"] == 0.108
+
+    bundle_v4 = {"schema": "celltype_graph_unified_v1", "version_order": ["v4"], "versions": {"v4": ds_v4}}
+    html_v4_txt = generate_dashboard_html(bundle_v4, tmp_path / "dash_v4.html").read_text(encoding="utf-8")
+    assert "原味 2D GRU 突触四门分位数与主导型机理审计" in html_v4_txt
+    assert "e_mid_mean_abs" in html_v4_txt
 
 
-def test_real_archive_v0_to_v3_if_present() -> None:
+def test_real_archive_v0_to_v4_if_present() -> None:
     if not (DATA_ROOT / "v3_g4_runs" / "celltype_v3_g4_summary.json").is_file():
         return
     ds = load_all_versions(include_trajectories=True, traj_stride_downsample=6)
-    assert ds["version_order"] == ["v0", "v1", "v2", "v3"]
+    has_v4 = (DATA_ROOT / "v4_g4_runs" / "celltype_v4_g4_summary.json").is_file()
+    expected_order = ["v0", "v1", "v2", "v3", "v4"] if has_v4 else ["v0", "v1", "v2", "v3"]
+    assert ds["version_order"] == expected_order
     assert ds["versions"]["v0"]["overview"]["n_arms"] == 12
     assert ds["versions"]["v1"]["overview"]["n_arms"] == 10
     assert ds["versions"]["v2"]["overview"]["n_arms"] == 12
     assert ds["versions"]["v3"]["overview"]["n_arms"] == 24
 
-    # Uniform schema checks across ALL 4 versions
-    for vid in ("v0", "v1", "v2", "v3"):
+    # Uniform schema checks across ALL present versions
+    for vid in expected_order:
         vd = ds["versions"][vid]
         sp = vd["spec"]
         ov = vd["overview"]
@@ -321,3 +366,18 @@ def test_real_archive_v0_to_v3_if_present() -> None:
     assert abs(v3_top["primary_score"] - 0.12037) < 1e-4
     assert v3_top["adult_summary"]["regime"] == "healthy"
     assert v3_top["kinematics"]["orthokinesis_ratio"] > 2.0
+
+    if has_v4:
+        v4_d = ds["versions"]["v4"]
+        assert v4_d["overview"]["n_arms"] == 12
+        assert v4_d["overview"]["causal_counts"]["no_plast_pass"] == 12
+        assert v4_d["overview"]["causal_counts"]["shuf_rew_pass"] == 12
+        v4_top = v4_d["arms"][0]
+        assert v4_top["arm"] == "v4_jelly_bitanh_state_gru2d"
+        assert abs(v4_top["primary_score"] - 0.15657) < 1e-4
+        assert v4_top["f_plast"]["dominant_type"] == "inhib"
+        assert v4_top["extra_summary"] is not None
+        v4_2 = v4_d["arms"][1]
+        assert v4_2["arm"] == "v4_jelly_bitanh_diff_gru2d"
+        assert v4_2["live"]["exc_pct"] == 0.0
+        assert v4_2["trend_audit"]["status"] == "converged"

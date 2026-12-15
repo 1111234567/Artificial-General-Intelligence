@@ -22,6 +22,7 @@ REQUIRED = (
     "docs/graph-parameter-terms.md",
     "docs/reference.md",
     "docs/evidence/README.md",
+    "docs/evidence/celltype-graph-v4/README.md",
     "docs/evidence/celltype-graph-v1/README.md",
     "docs/evidence/mac-ns-fluid-v1/README.md",
     "docs/evidence/laminar-fluid-18d-v1/README.md",

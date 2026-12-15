@@ -1,9 +1,8 @@
 """Universal zero-CDN offline HTML curve & diagnostics dashboard generator
-for `06-celltype-graph` (`V0`, `V1`, `V2`, `V3`, and future versions).
+for `06-celltype-graph` (`V0`, `V1`, `V2`, `V3`, `V4`, and future versions).
 
 All experimental data is loaded exclusively through :mod:`celltype_interface`,
-so adding future versions (V4+) automatically populates the UI without touching
-rendering code.
+so adding future versions automatically populates the UI.
 """
 
 from __future__ import annotations
@@ -313,7 +312,7 @@ const PALETTE = [
 ];
 
 let state = {
-  version: DATA.version_order.includes("v3") ? "v3" : (DATA.version_order[0] || "v0"),
+  version: DATA.version_order[DATA.version_order.length - 1] || "v0",
   tab: "leaderboard",
   filters: {},
   hiddenArms: new Set(),
@@ -1057,11 +1056,21 @@ function renderAdultTab() {
     ["dw_seg_mean_abs", "每600拍突触总改动 |ΔW_seg|mean（抓后期冻结）"],
     ["seg_score", "每600拍分段池塘得分 seg_score"],
   ];
+  const hasTraceSeg = arms.some(a => a.adult_convergence && a.adult_convergence.length && a.adult_convergence[0].e_mid_mean_abs !== undefined);
+  if (hasTraceSeg) {
+    metricOpts.push(
+      ["e_mid_mean_abs", "中层迹均值 |e_mid|mean（2D GRU 记忆通道）"],
+      ["e_mid_max_abs", "中层迹峰值 |e_mid|max"],
+      ["e_mot_mean_abs", "运动迹均值 |e_mot|mean"],
+      ["de_seg_mean_abs", "每600拍迹变化 |Δe_seg|mean"],
+    );
+  }
+  const adultTitle = hasTraceSeg ? "成体权重 W(t) / 资格迹 e(t) 12 段生命周期曲线与分型" : "成体权重 W(t) 12 段生命周期曲线与分型";
   card.innerHTML = liveHtml + `
-    <div style="margin-bottom:8px;"><strong>成体权重 W(t) 12 段生命周期曲线与分型</strong></div>
+    <div style="margin-bottom:8px;"><strong>${adultTitle}</strong></div>
     <div class="row-flex">
       <div class="ctl-grp">
-        <label>成体 W(t) 分段指标:
+        <label>成体分段指标:
           <select id="adultMetricSel">${metricOpts.map(([k, l]) => `<option value="${k}" ${state.adultMetric===k?"selected":""}>${l}</option>`).join("")}</select>
         </label>
         <label><input type="checkbox" id="adultLogChk" ${state.adultLog?"checked":""} /> log10 对数尺度</label>
@@ -1172,6 +1181,37 @@ function renderAblationTab() {
 
   const fpCard = document.getElementById("fplastCard");
   const mlpArms = arms.filter(a => a.f_plast && a.f_plast.has_fplast);
+  const gruArms = arms.filter(a => a.f_plast && a.f_plast.plast_mode === "gru2d");
+  if (!mlpArms.length && gruArms.length) {
+    const fmtGateQ = (qObj, gn) => {
+      const g = qObj && qObj[gn];
+      if (!g || g.med === undefined) return "—";
+      return `${Number(g.p10).toFixed(2)}/${Number(g.med).toFixed(2)}/${Number(g.p90).toFixed(2)}`;
+    };
+    const fmtType5Dom = (fp, dom) => {
+      const t5 = (fp.type5_params && fp.type5_params[dom]) || null;
+      if (!t5 || t5.s_W === undefined) return "—";
+      return `sW=${fmtNum(t5.s_W)} bz=(${Number(t5.b_ze).toFixed(1)},${Number(t5.b_zW).toFixed(1)})`;
+    };
+    fpCard.innerHTML = `<div style="margin-bottom:8px;"><strong>原味 2D GRU 突触四门分位数与主导型机理审计 (${gruArms.length} 臂 · 34D 共享规则 + 逐节点 [s_W, b_ze, b_zW])</strong></div>` +
+      `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>臂名</th><th>盲测分</th><th>主导细胞型 &amp; type5</th><th>||GRU||</th><th>z_e [p10/med/p90]</th><th>z_W [p10/med/p90]</th><th>r_e [p10/med/p90]</th><th>r_W [p10/med/p90]</th><th>e_hebb</th><th>3f 相关</th><th>清迹 z_e (0→±0.2)</th></tr></thead><tbody>` +
+      gruArms.map(a => {
+        const fp = a.f_plast || {};
+        const dom = fp.dominant_type || (a.live && a.live.inhib_pct > a.live.exc_pct ? "inhib" : "exc");
+        const domLabel = dom === "inhib" ? "Inhib" : "Exc";
+        const qg = fp.rollout_gate_quantiles || {};
+        const qDom = qg[dom] || qg.overall || {};
+        const rar = fp.reset_at_reward || {};
+        const zRst = (rar.z_e_idle_r0 !== undefined && rar.z_e_reward_abs02 !== undefined)
+          ? `${Number(rar.z_e_idle_r0).toFixed(2)}→${Number(rar.z_e_reward_abs02).toFixed(2)}`
+          : "—";
+        const eh = fp.e_channel_hebb_corr !== null && fp.e_channel_hebb_corr !== undefined ? Number(fp.e_channel_hebb_corr).toFixed(2) : "—";
+        const q3f = fp.quadrant_three_factor_score !== null && fp.quadrant_three_factor_score !== undefined ? Number(fp.quadrant_three_factor_score).toFixed(2) : "—";
+        const gn = fp.gru_norm !== null && fp.gru_norm !== undefined ? Number(fp.gru_norm).toFixed(2) : "—";
+        return `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td class="mono">${fmtScore(a.primary_score, sf)}</td><td class="mono"><strong>${domLabel}</strong> · ${fmtType5Dom(fp, dom)}</td><td class="mono">${gn}</td><td class="mono">${fmtGateQ(qDom, "z_e")}</td><td class="mono">${fmtGateQ(qDom, "z_W")}</td><td class="mono">${fmtGateQ(qDom, "r_e")}</td><td class="mono">${fmtGateQ(qDom, "r_W")}</td><td class="mono">${eh}</td><td class="mono">${q3f}</td><td class="mono">${zRst}</td></tr>`;
+      }).join("") + `</tbody></table></div>`;
+    return;
+  }
   if (!mlpArms.length) {
     fpCard.innerHTML = `<div class="muted">${sp.display_name} 无局部可塑性小网 f_plast（采用固定解析律）。</div>`;
     return;
@@ -1533,7 +1573,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--versions",
         default="all",
-        help="Comma-separated version IDs (e.g. 'v0,v1,v2,v3') or 'all'",
+        help="Comma-separated version IDs (e.g. 'v0,v1,v2,v3,v4') or 'all'",
     )
     parser.add_argument(
         "--extra-run",
@@ -1543,12 +1583,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--out",
-        default="docs/evidence/celltype-graph-v1/celltype_dashboard.html",
+        default="docs/evidence/celltype-graph-v4/celltype_dashboard.html",
         help="Output HTML file path",
     )
     parser.add_argument(
         "--summary-out",
-        default="docs/evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json",
+        default="docs/evidence/celltype-graph-v4/celltype_v0_v4_unified_summary.json",
         help="Output frozen unified summary JSON path (pass '' to skip)",
     )
     parser.add_argument(

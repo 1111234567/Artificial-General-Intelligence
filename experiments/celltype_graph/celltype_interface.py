@@ -1,17 +1,18 @@
 """Unified version registry, runtime adapter, data loader, convergence auditor, and CLI
-for all `06-celltype-graph` experiments (`V0`, `V1`, `V2`, `V3`, and future versions).
+for all `06-celltype-graph` experiments (`V0`, `V1`, `V2`, `V3`, `V4`, and future versions).
 
 Design goals:
 - Version-agnostic runtime dispatch (`init_genome`, `make_zero_degenerate_genome`,
   `decode_genome`, `develop_batch`, `load_checkpoint`, `dispatch_g4_cli`).
 - Version-agnostic archive normalization (`load_version_dataset`, `load_all_versions`)
-  covering V0 (12 arms), V1 (10 arms), V2 (12 arms), and V3 (24 arms).
+  covering V0 (12 arms), V1 (10 arms), V2 (12 arms), V3 (24 arms), and V4 (12 arms).
 - Honest convergence & mechanism auditing:
   - De-neutralized evolutionary parameter trend audit (`stuck` / `climbing` /
-    `fake_plateau` / `converged`) using exact Spearman rank correlation on late gens.
-  - Adult weight $W(t)$ lifecycle regime classification (`healthy` / `explosion` /
-    `early_freeze`) when `adult_convergence` segments exist (V3).
-  - Unified `f_plast` origin Jacobian extraction across both V2 and V3 `mlp` arms.
+    `fake_plateau` / `converged`) using exact Spearman rank correlation on late gens
+    (filtering out neutral dims for both extinct `Exc` and extinct `Inhib`).
+  - Adult weight $W(t)$ & eligibility trace $e(t)$ lifecycle regime classification
+    (`healthy` / `explosion` / `early_freeze`) when `adult_convergence` segments exist (V3/V4).
+  - Unified `f_plast` origin Jacobian (V2/V3) & dominant-type vanilla 2D GRU audit (V4).
   - PondWorld trajectory kinematics (`orthokinesis`, chemotaxis `cos(->food/poison)`)
     and lightweight downsampled trajectory extraction for interactive replay.
 """
@@ -724,7 +725,7 @@ def _build_v4_adapter() -> CelltypeVersionAdapter:
         has_trajectories=True,
         summary_filenames=("celltype_v4_g4_summary.json",),
         dim_summary="183D",
-        hardware_summary="AutoDL 2×RTX 4090 (196 核 0B spill, 待跑)",
+        hardware_summary="AutoDL 8×4090 + 2×4090D (11.34 GPU-h / ¥25.43, 196 核 0B spill)",
         world_kind="pond",
         stage_labels=("S0", "S1", "S2"),
         aux_metric_label="Rev240 / Fog",
@@ -856,7 +857,7 @@ def get_arm_spec(arm_id: str, *, version: str | None = None) -> CelltypeArmSpec:
 
 
 def init_genome(arm_id: str, *, version: str | None = None) -> torch.Tensor:
-    """Initialize a reference FP32 genome tensor for any V0–V3 arm."""
+    """Initialize a reference FP32 genome tensor for any V0–V4 arm."""
     spec = get_arm_spec(arm_id, version=version)
     return get_version_adapter(spec.version_id).init_genome(spec.arm_id)
 
@@ -867,7 +868,7 @@ def make_zero_degenerate_genome(
     *,
     version: str | None = None,
 ) -> torch.Tensor:
-    """Construct the topology zero-degenerate genome for any V0–V3 arm."""
+    """Construct the topology zero-degenerate genome for any V0–V4 arm."""
     spec = get_arm_spec(arm_id, version=version)
     return get_version_adapter(spec.version_id).make_zero_degenerate_genome(spec.arm_id, base_g)
 
@@ -878,7 +879,7 @@ def decode_genome(
     *,
     version: str | None = None,
 ) -> dict[str, torch.Tensor]:
-    """Decode unconstrained raw genome into physical/network tensors for any V0–V3 arm."""
+    """Decode unconstrained raw genome into physical/network tensors for any V0–V4 arm."""
     spec = get_arm_spec(arm_id, version=version)
     return get_version_adapter(spec.version_id).decode_genome(spec.arm_id, raw_g)
 
@@ -894,7 +895,7 @@ def develop_batch(
     device: torch.device | str | None = None,
     version: str | None = None,
 ) -> dict[str, Any]:
-    """Deterministically develop a batch of sparse directed graphs for any V0–V3 arm."""
+    """Deterministically develop a batch of sparse directed graphs for any V0–V4 arm."""
     spec = get_arm_spec(arm_id, version=version)
     return get_version_adapter(spec.version_id).develop_batch(
         spec.arm_id,
@@ -908,7 +909,7 @@ def develop_batch(
 
 
 def load_checkpoint(ckpt_path: Path | str, *, version: str | None = None) -> dict[str, Any]:
-    """Load any V0–V3 `.pt` checkpoint, validate genome shape/finiteness, and return metadata."""
+    """Load any V0–V4 `.pt` checkpoint, validate genome shape/finiteness, and return metadata."""
     p = Path(ckpt_path)
     if not p.is_file():
         raise FileNotFoundError(f"Checkpoint not found: {p}")
@@ -1092,6 +1093,7 @@ def analyze_evolution_trends(
     spec: CelltypeVersionSpec,
     primary_score: float,
     final_inhib_frac: float | None = None,
+    final_exc_frac: float | None = None,
 ) -> dict[str, Any]:
     """Audit post-midpoint evolution slopes & de-neutralized parameter trends (`stuck` / `climbing` / `fake_plateau` / `converged`)."""
     n = len(gens)
@@ -1119,12 +1121,18 @@ def analyze_evolution_trends(
     el_rho = _spearman_rho(el_tail)
     mn_rho = _spearman_rho(mn_tail)
 
-    # Identify strictly non-neutral parameter series for this arm
+    # Identify strictly non-neutral parameter series for this arm (symmetric Exc & Inhib extinction checks)
     inhib_alive = True
     if final_inhib_frac is not None:
         inhib_alive = float(final_inhib_frac) >= 0.01
     elif "inhib_frac" in series and series["inhib_frac"]:
         inhib_alive = max(series["inhib_frac"][mid_idx:]) >= 1.0
+
+    exc_alive = True
+    if final_exc_frac is not None:
+        exc_alive = float(final_exc_frac) >= 0.01
+    elif "exc_frac" in series and series["exc_frac"]:
+        exc_alive = max(series["exc_frac"][mid_idx:]) >= 1.0
 
     exclude_keys = set(_BOOKKEEPING_GEN_KEYS) | {
         "dyn_dev_trace",
@@ -1138,6 +1146,10 @@ def analyze_evolution_trends(
         exclude_keys.add("lam_pre")
     if not inhib_alive or (3 not in arm_spec.allowed_types and 1 not in arm_spec.allowed_types):
         exclude_keys.update({"inh_sigma_w0", "inh_lam_u", "inh_eta_w", "inh_s_W", "inh_b_ze", "inh_b_zW"})
+    if not exc_alive or (0 not in arm_spec.allowed_types):
+        exclude_keys.update(
+            {"exc_sigma_w0", "exc_lam_u", "exc_eta_w", "exc_lam_e", "exc_lam_w", "exc_a_act", "exc_s_W", "exc_b_ze", "exc_b_zW"}
+        )
     if arm_spec.readout_mode != "ro4_wta":
         exclude_keys.add("temp_wta")
 
@@ -1568,6 +1580,11 @@ def load_version_dataset(
                 "wall_frac": round(_ev_stat(ev_block, "wall_frac"), 5),
                 "eff_mean": round(_ev_stat(ev_block, "eff_mean"), 5),
             }
+            ms_evals = rj.get("milestone_evals")
+            if isinstance(ms_evals, dict) and isinstance(ms_evals.get("1280"), dict):
+                j1280 = _opt_float(ms_evals["1280"], "j_life", 5)
+                if j1280 is not None:
+                    submetrics["j_life_1280"] = j1280
             stages = [s0_v, s1_v, s2_v]
             aux_primary = rev_v
             aux_secondary = fog_v
@@ -1654,6 +1671,7 @@ def load_version_dataset(
             spec=spec,
             primary_score=primary_score,
             final_inhib_frac=(inh_pct / 100.0),
+            final_exc_frac=(exc_pct / 100.0),
         )
 
         # Adult W(t) lifecycle (V3 / PondWorld)
@@ -1675,20 +1693,46 @@ def load_version_dataset(
                 "p_exact": float(av.get("p_exact", 1.0)),
             }
 
-        # f_plast / 2D-GRU audit (V3 from JSON; V2 computed on-the-fly from raw_genome; V4 from gru2d_audit)
+        # f_plast / 2D-GRU audit (V3 from JSON; V2 computed on-the-fly from raw_genome; V4 from gru2d_audit + dominant type)
         f_plast = rj.get("f_plast_audit")
         if f_plast is None and arm_spec.plast_mode == "mlp" and "raw_genome" in rj:
             f_plast = compute_v2_fplast_audit(rj["raw_genome"])
         elif f_plast is None and isinstance(rj.get("gru2d_audit"), dict):
             ga_aud = rj["gru2d_audit"]
+            dom_type = "inhib" if inh_pct > exc_pct else "exc"
+            ana_aud = ga_aud
+            if "per_type_analytical" not in ga_aud and "raw_genome" in rj:
+                ana_aud = m4.compute_v4_gru2d_audit(
+                    torch.as_tensor(rj["raw_genome"], dtype=torch.float32),
+                    pond_batch=None,
+                    dominant_type=dom_type,
+                )
+            raw_pta = ana_aud.get("per_type_analytical")
+            per_type_summary = None
+            if isinstance(raw_pta, dict):
+                per_type_summary = {}
+                for tk in ("exc", "inhib"):
+                    t_blk = raw_pta.get(tk)
+                    if isinstance(t_blk, dict):
+                        per_type_summary[tk] = {
+                            "quadrant_three_factor_score": t_blk.get("quadrant_three_factor_score"),
+                            "quadrant_three_factor_score_op_mean": t_blk.get("quadrant_three_factor_score_op_mean"),
+                            "e_channel_hebb_corr": t_blk.get("e_channel_hebb_corr"),
+                            "reset_at_reward": t_blk.get("reset_at_reward"),
+                        }
             f_plast = {
                 "plast_mode": "gru2d",
                 "has_fplast": False,
+                "dominant_type": ana_aud.get("dominant_type", dom_type),
                 "gru_norm": ga_aud.get("gru_norm"),
-                "quadrant_three_factor_score": ga_aud.get("quadrant_three_factor_score"),
-                "e_channel_hebb_corr": ga_aud.get("e_channel_hebb_corr"),
-                "reset_at_reward": ga_aud.get("reset_at_reward"),
+                "type5_params": ana_aud.get("type5_params") or ga_aud.get("type5_params"),
+                "quadrant_three_factor_score": ana_aud.get("quadrant_three_factor_score"),
+                "quadrant_three_factor_score_op_mean": ana_aud.get("quadrant_three_factor_score_op_mean"),
+                "e_channel_hebb_corr": ana_aud.get("e_channel_hebb_corr"),
+                "reset_at_reward": ana_aud.get("reset_at_reward"),
+                "per_type_summary": per_type_summary,
                 "rollout_gate_quantiles": ga_aud.get("rollout_gate_quantiles"),
+                "developed_type5_means": ga_aud.get("developed_type5_means"),
             }
         elif f_plast is None:
             f_plast = {"plast_mode": arm_spec.plast_mode, "has_fplast": False}
@@ -1973,7 +2017,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dash.add_argument("--versions", default="all", help="Comma-separated versions or 'all'")
     p_dash.add_argument(
         "--out",
-        default="docs/evidence/celltype-graph-v1/celltype_dashboard.html",
+        default="docs/evidence/celltype-graph-v4/celltype_dashboard.html",
         help="Output HTML file path",
     )
     p_dash.add_argument(

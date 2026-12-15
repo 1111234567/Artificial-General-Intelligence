@@ -1145,6 +1145,13 @@ def test_v4_ablations_chunk_parity_audits_scaling_and_g4(tmp_path: Path) -> None
     # `compute_v4_gru2d_audit` shapes & Exc/Inhib splits
     aud = ev["gru2d_audit"]
     assert aud["plast_mode"] == "gru2d" and aud["gru_dim"] == 34
+    assert aud["dominant_type"] in ("exc", "inhib")
+    assert set(aud["per_type_analytical"].keys()) == {"exc", "inhib"}
+    dom_ana = aud["per_type_analytical"][aud["dominant_type"]]
+    assert aud["quadrant_three_factor_score"] == dom_ana["quadrant_three_factor_score"]
+    assert aud["quadrant_three_factor_score_op_mean"] == dom_ana["quadrant_three_factor_score_op_mean"]
+    assert aud["e_channel_hebb_corr"] == dom_ana["e_channel_hebb_corr"]
+    assert aud["reset_at_reward"] == dom_ana["reset_at_reward"]
     assert len(aud["operating_points"]) == 4
     for op in aud["operating_points"]:
         assert len(op["truth_table"]) == 8
@@ -1282,3 +1289,66 @@ def test_v4_ablations_chunk_parity_audits_scaling_and_g4(tmp_path: Path) -> None
     ]
     lb_txt = "\n".join(v4_g4._format_leaderboard_lines(summary))
     assert "v4_jelly_bitanh_diff_gru2d" in lb_txt and "v4_fish_lif_state_gru2d" in lb_txt
+
+
+def test_v4_atomic_json_sanitizes_hof_tensors(tmp_path: Path) -> None:
+    """Verify JSON writers recursively convert Tensors (e.g. `hof_ver`), NumPy scalars/arrays, Paths, and NaN/Inf."""
+    import numpy as np
+
+    payload = {
+        "train_log": {
+            "milestones": {
+                640: {"hof_ver": [(0.123, torch.full((v4.V4_DIM,), 0.25, dtype=torch.float32))]},
+                1280: {"hof_ver": [(0.145, torch.arange(v4.V4_DIM, dtype=torch.float32))]},
+            }
+        },
+        "metrics": np.asarray([1.5, float("nan"), float("inf")], dtype=np.float32),
+        "scalar": np.float64(2.25),
+        "ckpt": tmp_path / "arm_s0.pt",
+    }
+    p_g4 = tmp_path / "g4_out.json"
+    p_mod = tmp_path / "model_out.json"
+    v4_g4._atomic_write_json(p_g4, payload)
+    v4._save_atomic_json(p_mod, payload)
+
+    d_g4 = json.loads(p_g4.read_text(encoding="utf-8"))
+    d_mod = json.loads(p_mod.read_text(encoding="utf-8"))
+    assert d_g4 == d_mod
+    assert d_g4["train_log"]["milestones"]["640"]["hof_ver"][0][1] == [0.25] * v4.V4_DIM
+    assert len(d_g4["train_log"]["milestones"]["1280"]["hof_ver"][0][1]) == v4.V4_DIM
+    assert d_g4["metrics"] == [1.5, None, None]
+    assert d_g4["scalar"] == 2.25
+    assert isinstance(d_g4["ckpt"], str)
+
+
+def test_v4_gru2d_audit_dominant_type_and_per_type_analytical() -> None:
+    """Verify `compute_v4_gru2d_audit` evaluates both Exc/Inhib and resolves `dominant_type` consistently."""
+    g = v4.init_v4_genome("bitanh").clone()
+    # Set distinct Exc [2:7] vs Inhib [7:12] type5 params & positive GRU weights
+    g[2:7] = torch.tensor([-1.0, 0.0, 0.0, -4.0, -3.0], dtype=torch.float32)   # Exc: s_W=1, b_ze=-4, b_zW=-3
+    g[7:12] = torch.tensor([-1.0, 0.5, 1.5, 2.0, 4.0], dtype=torch.float32)    # Inhib: s_W=exp(1.5), b_ze=2, b_zW=4
+    g[v4.OFF_GRU:] = 0.35
+
+    # Without explicit dominant_type: follows b_type sign (>0 -> inhib, <=0 -> exc)
+    g[v4.OFF_BTYPE] = 2.5
+    aud_auto_inh = v4.compute_v4_gru2d_audit(g, pond_batch=None)
+    assert aud_auto_inh["dominant_type"] == "inhib"
+    assert set(aud_auto_inh["per_type_analytical"].keys()) == {"exc", "inhib"}
+    exc_a = aud_auto_inh["per_type_analytical"]["exc"]
+    inh_a = aud_auto_inh["per_type_analytical"]["inhib"]
+    assert exc_a["reset_at_reward"] != inh_a["reset_at_reward"]
+    assert aud_auto_inh["reset_at_reward"] == inh_a["reset_at_reward"]
+    assert aud_auto_inh["quadrant_three_factor_score"] == inh_a["quadrant_three_factor_score"]
+
+    # Explicit dominant_type override when pond_batch is absent
+    aud_force_exc = v4.compute_v4_gru2d_audit(g, pond_batch=None, dominant_type="exc")
+    assert aud_force_exc["dominant_type"] == "exc"
+    assert aud_force_exc["reset_at_reward"] == exc_a["reset_at_reward"]
+    assert aud_force_exc["quadrant_three_factor_score"] == exc_a["quadrant_three_factor_score"]
+
+    # Default b_type <= 0 picks exc
+    g[v4.OFF_BTYPE] = -2.5
+    aud_auto_exc = v4.compute_v4_gru2d_audit(g, pond_batch=None)
+    assert aud_auto_exc["dominant_type"] == "exc"
+    assert aud_auto_exc["reset_at_reward"] == exc_a["reset_at_reward"]
+

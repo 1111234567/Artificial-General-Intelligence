@@ -84,8 +84,14 @@ _repair_missing_sensory_edges_batch = v3_model._repair_missing_sensory_edges_bat
 _clone_pond_state = v3_model._clone_pond_state
 _compact_traj_dict = v3_model._compact_traj_dict
 _save_atomic_pt = v3_model._save_atomic_pt
-_save_atomic_json = v3_model._save_atomic_json
 _ECO_SCALAR_KEYS = v3_model._ECO_SCALAR_KEYS
+
+
+def _save_atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    """Delegate JSON persistence to `_atomic_write_json` so Tensor/NumPy leaves serialize safely."""
+    from experiments.celltype_graph.celltype_v4_g4 import _atomic_write_json
+
+    _atomic_write_json(path, payload)
 
 
 def _try_import_v4_kernel() -> Any | None:
@@ -1723,13 +1729,15 @@ def compute_v4_gru2d_audit(
     trace_mode: str | int = "diff",
     n_mid: int = DEFAULT_N_MID,
     gate_ticks: int = 240,
+    dominant_type: str | None = None,
     device: torch.device | str = "cpu",
 ) -> dict[str, Any]:
     """Audit evolved 34D vanilla 2D GRU plasticity:
       1. Parameter norms & `type5` Exc/Inhib values (`sigma_w0, lam_u, s_W, b_ze, b_zW`);
       2. Analytical 4 operating points `(-0.5, 1.0), (0.0, 0.0), (0.5, 1.0), (0.5, 5.0)` x
          8 input sign combinations `(p_in, psi, r) in {-1, +1} x {-1, +1} x {-0.2, +0.2}` truth table,
-         4-quadrant 3-factor sign alignment score, and reset-at-reward clear-trace metric;
+         4-quadrant 3-factor sign alignment score, and reset-at-reward clear-trace metric
+         evaluated for BOTH `Exc` and `Inhib` (`per_type_analytical`), with top-level keys tracking `dominant_type`;
       3. Optional holdout rollout gate quantiles `[p10, med, p90, mean]` for `z_e, z_W, r_e, r_W`
          (overall and split by postsynaptic `Exc / Inhib`).
     """
@@ -1754,11 +1762,6 @@ def compute_v4_gru2d_audit(
             "b_zW": round(float(dec["type_b_zW"][t_idx].item()), 5),
         }
 
-    # Analytical evaluation using Exc representative node parameters
-    s_W_t = dec["type_s_W"][V4_TYPE_EXC].reshape(())
-    b_ze_t = dec["type_b_ze"][V4_TYPE_EXC].reshape(())
-    b_zW_t = dec["type_b_zW"][V4_TYPE_EXC].reshape(())
-
     op_points = ((-0.5, 1.0), (0.0, 0.0), (0.5, 1.0), (0.5, 5.0))
     sign_combos = [
         (float(p_in), float(psi), float(r_v))
@@ -1767,114 +1770,133 @@ def compute_v4_gru2d_audit(
         for r_v in (-0.2, 0.2)
     ]
 
-    def _eval_point(e_val: float, w_val: float, x0_v: float, x1_v: float, x2_v: float) -> tuple[float, float, float, float, float, float, float, float]:
-        e_new, w_new, z_e, z_W, r_e, r_W, h_e, h_W = _vanilla_gru2d_step_elementwise(
-            x0=torch.tensor(x0_v, dtype=torch.float32),
-            x1=torch.tensor(x1_v, dtype=torch.float32),
-            x2=torch.tensor(x2_v, dtype=torch.float32),
-            s0=torch.tensor(e_val, dtype=torch.float32),
-            s1=torch.tensor(w_val, dtype=torch.float32),
-            b_ze=b_ze_t,
-            b_zW=b_zW_t,
-            s_W=s_W_t,
-            gw=gw,
-        )
-        return (
-            float(e_new.item()),
-            float(w_new.item()),
-            float(z_e.item()),
-            float(z_W.item()),
-            float(r_e.item()),
-            float(r_W.item()),
-            float(h_e.item()),
-            float(h_W.item()),
-        )
+    def _run_analytical_for_type(t_idx: int) -> dict[str, Any]:
+        s_W_t = dec["type_s_W"][t_idx].reshape(())
+        b_ze_t = dec["type_b_ze"][t_idx].reshape(())
+        b_zW_t = dec["type_b_zW"][t_idx].reshape(())
 
-    op_reports: list[dict[str, Any]] = []
-    op_corrs: list[float] = []
-    for e0, w0 in op_points:
-        rows: list[dict[str, float]] = []
-        dws: list[float] = []
-        prods: list[float] = []
-        for p_in, psi, r_v in sign_combos:
-            e_n, w_n, ze, zW, re, rW, he, hW = _eval_point(e0, w0, p_in, psi, r_v)
-            dw = w_n - w0
-            de = e_n - e0
-            dw_dale = max(0.0, w_n) - w0
-            prod = p_in * psi * r_v
-            dws.append(dw)
-            prods.append(prod)
-            rows.append(
+        def _eval_point(
+            e_val: float, w_val: float, x0_v: float, x1_v: float, x2_v: float
+        ) -> tuple[float, float, float, float, float, float, float, float]:
+            e_new, w_new, z_e, z_W, r_e, r_W, h_e, h_W = _vanilla_gru2d_step_elementwise(
+                x0=torch.tensor(x0_v, dtype=torch.float32),
+                x1=torch.tensor(x1_v, dtype=torch.float32),
+                x2=torch.tensor(x2_v, dtype=torch.float32),
+                s0=torch.tensor(e_val, dtype=torch.float32),
+                s1=torch.tensor(w_val, dtype=torch.float32),
+                b_ze=b_ze_t,
+                b_zW=b_zW_t,
+                s_W=s_W_t,
+                gw=gw,
+            )
+            return (
+                float(e_new.item()),
+                float(w_new.item()),
+                float(z_e.item()),
+                float(z_W.item()),
+                float(r_e.item()),
+                float(r_W.item()),
+                float(h_e.item()),
+                float(h_W.item()),
+            )
+
+        op_reports: list[dict[str, Any]] = []
+        op_corrs: list[float] = []
+        for e0, w0 in op_points:
+            rows: list[dict[str, float]] = []
+            dws: list[float] = []
+            prods: list[float] = []
+            for p_in, psi, r_v in sign_combos:
+                e_n, w_n, ze, zW, re, rW, he, hW = _eval_point(e0, w0, p_in, psi, r_v)
+                dw = w_n - w0
+                de = e_n - e0
+                dw_dale = max(0.0, w_n) - w0
+                prod = p_in * psi * r_v
+                dws.append(dw)
+                prods.append(prod)
+                rows.append(
+                    {
+                        "p_in": p_in,
+                        "psi": psi,
+                        "r": r_v,
+                        "triple_prod": round(prod, 4),
+                        "z_e": round(ze, 5),
+                        "z_W": round(zW, 5),
+                        "r_e": round(re, 5),
+                        "r_W": round(rW, 5),
+                        "h_e": round(he, 5),
+                        "h_W": round(hW, 5),
+                        "de": round(de, 5),
+                        "dW": round(dw, 5),
+                        "dW_dale": round(dw_dale, 5),
+                    }
+                )
+            corr = _pearson_corr_list(dws, prods)
+            op_corrs.append(corr)
+            op_reports.append(
                 {
-                    "p_in": p_in,
-                    "psi": psi,
-                    "r": r_v,
-                    "triple_prod": round(prod, 4),
-                    "z_e": round(ze, 5),
-                    "z_W": round(zW, 5),
-                    "r_e": round(re, 5),
-                    "r_W": round(rW, 5),
-                    "h_e": round(he, 5),
-                    "h_W": round(hW, 5),
-                    "de": round(de, 5),
-                    "dW": round(dw, 5),
-                    "dW_dale": round(dw_dale, 5),
+                    "e": e0,
+                    "W": w0,
+                    "quadrant_three_factor_corr": round(corr, 5),
+                    "truth_table": rows,
                 }
             )
-        corr = _pearson_corr_list(dws, prods)
-        op_corrs.append(corr)
-        op_reports.append(
-            {
-                "e": e0,
-                "W": w0,
-                "quadrant_three_factor_corr": round(corr, 5),
-                "truth_table": rows,
-            }
-        )
 
-    # Canonical (e=0.0, W=1.0) 4-quadrant 3-factor score & (e=0, W=0) e-channel Hebbian score
-    dws_01: list[float] = []
-    prods_01: list[float] = []
-    for p_in, psi, r_v in sign_combos:
-        _, w_n, *_ = _eval_point(0.0, 1.0, p_in, psi, r_v)
-        dws_01.append(w_n - 1.0)
-        prods_01.append(p_in * psi * r_v)
-    q3f_at_01 = _pearson_corr_list(dws_01, prods_01)
+        # Canonical (e=0.0, W=1.0) 4-quadrant 3-factor score & (e=0, W=0) e-channel Hebbian score
+        dws_01: list[float] = []
+        prods_01: list[float] = []
+        for p_in, psi, r_v in sign_combos:
+            _, w_n, *_ = _eval_point(0.0, 1.0, p_in, psi, r_v)
+            dws_01.append(w_n - 1.0)
+            prods_01.append(p_in * psi * r_v)
+        q3f_at_01 = _pearson_corr_list(dws_01, prods_01)
 
-    des_00: list[float] = []
-    hebb_00: list[float] = []
-    for p_in, psi, r_v in sign_combos:
-        e_n, *_ = _eval_point(0.0, 0.0, p_in, psi, r_v)
-        des_00.append(e_n)
-        hebb_00.append(p_in * psi)
-    e_hebb_corr = _pearson_corr_list(des_00, hebb_00)
+        des_00: list[float] = []
+        hebb_00: list[float] = []
+        for p_in, psi, r_v in sign_combos:
+            e_n, *_ = _eval_point(0.0, 0.0, p_in, psi, r_v)
+            des_00.append(e_n)
+            hebb_00.append(p_in * psi)
+        e_hebb_corr = _pearson_corr_list(des_00, hebb_00)
 
-    # Reset-at-reward clear-trace metric at idle (p_in=0, psi=0) from e in {-0.5, +0.5}, W=1.0
-    ze_r0_vals: list[float] = []
-    ze_pos_vals: list[float] = []
-    ze_neg_vals: list[float] = []
-    er_r0_vals: list[float] = []
-    er_rew_vals: list[float] = []
-    for e_s in (-0.5, 0.5):
-        en0, _, ze0, *_ = _eval_point(e_s, 1.0, 0.0, 0.0, 0.0)
-        enp, _, zep, *_ = _eval_point(e_s, 1.0, 0.0, 0.0, 0.2)
-        enn, _, zen, *_ = _eval_point(e_s, 1.0, 0.0, 0.0, -0.2)
-        ze_r0_vals.append(ze0)
-        ze_pos_vals.append(zep)
-        ze_neg_vals.append(zen)
-        er_r0_vals.append(abs(en0) / abs(e_s))
-        er_rew_vals.append(0.5 * (abs(enp) + abs(enn)) / abs(e_s))
+        # Reset-at-reward clear-trace metric at idle (p_in=0, psi=0) from e in {-0.5, +0.5}, W=1.0
+        ze_r0_vals: list[float] = []
+        ze_pos_vals: list[float] = []
+        ze_neg_vals: list[float] = []
+        er_r0_vals: list[float] = []
+        er_rew_vals: list[float] = []
+        for e_s in (-0.5, 0.5):
+            en0, _, ze0, *_ = _eval_point(e_s, 1.0, 0.0, 0.0, 0.0)
+            enp, _, zep, *_ = _eval_point(e_s, 1.0, 0.0, 0.0, 0.2)
+            enn, _, zen, *_ = _eval_point(e_s, 1.0, 0.0, 0.0, -0.2)
+            ze_r0_vals.append(ze0)
+            ze_pos_vals.append(zep)
+            ze_neg_vals.append(zen)
+            er_r0_vals.append(abs(en0) / abs(e_s))
+            er_rew_vals.append(0.5 * (abs(enp) + abs(enn)) / abs(e_s))
 
-    e_retain_r0 = float(np.mean(er_r0_vals))
-    e_retain_rew = float(np.mean(er_rew_vals))
-    reset_at_reward = {
-        "z_e_idle_r0": round(float(np.mean(ze_r0_vals)), 5),
-        "z_e_reward_pos02": round(float(np.mean(ze_pos_vals)), 5),
-        "z_e_reward_neg02": round(float(np.mean(ze_neg_vals)), 5),
-        "z_e_reward_abs02": round(0.5 * (float(np.mean(ze_pos_vals)) + float(np.mean(ze_neg_vals))), 5),
-        "e_retain_r0": round(e_retain_r0, 5),
-        "e_retain_reward_abs02": round(e_retain_rew, 5),
-        "clear_trace_on_reward": round(e_retain_r0 - e_retain_rew, 5),
+        e_retain_r0 = float(np.mean(er_r0_vals))
+        e_retain_rew = float(np.mean(er_rew_vals))
+        reset_at_reward = {
+            "z_e_idle_r0": round(float(np.mean(ze_r0_vals)), 5),
+            "z_e_reward_pos02": round(float(np.mean(ze_pos_vals)), 5),
+            "z_e_reward_neg02": round(float(np.mean(ze_neg_vals)), 5),
+            "z_e_reward_abs02": round(0.5 * (float(np.mean(ze_pos_vals)) + float(np.mean(ze_neg_vals))), 5),
+            "e_retain_r0": round(e_retain_r0, 5),
+            "e_retain_reward_abs02": round(e_retain_rew, 5),
+            "clear_trace_on_reward": round(e_retain_r0 - e_retain_rew, 5),
+        }
+        return {
+            "quadrant_three_factor_score": round(q3f_at_01, 5),
+            "quadrant_three_factor_score_op_mean": round(float(np.mean(op_corrs)), 5),
+            "e_channel_hebb_corr": round(e_hebb_corr, 5),
+            "reset_at_reward": reset_at_reward,
+            "operating_points": op_reports,
+        }
+
+    per_type_analytical = {
+        "exc": _run_analytical_for_type(V4_TYPE_EXC),
+        "inhib": _run_analytical_for_type(V4_TYPE_INHIB),
     }
 
     rollout_gate_quantiles: dict[str, Any] | None = None
@@ -1931,6 +1953,17 @@ def compute_v4_gru2d_audit(
             else:
                 developed_type5_means[t_name] = {"count_mean": 0.0}
 
+    if developed_type5_means is not None:
+        inh_cnt = float(developed_type5_means.get("inhib", {}).get("count_mean", 0.0))
+        exc_cnt = float(developed_type5_means.get("exc", {}).get("count_mean", 0.0))
+        resolved_dom = "inhib" if inh_cnt > exc_cnt else "exc"
+    elif dominant_type is not None and str(dominant_type).strip().lower() in ("exc", "inhib"):
+        resolved_dom = str(dominant_type).strip().lower()
+    else:
+        resolved_dom = "inhib" if float(dec["b_type"].item()) > 0.0 else "exc"
+
+    dom_ana = per_type_analytical[resolved_dom]
+
     return {
         "plast_mode": "gru2d",
         "gru_dim": V4_GRU_DIM,
@@ -1940,11 +1973,13 @@ def compute_v4_gru2d_audit(
         "param_norms": param_norms,
         "type5_params": type5_params,
         "developed_type5_means": developed_type5_means,
-        "quadrant_three_factor_score": round(q3f_at_01, 5),
-        "quadrant_three_factor_score_op_mean": round(float(np.mean(op_corrs)), 5),
-        "e_channel_hebb_corr": round(e_hebb_corr, 5),
-        "reset_at_reward": reset_at_reward,
-        "operating_points": op_reports,
+        "dominant_type": resolved_dom,
+        "per_type_analytical": per_type_analytical,
+        "quadrant_three_factor_score": dom_ana["quadrant_three_factor_score"],
+        "quadrant_three_factor_score_op_mean": dom_ana["quadrant_three_factor_score_op_mean"],
+        "e_channel_hebb_corr": dom_ana["e_channel_hebb_corr"],
+        "reset_at_reward": dom_ana["reset_at_reward"],
+        "operating_points": dom_ana["operating_points"],
         "rollout_gate_quantiles": rollout_gate_quantiles,
     }
 

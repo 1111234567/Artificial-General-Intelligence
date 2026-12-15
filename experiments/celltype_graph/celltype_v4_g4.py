@@ -224,8 +224,29 @@ def _atomic_write_text(path: Path, text: str) -> None:
     os.replace(tmp_p, path)
 
 
+def _json_sanitize(obj: Any) -> Any:
+    """Recursively convert Tensors, NumPy arrays/scalars, Paths, and non-finite floats into JSON-safe values."""
+    if obj is None or isinstance(obj, (bool, int, str)):
+        return obj
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, Path):
+        return str(obj)
+    if hasattr(obj, "detach"):
+        return _json_sanitize(obj.detach().cpu().tolist())
+    if isinstance(obj, dict):
+        return {str(k): _json_sanitize(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_sanitize(x) for x in obj]
+    if hasattr(obj, "tolist"):
+        return _json_sanitize(obj.tolist())
+    if hasattr(obj, "item"):
+        return _json_sanitize(obj.item())
+    return obj
+
+
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    _atomic_write_text(path, json.dumps(payload, indent=2, ensure_ascii=False))
+    _atomic_write_text(path, json.dumps(_json_sanitize(payload), indent=2, ensure_ascii=False))
 
 
 def _atomic_torch_save(path: Path, obj: Any) -> None:
