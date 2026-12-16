@@ -30,12 +30,12 @@ from experiments.celltype_graph.celltype_dashboard import generate_dashboard_htm
 from experiments.celltype_graph.celltype_interface import DATA_ROOT
 
 
-def test_registry_and_70_arms_completeness() -> None:
+def test_registry_and_82_arms_completeness() -> None:
     versions = list_versions()
-    assert versions == ("v0", "v1", "v2", "v3", "v4")
-    expected_counts = {"v0": 12, "v1": 10, "v2": 12, "v3": 24, "v4": 12}
+    assert versions == ("v0", "v1", "v2", "v3", "v4", "v5")
+    expected_counts = {"v0": 12, "v1": 10, "v2": 12, "v3": 24, "v4": 12, "v5": 12}
     all_arms = list_arms()
-    assert len(all_arms) == 70
+    assert len(all_arms) == 82
     seen_ids: set[str] = set()
     for vid, cnt in expected_counts.items():
         adp = get_version_adapter(vid)
@@ -50,7 +50,7 @@ def test_registry_and_70_arms_completeness() -> None:
             assert adp.spec.version_id == vid
 
 
-def test_unified_runtime_init_decode_develop_v0_to_v4() -> None:
+def test_unified_runtime_init_decode_develop_v0_to_v5() -> None:
     reps = [
         ("a2_5type_ro4", "v0", 425),
         ("v1_bitanh_ei", "v1", 455),
@@ -60,6 +60,8 @@ def test_unified_runtime_init_decode_develop_v0_to_v4() -> None:
         ("v3_fish_lif_state_hand", "v3", 150),
         ("v4_jelly_bitanh_diff_gru2d", "v4", 183),
         ("v4_fish_lif_state_gru2d", "v4", 183),
+        ("v5_jelly_bitanh_rewire", "v5", 412),
+        ("v5_fish_lif_static", "v5", 412),
     ]
     for arm_id, vid, dim in reps:
         g = init_genome(arm_id)
@@ -164,6 +166,43 @@ def test_evolution_trend_auditor_four_buckets_and_deneutralization() -> None:
     )
     assert tr_conv_exc0["status"] == "converged"
     assert tr_conv_exc0["top_drifting_params"] == []
+
+    # 3c. V5 extinct Inhib / Exc must filter neutral 4-GLU norms & total glu4_norm
+    arm_v5 = get_arm_spec("v5_fish_lif_rewire")
+    v5_spec = get_version_adapter("v5").spec
+    tr_v5_inh0 = analyze_evolution_trends(
+        gens,
+        {
+            "elite_ema": [0.06 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "mean_score": [0.04 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "glu4_inhib_norm": [10.0 + 4.0 * i for i in range(20)],
+            "glu4_norm": [12.0 + 3.5 * i for i in range(20)],
+        },
+        arm_spec=arm_v5,
+        spec=v5_spec,
+        primary_score=0.06,
+        final_inhib_frac=0.0,
+        final_exc_frac=1.0,
+    )
+    assert tr_v5_inh0["status"] == "converged"
+    assert tr_v5_inh0["top_drifting_params"] == []
+
+    tr_v5_exc0 = analyze_evolution_trends(
+        gens,
+        {
+            "elite_ema": [0.06 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "mean_score": [0.04 + 0.0001 * ((-1) ** i) for i in range(20)],
+            "glu4_exc_norm": [10.0 + 4.0 * i for i in range(20)],
+            "glu4_norm": [12.0 + 3.5 * i for i in range(20)],
+        },
+        arm_spec=arm_v5,
+        spec=v5_spec,
+        primary_score=0.06,
+        final_inhib_frac=1.0,
+        final_exc_frac=0.0,
+    )
+    assert tr_v5_exc0["status"] == "converged"
+    assert tr_v5_exc0["top_drifting_params"] == []
 
     # 4. Stuck on baseline
     tr_stuck = analyze_evolution_trends(
@@ -319,12 +358,74 @@ def test_synthetic_loader_summary_and_dashboard_html(tmp_path: Path) -> None:
     assert "e_mid_mean_abs" in html_v4_txt
 
 
+    # Synthetic V5 adapter & loader smoke + 4-GLU / rewire dashboard rendering check
+    runs_v5 = tmp_path / "v5_runs"
+    runs_v5.mkdir(parents=True)
+    arm_v5 = "v5_fish_bitanh_rewire"
+    res_v5 = json.loads(json.dumps(res_payload))
+    res_v5["arm"] = arm_v5
+    res_v5["node_frac"] = [0.7, 0.3]
+    res_v5["live_stats"] = {
+        "alive_frac": 1.0,
+        "firing_density": 0.91,
+        "always_1_frac": 0.0,
+        "rewire_cnt": 14.5,
+        "rewire_to_active": 5.25,
+        "rewire_to_active_rate": 0.362,
+        "active_pos": 0.61,
+        "silent_zero": 0.39,
+    }
+    for seg in res_v5["adult_convergence"]:
+        seg["active_pos_frac"] = 0.62
+        seg["silent_zero_frac"] = 0.38
+        seg["rewire_cnt"] = 2.0
+        seg["rewire_to_active"] = 1.0
+        seg["g0_mean"] = 0.12
+        seg["g1_mean"] = -0.09
+    res_v5["glu4_audit"] = {
+        "plast_mode": "glu4",
+        "glu4_norm": 6.4,
+        "film_norm": 1.8,
+        "dominant_type": "exc",
+        "quadrant_three_factor_score": 0.71,
+        "e_channel_hebb_corr": 0.55,
+        "reset_at_modulator": {"clear_trace_on_mod": 0.34},
+        "rollout_gate_quantiles": {
+            "exc": {g: {"p10": 0.15, "med": 0.55, "p90": 0.88} for g in ("f_e", "f_W", "i_e", "i_W")}
+        },
+        "rewire_live_summary": {"rewire_cnt": 14.5, "rewire_to_active_rate": 0.362},
+    }
+    res_v5["broadcast_audit"] = {
+        "nuclei_audit": {"film_inter_nuc_std": 0.145},
+        "xcorr_audit": {"g0_vs_r_env": {"lag0": 0.27}},
+    }
+    res_v5["milestone_evals"] = {"1280": {"j_life": 0.132}}
+    res_v5.pop("f_plast_audit", None)
+    (runs_v5 / f"{arm_v5}_s0_results.json").write_text(json.dumps(res_v5), encoding="utf-8")
+    ds_v5 = load_version_dataset("v5", runs_dir=runs_v5, include_trajectories=False)
+    assert ds_v5["overview"]["n_arms"] == 1
+    assert ds_v5["arms"][0]["display_metrics"]["config_chips"] == ["412D", "fish", "bitanh", "state", "glu4", "rewire", "wall_2x4", "fixed"]
+    assert ds_v5["arms"][0]["f_plast"]["glu4_norm"] == 6.4
+    assert ds_v5["arms"][0]["live"]["rewire_cnt"] == 14.5
+    assert ds_v5["arms"][0]["submetrics"]["j_life_1280"] == 0.132
+
+    bundle_v5 = {"schema": "celltype_graph_unified_v1", "version_order": ["v5"], "versions": {"v5": ds_v5}}
+    html_v5_txt = generate_dashboard_html(bundle_v5, tmp_path / "dash_v5.html").read_text(encoding="utf-8")
+    assert "双型 4-GLU + u_rew 四门分位数与核团广播审计" in html_v5_txt
+    assert "active_pos_frac" in html_v5_txt
+
+
 def test_real_archive_v0_to_v4_if_present() -> None:
     if not (DATA_ROOT / "v3_g4_runs" / "celltype_v3_g4_summary.json").is_file():
         return
     ds = load_all_versions(include_trajectories=True, traj_stride_downsample=6)
     has_v4 = (DATA_ROOT / "v4_g4_runs" / "celltype_v4_g4_summary.json").is_file()
-    expected_order = ["v0", "v1", "v2", "v3", "v4"] if has_v4 else ["v0", "v1", "v2", "v3"]
+    has_v5 = (DATA_ROOT / "v5_g4_runs" / "celltype_v5_g4_summary.json").is_file()
+    expected_order = ["v0", "v1", "v2", "v3"]
+    if has_v4:
+        expected_order.append("v4")
+    if has_v5:
+        expected_order.append("v5")
     assert ds["version_order"] == expected_order
     assert ds["versions"]["v0"]["overview"]["n_arms"] == 12
     assert ds["versions"]["v1"]["overview"]["n_arms"] == 10
@@ -381,3 +482,18 @@ def test_real_archive_v0_to_v4_if_present() -> None:
         assert v4_2["arm"] == "v4_jelly_bitanh_diff_gru2d"
         assert v4_2["live"]["exc_pct"] == 0.0
         assert v4_2["trend_audit"]["status"] == "converged"
+
+    if has_v5:
+        v5_d = ds["versions"]["v5"]
+        assert v5_d["overview"]["n_arms"] == 12
+        assert v5_d["overview"]["causal_counts"]["shuf_rew_pass"] >= 1
+        v5_top = v5_d["arms"][0]
+        assert v5_top["arm"] == "v5_fish_lif_rewire"
+        assert abs(v5_top["primary_score"] - 0.05454) < 1e-4
+        assert v5_top["trend_audit"]["status"] == "climbing"
+        assert v5_top["adult_summary"]["regime"] == "healthy"
+        assert v5_top["kinematics"]["orthokinesis_ratio"] > 2.0
+        assert v5_top["extra_summary"] is not None
+        drift_names = [d["param"] for d in v5_top["trend_audit"]["top_drifting_params"]]
+        assert "glu4_norm" not in drift_names
+        assert "glu4_inhib_norm" not in drift_names

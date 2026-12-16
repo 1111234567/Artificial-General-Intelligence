@@ -3,10 +3,12 @@
 纯 numpy，Mac CPU 约 20 分钟跑完全部三个实验：
 
 ```bash
-cd ~/Desktop/agi/mac-lab/lab02_recurrent
+cd labs/lab02_recurrent
 python recurrent_lab.py --exp 1,2,3   # -> results.json
 python plot.py                         # -> curves.png
 ```
+
+脚本入口：[recurrent_lab.py](recurrent_lab.py)（实验运行）· [plot.py](plot.py)（绘制曲线图）。
 
 ## 搭了什么
 

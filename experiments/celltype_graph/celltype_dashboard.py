@@ -1,5 +1,5 @@
 """Universal zero-CDN offline HTML curve & diagnostics dashboard generator
-for `06-celltype-graph` (`V0`, `V1`, `V2`, `V3`, `V4`, and future versions).
+for `06-celltype-graph` (`V0`, `V1`, `V2`, `V3`, `V4`, `V5`, and future versions).
 
 All experimental data is loaded exclusively through :mod:`celltype_interface`,
 so adding future versions automatically populates the UI.
@@ -359,6 +359,13 @@ function fmtNum(val) {
   if (av >= 100) return val.toFixed(1);
   return val.toFixed(3);
 }
+function fmtCnt(val) {
+  if (val === null || val === undefined || Number.isNaN(val)) return "—";
+  const av = Math.abs(val);
+  if (av >= 1e6) return (val / 1e6).toFixed(2) + "M";
+  if (av >= 1e3) return (val / 1e3).toFixed(1) + "k";
+  return Number(val).toFixed(1);
+}
 function versionRangeLabel() {
   const vo = DATA.version_order || [];
   if (!vo.length) return "";
@@ -391,6 +398,7 @@ function filteredArms() {
       else if (fk === "body" && a.body !== fv) return false;
       else if (fk === "act" && a.act !== fv) return false;
       else if (fk === "trace" && a.trace !== fv) return false;
+      else if (fk === "wire" && a.wire !== fv) return false;
       else if (fk === "plast" && a.plast !== fv) return false;
       else if (fk === "readout" && a.readout !== fv) return false;
     }
@@ -532,12 +540,18 @@ function buildKPIs() {
   const sub5 = sp.has_adult_convergence
     ? `成体: ${ar.healthy||0}稳态 / ${ar.explosion||0}权爆 / ${ar.early_freeze||0}冻结`
     : `成体分段: 未录 · 预检 ${stg}`;
+  const hasInteroAbl = v.arms.some(a => a.ablations && a.ablations.shuf_intero);
+  let causalKpi = `NoPl ${cc.no_plast_pass||0}/${ov.n_arms} · OmitCtx ${cc.omit_ctx_pass||0}/${ov.n_arms}`;
+  if (hasInteroAbl) {
+    const zeroGlobPass = v.arms.filter(a => a.ablations && a.ablations.zero_glob && a.ablations.zero_glob.delta < 0 && a.ablations.zero_glob.p_exact < 0.05).length;
+    causalKpi = `NoPl ${cc.no_plast_pass||0}/${ov.n_arms} · ShufIn ${cc.shuf_rew_pass||0}/${ov.n_arms} · ZeroG ${zeroGlobPass}/${ov.n_arms}`;
+  }
   const cards = [
     ["实验冠军 (" + sp.primary_metric_label + ")", fmtScore(ov.best_score, sp.score_format), ov.best_arm],
     ["全臂均值 / 中位数", fmtScore(ov.mean_score, sp.score_format) + " / " + fmtScore(ov.median_score, sp.score_format), `共 ${ov.n_arms} 臂 · 随机线 ${fmtScore(sp.random_baseline, sp.score_format)}`],
     ["基因组维度 / 代数", sp.dim_summary, `默认演化 ${sp.default_evo_gens} 代 · ${sp.cell_types.join(" / ")}`],
     ["演化收敛趋势统计", `${sc.climbing||0} 爬坡 / ${sc.fake_plateau||0} 伪平台`, `${sc.converged||0} 收敛 · ${sc.stuck||0} 滞留基线`],
-    ["因果检验 & 成体健康", `NoPl ${cc.no_plast_pass||0}/${ov.n_arms} · OmitCtx ${cc.omit_ctx_pass||0}/${ov.n_arms}`, sub5],
+    ["因果检验 & 成体健康", causalKpi, sub5],
   ];
   for (const [lbl, val, sub] of cards) {
     const d = document.createElement("div");
@@ -563,6 +577,8 @@ function buildFilterBar() {
   if (acts.length > 1) groups.push(["激活", "act", acts]);
   const traces = uniq(a => a.trace);
   if (traces.length > 1) groups.push(["迹", "trace", traces]);
+  const wires = uniq(a => a.wire);
+  if (wires.length > 1) groups.push(["拓扑", "wire", wires]);
   const plasts = uniq(a => a.plast);
   if (plasts.length > 1) groups.push(["可塑性", "plast", plasts]);
   const ros = uniq(a => a.readout);
@@ -641,6 +657,7 @@ function renderLeaderboardTab() {
     return state.sortAsc ? (vx - vy) : (vy - vx);
   });
 
+  const hasInteroAbl = v.arms.some(a => a.ablations && a.ablations.shuf_intero);
   const stageTitle = (sp.stage_labels || ["Ep0", "Ep1", "Ep2"]).join("/") + " | " + (sp.aux_metric_label || "Aux");
   const cols = [
     ["rank", "#"],
@@ -648,7 +665,7 @@ function renderLeaderboardTab() {
     ["config", "配置标签"],
     ["primary_score", `${sp.primary_metric_label} ± std`],
     ["stages", stageTitle],
-    ["causal", "核心消融 (NoPl / ShufR / OmitCtx)"],
+    ["causal", hasInteroAbl ? "核心消融 (NoPl / ShufIn / ZeroG)" : "核心消融 (NoPl / ShufR / OmitCtx)"],
     ["live", "活体神经 (Fire% / Alw1% / Inh%)"],
     ["el_rho", "演化趋势"],
     ["adult", "成体 W(t) / 基因幅值"],
@@ -687,7 +704,9 @@ function renderLeaderboardTab() {
     const stVals = (dm.stages || [0, 0, 0]).map(x => fmtStageScore(x, sf)).join(" / ");
     const auxStr = `${fmtStageScore(dm.aux_primary, sf)} / ${fmtStageScore(dm.aux_secondary, sf)}`;
     const c4 = `${stVals} | ${auxStr}`;
-    const c5 = `${fmtAblShort(a.ablations.no_plast)} / ${fmtAblShort(a.ablations.shuf_rew)} / ${fmtAblShort(a.ablations.omit_ctx)}`;
+    const c5 = hasInteroAbl
+      ? `${fmtAblShort(a.ablations.no_plast)} / ${fmtAblShort(a.ablations.shuf_intero)} / ${fmtAblShort(a.ablations.zero_glob)}`
+      : `${fmtAblShort(a.ablations.no_plast)} / ${fmtAblShort(a.ablations.shuf_rew)} / ${fmtAblShort(a.ablations.omit_ctx)}`;
     const c6 = `${fmtPctOrDash(lv.firing_density, 1)} / ${fmtPctOrDash(lv.always_1_frac, 1)} / ${lv.inhib_pct.toFixed(0)}%`;
     const c7 = `${statusBadge(ta.status)} <span class="mono muted" style="font-size:11px;">Δ${ta.elite_delta>=0?"+":""}${ta.elite_delta.toFixed(3)}</span>`;
     let c8 = "";
@@ -1033,12 +1052,16 @@ function renderAdultTab() {
   const card = document.getElementById("adultCard");
   const arms = filteredArms();
 
+  const hasRewireLive = arms.some(a => a.live && a.live.rewire_cnt !== null && a.live.rewire_cnt !== undefined);
   const liveHtml = `<div style="margin-bottom:8px;"><strong>${v.spec.display_name} · 活体神经网络与解剖统计对照</strong> <span class="muted" style="font-size:11px;">（未记录字段统一显示 —，不再以假 0 掩盖）</span></div>
-    <div class="tbl-wrap" style="margin-bottom:14px;"><table><thead><tr><th>#</th><th>臂名</th><th>盲测分</th><th>Exc% / Inhib%</th><th>活跃 S→M 节点</th><th>发放密度 Fire%</th><th>常亮癫痫 Alw1%</th><th>负负积 NegNeg%</th><th>死电机 DeadMot%</th></tr></thead><tbody>` +
+    <div class="tbl-wrap" style="margin-bottom:14px;"><table><thead><tr><th>#</th><th>臂名</th><th>盲测分</th><th>Exc% / Inhib%</th><th>活跃 S→M 节点</th><th>发放密度 Fire%</th><th>常亮癫痫 Alw1%</th><th>负负积 NegNeg%</th><th>死电机 DeadMot%</th>${hasRewireLive ? "<th>有效权 ActW%</th><th>重连数 / 转正率</th>" : ""}</tr></thead><tbody>` +
     arms.map(a => {
       const lv = a.live;
       const s2mTxt = (lv.s2m_total_active !== null && lv.s2m_total_active !== undefined) ? String(lv.s2m_total_active) : "—";
-      return `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td class="mono">${fmtScore(a.primary_score, v.spec.score_format)}</td><td class="mono">${lv.exc_pct.toFixed(1)}% / ${lv.inhib_pct.toFixed(1)}%</td><td class="mono">${s2mTxt}</td><td class="mono">${fmtPctOrDash(lv.firing_density, 1)}</td><td class="mono">${fmtPctOrDash(lv.always_1_frac, 1)}</td><td class="mono">${fmtPctOrDash(lv.neg_neg_frac, 1)}</td><td class="mono">${fmtPctOrDash(lv.mot_dead_port_frac, 1)}</td></tr>`;
+      const rewCol = hasRewireLive
+        ? `<td class="mono">${fmtPctOrDash(lv.active_pos, 1)}</td><td class="mono">${fmtCnt(lv.rewire_cnt)} (${fmtPctOrDash(lv.rewire_to_active_rate, 1)})</td>`
+        : "";
+      return `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td class="mono">${fmtScore(a.primary_score, v.spec.score_format)}</td><td class="mono">${lv.exc_pct.toFixed(1)}% / ${lv.inhib_pct.toFixed(1)}%</td><td class="mono">${s2mTxt}</td><td class="mono">${fmtPctOrDash(lv.firing_density, 1)}</td><td class="mono">${fmtPctOrDash(lv.always_1_frac, 1)}</td><td class="mono">${fmtPctOrDash(lv.neg_neg_frac, 1)}</td><td class="mono">${fmtPctOrDash(lv.mot_dead_port_frac, 1)}</td>${rewCol}</tr>`;
     }).join("") +
     `</tbody></table></div>`;
 
@@ -1059,10 +1082,21 @@ function renderAdultTab() {
   const hasTraceSeg = arms.some(a => a.adult_convergence && a.adult_convergence.length && a.adult_convergence[0].e_mid_mean_abs !== undefined);
   if (hasTraceSeg) {
     metricOpts.push(
-      ["e_mid_mean_abs", "中层迹均值 |e_mid|mean（2D GRU 记忆通道）"],
+      ["e_mid_mean_abs", "中层迹均值 |e_mid|mean（记忆通道）"],
       ["e_mid_max_abs", "中层迹峰值 |e_mid|max"],
       ["e_mot_mean_abs", "运动迹均值 |e_mot|mean"],
       ["de_seg_mean_abs", "每600拍迹变化 |Δe_seg|mean"],
+    );
+  }
+  const hasV5Seg = arms.some(a => a.adult_convergence && a.adult_convergence.length && a.adult_convergence[0].active_pos_frac !== undefined);
+  if (hasV5Seg) {
+    metricOpts.push(
+      ["active_pos_frac", "成体非负有效边占比 active_pos_frac"],
+      ["silent_zero_frac", "成体沉默零权边占比 silent_zero_frac"],
+      ["rewire_cnt", "每600拍环形重连次数 rewire_cnt"],
+      ["rewire_to_active", "重连后转正突触数 rewire_to_active"],
+      ["g0_mean", "右壁全局广播通道 g0 均值"],
+      ["g1_mean", "右壁全局广播通道 g1 均值"],
     );
   }
   const adultTitle = hasTraceSeg ? "成体权重 W(t) / 资格迹 e(t) 12 段生命周期曲线与分型" : "成体权重 W(t) 12 段生命周期曲线与分型";
@@ -1181,7 +1215,67 @@ function renderAblationTab() {
 
   const fpCard = document.getElementById("fplastCard");
   const mlpArms = arms.filter(a => a.f_plast && a.f_plast.has_fplast);
+  const glu4Arms = arms.filter(a => a.f_plast && a.f_plast.plast_mode === "glu4");
   const gruArms = arms.filter(a => a.f_plast && a.f_plast.plast_mode === "gru2d");
+  if (!mlpArms.length && glu4Arms.length) {
+    const fmtGateQ = (qObj, gn) => {
+      const g = qObj && qObj[gn];
+      if (!g || g.med === undefined) return "—";
+      return `${Number(g.p10).toFixed(2)}/${Number(g.med).toFixed(2)}/${Number(g.p90).toFixed(2)}`;
+    };
+    const fmtType5V5 = (fp, dom) => {
+      const t5 = (fp.type5_params && fp.type5_params[dom]) || null;
+      if (!t5 || t5.s_W === undefined) return "—";
+      const bfe = t5.b_fe !== undefined ? Number(t5.b_fe).toFixed(1) : "—";
+      const bfW = t5.b_fW !== undefined ? Number(t5.b_fW).toFixed(1) : "—";
+      return `sW=${fmtNum(t5.s_W)} bf=(${bfe},${bfW})`;
+    };
+    fpCard.innerHTML = `<div style="margin-bottom:8px;"><strong>双型 4-GLU + u_rew 四门分位数与核团广播审计 (${glu4Arms.length} 臂 · 2×105D + FiLM + G=4 核团 + 右壁 2×4 全局口)</strong></div>` +
+      `<div class="tbl-wrap"><table><thead><tr><th>#</th><th>臂名</th><th>盲测分</th><th>主导细胞型 &amp; type5</th><th>主导 4-GLU (E/I) / FiLM</th><th>f_e [p10/med/p90]</th><th>f_W [p10/med/p90]</th><th>i_e / i_W med</th><th>e_hebb / 3f</th><th>清迹 Δe_ret</th><th>重连 (转正%)</th><th>FiLM核间std / g0~r (peak@lag)</th></tr></thead><tbody>` +
+      glu4Arms.map(a => {
+        const fp = a.f_plast || {};
+        const dom = fp.dominant_type || (a.live && a.live.inhib_pct > a.live.exc_pct ? "inhib" : "exc");
+        const domLabel = dom === "inhib" ? "Inhib" : "Exc";
+        const qg = fp.rollout_gate_quantiles || {};
+        const qDom = qg[dom] || qg.overall || {};
+        const ieMed = qDom.i_e && qDom.i_e.med !== undefined ? Number(qDom.i_e.med).toFixed(2) : "—";
+        const iWMed = qDom.i_W && qDom.i_W.med !== undefined ? Number(qDom.i_W.med).toFixed(2) : "—";
+        const ram = fp.reset_at_modulator || {};
+        const clrMod = ram.clear_trace_on_mod !== undefined && ram.clear_trace_on_mod !== null ? Number(ram.clear_trace_on_mod).toFixed(2) : "—";
+        const eh = fp.e_channel_hebb_corr !== null && fp.e_channel_hebb_corr !== undefined ? Number(fp.e_channel_hebb_corr).toFixed(2) : "—";
+        const q3f = fp.quadrant_three_factor_score !== null && fp.quadrant_three_factor_score !== undefined ? Number(fp.quadrant_three_factor_score).toFixed(2) : "—";
+        const gn = fp.glu4_norm !== null && fp.glu4_norm !== undefined ? Number(fp.glu4_norm).toFixed(2) : "—";
+        const gNormTxt = (fp.glu4_exc_norm !== null && fp.glu4_exc_norm !== undefined && fp.glu4_inhib_norm !== null && fp.glu4_inhib_norm !== undefined)
+          ? `${dom === "inhib" ? Number(fp.glu4_inhib_norm).toFixed(1) : Number(fp.glu4_exc_norm).toFixed(1)} (E:${Number(fp.glu4_exc_norm).toFixed(1)}/I:${Number(fp.glu4_inhib_norm).toFixed(1)})`
+          : gn;
+        const fn = fp.film_norm !== null && fp.film_norm !== undefined ? Number(fp.film_norm).toFixed(2) : "—";
+        const rls = fp.rewire_live_summary || a.live || {};
+        const rc = fmtCnt(rls.rewire_cnt);
+        const rrate = rls.rewire_to_active_rate !== null && rls.rewire_to_active_rate !== undefined ? (Number(rls.rewire_to_active_rate) * 100).toFixed(1) + "%" : "—";
+        const ba = a.broadcast_audit || fp.broadcast_audit || {};
+        const nuc = ba.nuclei_audit || a.nuclei_audit || {};
+        const xca = ba.xcorr_audit || {};
+        const fstd = nuc.film_inter_nuc_std !== undefined && nuc.film_inter_nuc_std !== null ? Number(nuc.film_inter_nuc_std).toFixed(3) : "—";
+        const grObj = xca.g0_vs_r_env || null;
+        let g0r = "—";
+        let g0rTitle = "";
+        if (grObj && grObj.lag0 !== undefined) {
+          g0r = Number(grObj.lag0).toFixed(2);
+          if (grObj.best_corr !== undefined && grObj.best_lag !== undefined) {
+            g0r += ` (${Number(grObj.best_corr).toFixed(2)}@${grObj.best_lag})`;
+          }
+          const g0p = xca.g0_vs_poison_prev;
+          const g1r = xca.g1_vs_r_env;
+          const pTxt = g0p && g0p.lag0 !== undefined ? `g0~pois: ${Number(g0p.lag0).toFixed(2)} (${Number(g0p.best_corr ?? g0p.lag0).toFixed(2)}@${g0p.best_lag ?? 0})` : "";
+          const g1Txt = g1r && g1r.lag0 !== undefined ? `g1~r: ${Number(g1r.lag0).toFixed(2)} (${Number(g1r.best_corr ?? g1r.lag0).toFixed(2)}@${g1r.best_lag ?? 0})` : "";
+          g0rTitle = [pTxt, g1Txt].filter(Boolean).join(" | ");
+        } else if (grObj && grObj.max_abs_corr !== undefined) {
+          g0r = Number(grObj.max_abs_corr).toFixed(2);
+        }
+        return `<tr><td class="mono">#${a.rank}</td><td class="mono">${a.arm}</td><td class="mono">${fmtScore(a.primary_score, sf)}</td><td class="mono"><strong>${domLabel}</strong> · ${fmtType5V5(fp, dom)}</td><td class="mono">${gNormTxt} / ${fn}</td><td class="mono">${fmtGateQ(qDom, "f_e")}</td><td class="mono">${fmtGateQ(qDom, "f_W")}</td><td class="mono">${ieMed} / ${iWMed}</td><td class="mono">${eh} / ${q3f}</td><td class="mono">${clrMod}</td><td class="mono">${rc} (${rrate})</td><td class="mono" title="${g0rTitle}">${fstd} / ${g0r}</td></tr>`;
+      }).join("") + `</tbody></table></div>`;
+    return;
+  }
   if (!mlpArms.length && gruArms.length) {
     const fmtGateQ = (qObj, gn) => {
       const g = qObj && qObj[gn];
@@ -1573,7 +1667,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--versions",
         default="all",
-        help="Comma-separated version IDs (e.g. 'v0,v1,v2,v3,v4') or 'all'",
+        help="Comma-separated version IDs (e.g. 'v0,v1,v2,v3,v4,v5') or 'all'",
     )
     parser.add_argument(
         "--extra-run",
@@ -1583,12 +1677,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--out",
-        default="docs/evidence/celltype-graph-v4/celltype_dashboard.html",
+        default="docs/evidence/celltype-graph-v5/celltype_dashboard.html",
         help="Output HTML file path",
     )
     parser.add_argument(
         "--summary-out",
-        default="docs/evidence/celltype-graph-v4/celltype_v0_v4_unified_summary.json",
+        default="docs/evidence/celltype-graph-v5/celltype_v0_v5_unified_summary.json",
         help="Output frozen unified summary JSON path (pass '' to skip)",
     )
     parser.add_argument(

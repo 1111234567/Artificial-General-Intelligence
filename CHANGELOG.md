@@ -4,6 +4,25 @@
 
 > 倒序，只追加。历史变更记录在这里；设计推演过程不进本文件。
 
+## 2026-12-16 — `06-celltype-graph` V5（`412D` 方案甲 × `12` 臂 × `2,560` 代）全量完训分析与 V0–V5 `82` 臂统一看板归档
+
+- **V5（`412D` 方案甲）AutoDL RTX 4090 全量完训实测与机制解剖（[`celltype-graph-v5.md`](docs/experiments/06-celltype-graph/celltype-graph-v5.md) §§6–9，`data/celltype-graph/v5_g4_runs/` `119` 文件）**：
+  - 在 AutoDL 内蒙 B 区租用 `5` 台 RTX 4090 按 `10+2` 波次完成全部 `12` 臂 × `2,560` 代（总演化 `81,531.2 s ≈ 22.65 GPU-h`，盲测 `279.5 s`，实耗 **`¥51.65`**，全部实例已销毁）。
+  - **突破臂 `#1 v5_fish_lif_rewire = +0.0545 ± 0.0090`（`20/20` 世全正 `fail=0%`，`@1280=+0.0487`，仍在爬坡 `dEl=+0.0162, ρ=+0.68`）**：彻底根治 V4 游鱼随机电机赌博分化与 LIF `31.5%` 常亮饱和（`alw1=0.0%`、`ortho=2.47×`、`w_mid <= 1.000`、`2×_life=+0.0510`、`lesion25=104.3%`），**全专题首次实锤零外部 `r_env` 注入下的自产全局广播负价毒物警报通道（`g0~r=-0.40@-5`, `g0~pois=+0.41@-5`, `g1~r=-0.32@-2`, `zero_glob Δ=-0.0579, omit_intero Δ=-0.0607, no_plast Δ=-0.0970, p_holm=2.5e-5`）**；并通过 `m640/m1280/m1920/m2560` 探针验证中期动态换边（`122,985` 次, `no_rewire -0.0031`）与半局部广播（`zero_semi -0.0051`）均承担正脚手架贡献，以及揭破 `no_fog` 下跌（`+0.0126`, `fire 3.26% → 0.52%`, `actPos 21.5% → 10.5%`）源自浓雾 `120` 拍周期瞬变充当起搏节律。
+  - **诚实记录负结果与开放瓶颈**：其余 `11/12` 臂（含 `Jelly 0/6`）深陷 `412D` 零外部奖赏冷启动悬崖（6 臂停游拿 `0.000` 躺平免罚、5 臂盲游且 `g_std ≈ 0`）；`#1` 再度分化为 `100% Exc`（`Inhib 105D` 死漂至 `101.2`）与单核塌缩（`nuc 2=551/552`）；`omit_ctx` 零依赖（`-0.0002`）。
+- **统一接口对称去中性化补齐与 V0–V5 `82` 臂冻结证据归档（[`celltype_interface.py`](experiments/celltype_graph/celltype_interface.py) · [`celltype_dashboard.py`](experiments/celltype_graph/celltype_dashboard.py) · [`docs/evidence/celltype-graph-v5/`](docs/evidence/celltype-graph-v5/README.md)）**：
+  - 补充 V5 灭绝细胞型 `glu4_inhib_norm / glu4_exc_norm / glu4_norm` 去中性化排除与 `shuf_rew / shuf_intero` 兼容计数（同步扩展 [`test_celltype_unified.py`](experiments/celltype_graph/tests/test_celltype_unified.py)）；看板新增 `wire`（`static/rewire`）筛选、`ShufIn / ZeroG` 概览、`rewire_cnt` 缩写、`4-GLU (E/I)` 拆分及 `g0~r (best@lag)` 展示。
+  - 新建冻结证据包 `docs/evidence/celltype-graph-v5/` 归档 **V0–V5 共 `82` 臂**看板 `celltype_dashboard.html`（`7,688,309` B）与统一摘要 `celltype_v0_v5_unified_summary.json`（`1,082,855` B），注册进 `scripts/check_docs.py` 并全仓同步五层文档。
+
+## 2026-12-15 — `06-celltype-graph` V5（`412D` 方案甲）立项锁版规格、V4 实测取证补齐与五层文档同步
+
+- **V5（`412D` 方案甲）架构与数学规格立项锁版（[`celltype-graph-v5.md`](docs/experiments/06-celltype-graph/celltype-graph-v5.md)，已完成源码、11 项离线单测与本地 RTX 4060 Ti Stage 0 五门禁预检，尚未开训）**：
+  - 围绕 V4 暴露的游鱼洗牌彩票、单型极化、共享线性门控与耦合门限约束以及外部 `r(t)` 硬灌瓶颈确立 `12` 臂（`2 机身 × 3 激活 × {static, rewire}`）统一 **`412D` 方案甲**（新建模块 `celltype_v5_{pond,model,kernel,g4}.py` 与 `tests/test_celltype_v5.py`，尚未开训）：（1）常态固定 `20/4` 感官/肌肉解剖端口并前移鱼嘴摄食点（$r_{\text{mouth}} = 0.14$，$r_m \in [0.64, 0.74]$）；（2）外部净奖赏 `r_env` 彻底退出大脑与突触，左壁扩增 `Zone 4` 四口零人工缩放的原味双通道非负内感受（`[G_food, G_food, G_poison, G_poison]`）并立下 `omit_intero <= 0` 定理；（3）中层 `N_mid = 768` 100% 纯组织无新增端口，恢复轻量 `G = 4` 个按 $\mu_x$ 规范排序（`canonicalize_v5_genome`）的 3D 高斯核团（`Block 1` 20D，配 `W_film 4×3` 与核团 $\pi$-加权半局部群体均值 $\bar{p}^{\text{nuc}}_k$）及右壁固定 `2×4` 普通输出神经元（`N_out = 8`：`4` 肌肉 + `4` 全局广播神经元均值构 $g_0, g_1$），双尺度调质仅馈入局部可塑性；（4）合并相平面 `(h_t, Δh_t)` 入 8D 局部向量，配 **`Exc / Inhib` 双型独立 `105D H = 4` 双线性 GLU + 解耦 `(f, i)` 门 + 直出标量换边头 `u_rew`**（`pre_inv + pre_edge` 提升树）；（5）全脑（含左壁 `Sens` 边）统一纯非负 $w \in [0, 1]$ 与胞体单乘 $s_W$，在 `u_rew > 0` 时沿 `cand32_pk` 环形游标换入未占邻居并重置 `(e = 0, w = 0)` 静默试探（`BLOCK_THREADS = 832`, 2 次 `__syncthreads()`）。
+- **V4 JSON 实测深层取证补齐（[`celltype-graph-v4.md`](docs/experiments/06-celltype-graph/celltype-graph-v4.md) §9.3–§9.4）**：
+  - 核对 `data/celltype-graph/v4_g4_runs/*_s0_results.json` 补全两点量化机制证据：（a）对比 Jelly 全群真爬坡（`#1/#3/#4/#5` `mean_score` 稳升、全 `6` 臂 `Block 3` GRU std 收紧至 `0.249–0.553`）与 Fish 种群后半程退化发散靠 HOF 托底（`#6` `gen 1275 → 2560` `mean_score +0.0163 → -0.0021` / `B3_std 1.880 → 2.531`、`#7` `+0.0326 → +0.0123`、`#12` `+0.0230 → +0.0120` / `B3_std 2.051 → 2.265`）；（b）逐世界核实 Fish `world_means.j_life` 呈按 `inv_mot_perm` ($S_4$) 切割的双峰分裂（`#6` `11/20 > +0.08` vs `8/20 <= +0.005`，`#9` `6/20 > +0.08` vs `12/20 <= +0.005`），并阐明 `PosTanh` `Inhib` 灭绝源于左壁 `Sens` 绕过 Dale 非负及共享单套 `34D` GRU。
+- **主仓五层顶层文档跨层同步（[`README.md`](README.md) · [`docs/design.md`](docs/design.md) · [`docs/graph-parameter-terms.md`](docs/graph-parameter-terms.md) · [`docs/evidence/README.md`](docs/evidence/README.md)）**：
+  - 同步独立实验文档计数 `32` 份与全套离线单测计数 **`17 套共 149 项`**（含新增 V5 [test_celltype_v5.py](experiments/celltype_graph/tests/test_celltype_v5.py) `11` 项）；在 `README.md` 总表与“当前开放问题”中清晰区分 **V4（最新已完训 `70` 臂归档）** 与 **V5（`412D` 方案甲已完成源码、单测与 Stage 0 五门禁预检，尚未开训）**；更新 `docs/design.md` 页首日期至 `2026-12-15`、补入 `celltype-graph-v4` 证据入口、补全第二节第 `10–11` 条演进脉络、刷新第五节演进态势声明并锁定 `### 5.16` V5 `412D` 方案甲架构与数学不变量（无实验跑分表，全部 `<a id="...">` 锚点与 KaTeX 语法完整保留）。
+
 ## 2026-12-15 — `06-celltype-graph` V4 原味 2D GRU（`183D` × 12 臂 × `2,560` 代）全量完训与 V0–V4 `70` 臂统一看板归档
 
 - **V4 减法收口与 `12 臂 × 2,560 代` 全量实测（[`celltype_v4_model.py`](experiments/celltype_graph/celltype_v4_model.py) · [`celltype_v4_kernel.py`](experiments/celltype_graph/celltype_v4_kernel.py) · [`celltype_v4_g4.py`](experiments/celltype_graph/celltype_v4_g4.py) · [`celltype-graph-v4.md`](docs/experiments/06-celltype-graph/celltype-graph-v4.md)）**：

@@ -1,18 +1,19 @@
 """Unified version registry, runtime adapter, data loader, convergence auditor, and CLI
-for all `06-celltype-graph` experiments (`V0`, `V1`, `V2`, `V3`, `V4`, and future versions).
+for all `06-celltype-graph` experiments (`V0`, `V1`, `V2`, `V3`, `V4`, `V5`, and future versions).
 
 Design goals:
 - Version-agnostic runtime dispatch (`init_genome`, `make_zero_degenerate_genome`,
   `decode_genome`, `develop_batch`, `load_checkpoint`, `dispatch_g4_cli`).
 - Version-agnostic archive normalization (`load_version_dataset`, `load_all_versions`)
-  covering V0 (12 arms), V1 (10 arms), V2 (12 arms), V3 (24 arms), and V4 (12 arms).
+  covering V0 (12 arms), V1 (10 arms), V2 (12 arms), V3 (24 arms), V4 (12 arms), and V5 (12 arms).
 - Honest convergence & mechanism auditing:
   - De-neutralized evolutionary parameter trend audit (`stuck` / `climbing` /
     `fake_plateau` / `converged`) using exact Spearman rank correlation on late gens
     (filtering out neutral dims for both extinct `Exc` and extinct `Inhib`).
   - Adult weight $W(t)$ & eligibility trace $e(t)$ lifecycle regime classification
-    (`healthy` / `explosion` / `early_freeze`) when `adult_convergence` segments exist (V3/V4).
-  - Unified `f_plast` origin Jacobian (V2/V3) & dominant-type vanilla 2D GRU audit (V4).
+    (`healthy` / `explosion` / `early_freeze`) when `adult_convergence` segments exist (V3/V4/V5).
+  - Unified `f_plast` origin Jacobian (V2/V3), vanilla 2D GRU audit (V4), and dual 4-GLU /
+    nuclei broadcast audit (V5).
   - PondWorld trajectory kinematics (`orthokinesis`, chemotaxis `cos(->food/poison)`)
     and lightweight downsampled trajectory extraction for interactive replay.
 """
@@ -40,6 +41,8 @@ from experiments.celltype_graph import (
     celltype_v3_model as m3,
     celltype_v4_g4 as g4,
     celltype_v4_model as m4,
+    celltype_v5_g4 as g5,
+    celltype_v5_model as m5,
 )
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -105,22 +108,32 @@ _CURVE_META: dict[str, tuple[str, str]] = {
     "exc_s_W": ("Exc 目标权幅 exc_s_W", "param"),
     "exc_b_ze": ("Exc 迹门偏置 exc_b_ze", "param"),
     "exc_b_zW": ("Exc 权门偏置 exc_b_zW", "param"),
+    "exc_b_fe": ("Exc 迹忘偏置 exc_b_fe", "param"),
+    "exc_b_fW": ("Exc 权忘偏置 exc_b_fW", "param"),
     "inh_sigma_w0": ("Inhib 初权尺度 inh_sigma_w0", "param"),
     "inh_lam_u": ("Inhib 膜漏率 inh_lam_u", "param"),
     "inh_eta_w": ("Inhib 学习率 inh_eta_w", "param"),
     "inh_s_W": ("Inhib 目标权幅 inh_s_W", "param"),
     "inh_b_ze": ("Inhib 迹门偏置 inh_b_ze", "param"),
     "inh_b_zW": ("Inhib 权门偏置 inh_b_zW", "param"),
+    "inh_b_fe": ("Inhib 迹忘偏置 inh_b_fe", "param"),
+    "inh_b_fW": ("Inhib 权忘偏置 inh_b_fW", "param"),
     "mot_eta_w": ("Motor 学习率 mot_eta_w", "param"),
     # Anatomy & plasticity evolution diagnostics
     "inhib_frac": ("中层抑制神经元占比 Inhib%", "anatomy"),
     "exc_frac": ("中层兴奋/Drive 占比 Exc%", "anatomy"),
     "s2m_total_active": ("S->M 活跃通路总节点数", "anatomy"),
     "block_std_0": ("Block 0 种群标准差", "anatomy"),
-    "block_std_1": ("Block 1 (g_cell) 标准差", "anatomy"),
-    "block_std_2": ("Block 2 (f_wire) 标准差", "anatomy"),
-    "block_std_3": ("Block 3 (规则/可塑) 标准差", "anatomy"),
+    "block_std_1": ("Block 1 (g_cell/核团) 标准差", "anatomy"),
+    "block_std_2": ("Block 2 (f_wire/表征) 标准差", "anatomy"),
+    "block_std_3": ("Block 3 (规则/f_wire) 标准差", "anatomy"),
+    "block_std_4": ("Block 4 (Exc 4-GLU) 标准差", "anatomy"),
+    "block_std_5": ("Block 5 (Inhib 4-GLU) 标准差", "anatomy"),
     "gru_norm": ("共享 2D GRU 权范数 gru_norm", "fplast"),
+    "glu4_norm": ("4-GLU 总权范数 glu4_norm", "fplast"),
+    "glu4_exc_norm": ("Exc 4-GLU 权范数", "fplast"),
+    "glu4_inhib_norm": ("Inhib 4-GLU 权范数", "fplast"),
+    "film_norm": ("核团 FiLM 调制范数 film_norm", "fplast"),
     "fp_base_norm": ("f_plast 共享基底 L2 范数", "fplast"),
     "fp_delta_exc_ratio": ("Exc 残差分化比 ||ΔExc||/||base||", "fplast"),
     "fp_delta_inh_ratio": ("Inhib 残差分化比 ||ΔInh||/||base||", "fplast"),
@@ -132,6 +145,11 @@ _CURVE_META: dict[str, tuple[str, str]] = {
 }
 
 _ABLATION_LABELS: dict[str, str] = {
+    "omit_intero": "OmitIn (零内受)",
+    "shuf_intero": "ShufIn (洗内受)",
+    "zero_glob": "ZeroG (零全局)",
+    "zero_semi": "ZeroS (零核团)",
+    "no_rewire": "NoRew (禁重连)",
     "no_plast": "NoPl (关可塑)",
     "shuf_rew": "ShufR (洗牌奖)",
     "omit_sens": "OmitS (零感官)",
@@ -224,12 +242,13 @@ def _spearman_rho(vals: Sequence[float]) -> float:
 
 def _short_arm_label(arm: str) -> str:
     s = arm
-    for prefix in ("v4_", "v3_", "v2_", "v1_"):
+    for prefix in ("v5_", "v4_", "v3_", "v2_", "v1_"):
         if s.startswith(prefix):
             s = s[len(prefix) :]
             break
     s = s.replace("postanh", "pos").replace("bitanh", "bi").replace("jelly", "jel")
     s = s.replace("5type", "5t").replace("state", "st").replace("diff", "df")
+    s = s.replace("_static", "_st").replace("_rewire", "_rw")
     s = s.replace("hand", "H").replace("mlp", "M").replace("gru2d", "G2")
     return s
 
@@ -292,6 +311,7 @@ class CelltypeArmSpec:
     port_mode: str
     allowed_types: tuple[int, ...]
     filter_tags: tuple[str, ...] = ()
+    wire_mode: str = "static"
 
 
 @dataclass
@@ -801,6 +821,104 @@ def _build_v4_adapter() -> CelltypeVersionAdapter:
     )
 
 
+def _build_v5_adapter() -> CelltypeVersionAdapter:
+    spec = CelltypeVersionSpec(
+        version_id="v5",
+        display_name="V5 · 412D 4-GLU 解耦与环形重连生态脑",
+        subtitle="412D 统一基因 + 双型 105D 4-GLU + 环形无冲突重连 u_rew + G=4 核团广播 + 右壁 2×4 (4 肌肉 + g0/g1)",
+        world_family="PondWorld-V5 (T=7200, 3 季 + 浓雾 + Zone 4 原味摄食)",
+        primary_metric_key="j_life",
+        primary_metric_label="J_life",
+        score_format="score",
+        random_baseline=0.0,
+        evo_score_baseline=0.0,
+        default_evo_gens=int(m5.V5_DEFAULT_EVO_GENS),
+        default_runs_relpath="data/celltype-graph/v5_g4_runs",
+        doc_relpath="docs/experiments/06-celltype-graph/celltype-graph-v5.md",
+        cell_types=("Exc", "Inhib"),
+        has_microticks=False,
+        has_fplast=True,
+        has_adult_convergence=True,
+        has_trajectories=True,
+        summary_filenames=("celltype_v5_g4_summary.json",),
+        dim_summary="412D",
+        hardware_summary="RTX 4060 Ti 预检 + AutoDL RTX 4090 (5 实例 10+2 波次, 12 臂 × 2560 代, 0B spill, ¥51.65)",
+        world_kind="pond",
+        stage_labels=("S0", "S1", "S2"),
+        aux_metric_label="Rev240 / Fog",
+        ablation_heat_scale=0.08,
+    )
+    arms: dict[str, CelltypeArmSpec] = {}
+    for arm_id in m5.ALL_V5_ARMS:
+        parsed = m5.parse_v5_arm(arm_id)
+        tags = tuple(
+            sorted(
+                {
+                    "v5",
+                    parsed.body_mode,
+                    parsed.act_mode,
+                    parsed.wire_mode,
+                    parsed.plast_mode,
+                }
+            )
+        )
+        arms[arm_id] = CelltypeArmSpec(
+            arm_id=arm_id,
+            version_id="v5",
+            short_label=_short_arm_label(arm_id),
+            genome_dim=int(m5.V5_DIM),
+            body_mode=str(parsed.body_mode),
+            act_mode=str(parsed.act_mode),
+            trace_mode="state",
+            plast_mode=str(parsed.plast_mode),
+            readout_mode="wall_2x4",
+            port_mode="fixed",
+            allowed_types=(0, 1),
+            filter_tags=tags,
+            wire_mode=str(parsed.wire_mode),
+        )
+
+    def _dev_v5(
+        arm_spec: CelltypeArmSpec,
+        raw_genomes: torch.Tensor,
+        *,
+        birth_seeds: list[int] | tuple[int, ...] | int,
+        n_mid: int = 768,
+        euclid_topo: bool = False,
+        zero_birth_mu: bool = False,
+        device: torch.device | str | None = None,
+    ) -> dict[str, Any]:
+        return m5.develop_v5_batch(
+            raw_genomes,
+            birth_seeds=birth_seeds,
+            n_mid=int(n_mid),
+            allowed_types=arm_spec.allowed_types,
+            body_mode=arm_spec.body_mode,
+            act_mode=arm_spec.act_mode,
+            wire_mode=arm_spec.wire_mode,
+            plast_mode=arm_spec.plast_mode,
+            euclid_topo=euclid_topo,
+            zero_birth_mu=zero_birth_mu,
+            device=device,
+            use_cuda_dev=False,
+        )
+
+    return CelltypeVersionAdapter(
+        spec=spec,
+        arms=arms,
+        arm_order=tuple(m5.ALL_V5_ARMS),
+        _init_genome_fn=lambda a: m5.init_v5_genome(act_mode=a.act_mode),
+        _zero_degen_fn=lambda _a, bg: m5.make_v5_zero_degenerate_genome(bg),
+        _decode_fn=lambda _a, g: m5.decode_v5_genome(g),
+        _develop_fn=_dev_v5,
+        _g4_main=g5.main,
+        _summary_eval_key="j_life",
+        _result_eval_key="eval_7200",
+        _result_ablation_key="ablations",
+        _ablation_score_key="j_life",
+    )
+
+
 CELLTYPE_REGISTRY: dict[str, CelltypeVersionAdapter] = {}
 
 
@@ -809,7 +927,7 @@ def register_celltype_version(adapter: CelltypeVersionAdapter) -> None:
     CELLTYPE_REGISTRY[adapter.spec.version_id] = adapter
 
 
-for _builder in (_build_v0_adapter, _build_v1_adapter, _build_v2_adapter, _build_v3_adapter, _build_v4_adapter):
+for _builder in (_build_v0_adapter, _build_v1_adapter, _build_v2_adapter, _build_v3_adapter, _build_v4_adapter, _build_v5_adapter):
     register_celltype_version(_builder())
 
 
@@ -1145,10 +1263,37 @@ def analyze_evolution_trends(
     if arm_spec.act_mode != "lif":
         exclude_keys.add("lam_pre")
     if not inhib_alive or (3 not in arm_spec.allowed_types and 1 not in arm_spec.allowed_types):
-        exclude_keys.update({"inh_sigma_w0", "inh_lam_u", "inh_eta_w", "inh_s_W", "inh_b_ze", "inh_b_zW"})
+        exclude_keys.update(
+            {
+                "inh_sigma_w0",
+                "inh_lam_u",
+                "inh_eta_w",
+                "inh_s_W",
+                "inh_b_ze",
+                "inh_b_zW",
+                "inh_b_fe",
+                "inh_b_fW",
+                "glu4_inhib_norm",
+                "glu4_norm",
+            }
+        )
     if not exc_alive or (0 not in arm_spec.allowed_types):
         exclude_keys.update(
-            {"exc_sigma_w0", "exc_lam_u", "exc_eta_w", "exc_lam_e", "exc_lam_w", "exc_a_act", "exc_s_W", "exc_b_ze", "exc_b_zW"}
+            {
+                "exc_sigma_w0",
+                "exc_lam_u",
+                "exc_eta_w",
+                "exc_lam_e",
+                "exc_lam_w",
+                "exc_a_act",
+                "exc_s_W",
+                "exc_b_ze",
+                "exc_b_zW",
+                "exc_b_fe",
+                "exc_b_fW",
+                "glu4_exc_norm",
+                "glu4_norm",
+            }
         )
     if arm_spec.readout_mode != "ro4_wta":
         exclude_keys.add("temp_wta")
@@ -1381,8 +1526,8 @@ def _compute_factorial_effects(
     if not arms:
         return {}
     if world_kind == "pond" or version_id == "v3":
-        cand_keys = ("body", "act", "trace", "plast")
-        factor_keys = tuple(fk for fk in cand_keys if len({str(a.get(fk, "")) for a in arms}) > 1) or cand_keys
+        cand_keys = ("body", "act", "wire", "trace", "plast")
+        factor_keys = tuple(fk for fk in cand_keys if len({str(a.get(fk, "")) for a in arms if fk in a}) > 1) or cand_keys
     elif version_id == "v2":
         factor_keys = ("act", "trace", "plast")
     elif version_id == "v1":
@@ -1511,6 +1656,7 @@ def load_version_dataset(
     summary_lb = {row["arm"]: row for row in summary_json.get("leaderboard", []) if "arm" in row}
     summary_extras = summary_json.get("top_k_extra_exams") or summary_json.get("top3_extra_exams") or {}
 
+    has_multi_wire = len({a.wire_mode for a in adp.arms.values()}) > 1
     has_multi_readout = len({a.readout_mode for a in adp.arms.values()}) > 1
     has_multi_port = len({a.port_mode for a in adp.arms.values()}) > 1
     has_multi_types = len({tuple(a.allowed_types) for a in adp.arms.values()}) > 1
@@ -1543,6 +1689,7 @@ def load_version_dataset(
                 port_mode=str(rj.get("config", {}).get("port_mode", "typed")),
                 allowed_types=tuple(int(t) for t in rj.get("config", {}).get("allowed_types", (0, 1))),
                 filter_tags=(spec.version_id,),
+                wire_mode=str(rj.get("wire", rj.get("config", {}).get("wire_mode", "static"))),
             )
 
         # Normalize evaluation metrics
@@ -1651,7 +1798,15 @@ def load_version_dataset(
             "inhib_pct": inh_pct,
             "s2m_total_active": s2m_val,
             "mot_types": list(rj.get("mot_types", [])),
+            "glob_types": list(rj.get("glob_types", [])) if "glob_types" in rj else [],
             "mot_dead_port_frac": mot_dead,
+            "rewire_cnt": _pick_opt_float((ls, rj), "rewire_cnt", 2),
+            "rewire_to_active": _pick_opt_float((ls, rj), "rewire_to_active", 2),
+            "rewire_to_active_rate": _pick_opt_float((ls, rj), "rewire_to_active_rate", 4),
+            "active_pos": _pick_opt_float((ls, rj), "active_pos", 4),
+            "silent_zero": _pick_opt_float((ls, rj), "silent_zero", 4),
+            "final_active_pos": _pick_opt_float((ls, rj), "final_active_pos", 4),
+            "final_silent_zero": _pick_opt_float((ls, rj), "final_silent_zero", 4),
         }
 
         # Gen log curves & evolutionary trend audit
@@ -1693,10 +1848,51 @@ def load_version_dataset(
                 "p_exact": float(av.get("p_exact", 1.0)),
             }
 
-        # f_plast / 2D-GRU audit (V3 from JSON; V2 computed on-the-fly from raw_genome; V4 from gru2d_audit + dominant type)
+        # f_plast / 2D-GRU / 4-GLU audit (V3 from JSON; V2 on-the-fly; V4 from gru2d_audit; V5 from glu4_audit)
         f_plast = rj.get("f_plast_audit")
         if f_plast is None and arm_spec.plast_mode == "mlp" and "raw_genome" in rj:
             f_plast = compute_v2_fplast_audit(rj["raw_genome"])
+        elif f_plast is None and isinstance(rj.get("glu4_audit"), dict):
+            g4_aud = rj["glu4_audit"]
+            dom_type = "inhib" if inh_pct > exc_pct else "exc"
+            ana_aud = g4_aud
+            if "per_type_analytical" not in g4_aud and "raw_genome" in rj:
+                ana_aud = m5.compute_v5_glu4_audit(
+                    torch.as_tensor(rj["raw_genome"], dtype=torch.float32),
+                    pond_batch=None,
+                    dominant_type=dom_type,
+                )
+            raw_pta = ana_aud.get("per_type_analytical")
+            per_type_summary = None
+            if isinstance(raw_pta, dict):
+                per_type_summary = {}
+                for tk in ("exc", "inhib"):
+                    t_blk = raw_pta.get(tk)
+                    if isinstance(t_blk, dict):
+                        per_type_summary[tk] = {
+                            "quadrant_three_factor_score": t_blk.get("quadrant_three_factor_score"),
+                            "quadrant_three_factor_score_op_mean": t_blk.get("quadrant_three_factor_score_op_mean"),
+                            "e_channel_hebb_corr": t_blk.get("e_channel_hebb_corr"),
+                            "reset_at_modulator": t_blk.get("reset_at_modulator"),
+                        }
+            f_plast = {
+                "plast_mode": "glu4",
+                "has_fplast": False,
+                "dominant_type": ana_aud.get("dominant_type", dom_type),
+                "glu4_norm": g4_aud.get("glu4_norm"),
+                "glu4_exc_norm": g4_aud.get("glu4_exc_norm"),
+                "glu4_inhib_norm": g4_aud.get("glu4_inhib_norm"),
+                "film_norm": g4_aud.get("film_norm"),
+                "type5_params": ana_aud.get("type5_params") or g4_aud.get("type5_params"),
+                "quadrant_three_factor_score": ana_aud.get("quadrant_three_factor_score"),
+                "quadrant_three_factor_score_op_mean": ana_aud.get("quadrant_three_factor_score_op_mean"),
+                "e_channel_hebb_corr": ana_aud.get("e_channel_hebb_corr"),
+                "reset_at_modulator": ana_aud.get("reset_at_modulator"),
+                "per_type_summary": per_type_summary,
+                "rollout_gate_quantiles": g4_aud.get("rollout_gate_quantiles"),
+                "developed_type5_means": g4_aud.get("developed_type5_means"),
+                "rewire_live_summary": g4_aud.get("rewire_live_summary"),
+            }
         elif f_plast is None and isinstance(rj.get("gru2d_audit"), dict):
             ga_aud = rj["gru2d_audit"]
             dom_type = "inhib" if inh_pct > exc_pct else "exc"
@@ -1767,6 +1963,8 @@ def load_version_dataset(
         if spec.world_kind == "pond":
             chips.append(arm_spec.body_mode)
         chips.extend([arm_spec.act_mode, arm_spec.trace_mode, arm_spec.plast_mode])
+        if has_multi_wire:
+            chips.append(arm_spec.wire_mode)
         if has_multi_types and spec.world_kind != "pond":
             chips.append(f"{len(arm_spec.allowed_types)}type")
         if has_multi_readout or arm_spec.readout_mode not in ("direct_muscle", "ro4_direct"):
@@ -1799,6 +1997,7 @@ def load_version_dataset(
                 "body": arm_spec.body_mode,
                 "act": arm_spec.act_mode,
                 "trace": arm_spec.trace_mode,
+                "wire": arm_spec.wire_mode,
                 "plast": arm_spec.plast_mode,
                 "readout": arm_spec.readout_mode,
                 "port_mode": arm_spec.port_mode,
@@ -1817,6 +2016,8 @@ def load_version_dataset(
                 "adult_convergence": adult_segs,
                 "ablations": ablations,
                 "f_plast": f_plast,
+                "broadcast_audit": rj.get("broadcast_audit"),
+                "nuclei_audit": rj.get("nuclei_audit"),
                 "extra_exams": extra_exams,
                 "extra_summary": extra_summary,
                 "kinematics": kinematics,
@@ -1869,7 +2070,7 @@ def load_version_dataset(
 
     causal_counts = {
         "no_plast_pass": _pass_cnt("no_plast"),
-        "shuf_rew_pass": _pass_cnt("shuf_rew"),
+        "shuf_rew_pass": _pass_cnt("shuf_rew") if "shuf_rew" in seen_abl_set else _pass_cnt("shuf_intero"),
         "omit_ctx_pass": _pass_cnt("omit_ctx"),
     }
 
@@ -1997,27 +2198,27 @@ def _fmt_score(val: float, score_format: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="celltype_interface",
-        description="Unified interface, archive auditor, G4 launcher, and curve dashboard CLI for 06-celltype-graph (V0-V4).",
+        description="Unified interface, archive auditor, G4 launcher, and curve dashboard CLI for 06-celltype-graph (V0-V5).",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_list = sub.add_parser("list", help="List registered versions and arms")
-    p_list.add_argument("--version", default="all", help="all | v0 | v1 | v2 | v3 | v4")
+    p_list.add_argument("--version", default="all", help="all | v0 | v1 | v2 | v3 | v4 | v5")
 
     p_insp = sub.add_parser("inspect", help="Inspect leaderboard, convergence trends, and adult regimes from disk")
-    p_insp.add_argument("--version", default="v3", help="v0 | v1 | v2 | v3 | v4")
+    p_insp.add_argument("--version", default="v3", help="v0 | v1 | v2 | v3 | v4 | v5")
     p_insp.add_argument("--runs-dir", default=None, help="Override runs directory path")
     p_insp.add_argument("--arm", default=None, help="Show detailed report for one specific arm")
 
     p_g4 = sub.add_parser("g4", help="Dispatch to version-specific celltype_v*_g4 runner")
-    p_g4.add_argument("--version", required=True, help="v0 | v1 | v2 | v3 | v4")
+    p_g4.add_argument("--version", required=True, help="v0 | v1 | v2 | v3 | v4 | v5")
     p_g4.add_argument("g4_args", nargs=argparse.REMAINDER, help="Arguments passed after --")
 
     p_dash = sub.add_parser("dashboard", help="Build unified offline interactive HTML dashboard")
     p_dash.add_argument("--versions", default="all", help="Comma-separated versions or 'all'")
     p_dash.add_argument(
         "--out",
-        default="docs/evidence/celltype-graph-v4/celltype_dashboard.html",
+        default="docs/evidence/celltype-graph-v5/celltype_dashboard.html",
         help="Output HTML file path",
     )
     p_dash.add_argument(
@@ -2039,11 +2240,32 @@ def main(argv: list[str] | None = None) -> int:
             for a in arms:
                 print(
                     f"   - {a.arm_id:28s} dim={a.genome_dim:3d} body={a.body_mode:6s} "
-                    f"act={a.act_mode:7s} trace={a.trace_mode:5s} plast={a.plast_mode:4s}"
+                    f"act={a.act_mode:7s} trace={a.trace_mode:5s} wire={a.wire_mode:6s} plast={a.plast_mode:4s}"
                 )
         return 0
 
     if args.cmd == "inspect":
+        adp = get_version_adapter(args.version)
+        rdir_chk = Path(args.runs_dir) if args.runs_dir is not None else (REPO_ROOT / adp.spec.default_runs_relpath)
+        if args.runs_dir is None and ((not rdir_chk.is_dir()) or (not any(rdir_chk.glob("*_results.json")))):
+            arms_v = list_arms(adp.spec.version_id)
+            print(f"=== {adp.spec.display_name} ({len(arms_v)} arms configured; 0 evaluated runs on disk yet) ===")
+            print(f"Default runs dir: {rdir_chk}")
+            pf_p = rdir_chk / "stage0_preflight.json"
+            if pf_p.is_file():
+                try:
+                    pf_j = json.loads(pf_p.read_text(encoding="utf-8"))
+                    print(f"Stage 0 preflight: status={pf_j.get('status')} gpu={pf_j.get('gpu')}")
+                except Exception:
+                    pass
+            for a in arms_v:
+                if args.arm and a.arm_id != args.arm:
+                    continue
+                print(
+                    f"   - {a.arm_id:28s} dim={a.genome_dim:3d} body={a.body_mode:6s} "
+                    f"act={a.act_mode:7s} wire={a.wire_mode:6s} plast={a.plast_mode:4s}"
+                )
+            return 0
         ds = load_version_dataset(
             args.version,
             runs_dir=args.runs_dir,

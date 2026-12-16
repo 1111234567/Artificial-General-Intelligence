@@ -4,7 +4,7 @@
 
 ## 模块结构
 
-> 注：阶段 06 无流体多细胞类型稀疏有向图（`06-celltype-graph` V0 / V1）已独立迁至 [**`experiments/celltype_graph/`**](../celltype_graph/README.md)。
+> 注：阶段 06 无流体多细胞类型稀疏有向图（`06-celltype-graph` V0–V4 已完训归档及 V5 `412D` 方案甲立项规格）已独立迁至 [**`experiments/celltype_graph/`**](../celltype_graph/README.md)。
 
 - **`2026-12-06`–`09` 交错网格 Navier-Stokes 与闭环/封闭盒/虚空源汇/五核心/局部信用套件（`mac-ns-fluid-v1`，证据报告与统一 HTML 看板见 [mac-ns-fluid-v1](../../docs/evidence/mac-ns-fluid-v1/README.md)）**：
   - `mac_ns_interface.py`：面向 V2/V3/V4/V6/V7 的统一 8 变体注册表与版本无关执行接口（`MacNSVariantSpec` / `MacNSAdapter` / `assert_variant_dual_perm_equivariance`），统一封装 `8³` / `16³` 初始化、CUDA/Torch 自动滚动、检查点读取与细胞中心物理场快照提取（含按边界精准计算的散度/三维涡量/方向散度）。

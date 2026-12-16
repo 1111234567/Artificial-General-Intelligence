@@ -1,4 +1,4 @@
-﻿"""06-celltype-graph: Fluid-free multi-cell-type sparse directed graph experiments (V0-V3 unified interface)."""
+﻿"""06-celltype-graph: Fluid-free multi-cell-type sparse directed graph experiments (V0-V5 unified interface)."""
 
 from experiments.celltype_graph.celltype_interface import (
     CELLTYPE_REGISTRY,

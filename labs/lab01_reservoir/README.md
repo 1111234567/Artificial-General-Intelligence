@@ -3,10 +3,12 @@
 纯 numpy，Mac CPU 约 1 分钟跑完：
 
 ```bash
-cd ~/Desktop/agi/mac-lab/lab01_reservoir
+cd labs/lab01_reservoir
 python reservoir_lab.py --worlds easy,medium,hard   # 跑实验 -> results.json
 python plot.py                                      # 画图   -> curves.png
 ```
+
+脚本入口：[reservoir_lab.py](reservoir_lab.py)（实验运行）· [plot.py](plot.py)（绘制曲线图）。
 
 ## 搭了什么
 

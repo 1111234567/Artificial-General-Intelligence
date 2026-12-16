@@ -22,6 +22,7 @@ REQUIRED = (
     "docs/graph-parameter-terms.md",
     "docs/reference.md",
     "docs/evidence/README.md",
+    "docs/evidence/celltype-graph-v5/README.md",
     "docs/evidence/celltype-graph-v4/README.md",
     "docs/evidence/celltype-graph-v1/README.md",
     "docs/evidence/mac-ns-fluid-v1/README.md",
@@ -68,13 +69,21 @@ REQUIRED = (
     "docs/experiments/06-celltype-graph/celltype-graph-v2.md",
     "docs/experiments/06-celltype-graph/celltype-graph-v3.md",
     "docs/experiments/06-celltype-graph/celltype-graph-v4.md",
+    "docs/experiments/06-celltype-graph/celltype-graph-v5.md",
     "experiments/README.md",
     "experiments/celltype_graph/README.md",
+    "experiments/celltype_graph/tests/README.md",
     "experiments/genomic_agent/README.md",
+    "experiments/genomic_agent/tests/README.md",
     "experiments/continual_benchmark/README.md",
+    "experiments/continual_benchmark/tests/README.md",
     "scripts/README.md",
+    "scripts/tests/README.md",
     "scripts/dual_gpu.py",
     "scripts/check_docs.py",
+    "labs/README.md",
+    "labs/lab01_reservoir/README.md",
+    "labs/lab02_recurrent/README.md",
     "data/README.md",
 )
 SKIP_DIRS = {".git", ".venv", ".tools", ".pytest_cache", "__pycache__"}
@@ -151,7 +160,10 @@ def anchors(text):
 def default_targets():
     paths = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        if Path(dirpath) == ROOT / "data":
+            dirnames[:] = []
+        else:
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for fn in sorted(filenames):
             if fn.lower().endswith(".md"):
                 paths.append(Path(dirpath) / fn)
