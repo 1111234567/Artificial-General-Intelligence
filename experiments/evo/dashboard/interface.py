@@ -21,7 +21,7 @@ Design goals:
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import math
@@ -3308,6 +3308,116 @@ def _collect_v51_run_payloads(rdir: Path) -> list[tuple[str, int, dict[str, Any]
     return results
 
 
+_PREFLIGHT_RELPATHS: tuple[str, ...] = (
+    "preflight.json",
+    "stage0_preflight.json",
+    "logs/autodl_stage0_preflight.json",
+)
+
+
+def _find_preflight_file(rdir: Path) -> Path | None:
+    """Return the first Stage-0 preflight JSON found inside `rdir`, if any."""
+    for rel in _PREFLIGHT_RELPATHS:
+        cand = rdir / rel
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _uses_subdir_eval_layout(spec: CelltypeVersionSpec, rdir: Path) -> bool:
+    """Return True when `rdir` uses the `eval/` + `train_logs/` subdirectory layout."""
+    return (spec.version_id in ("v51", "v52")) or (
+        (rdir / "eval").is_dir() and not any(rdir.glob("*_results.json"))
+    )
+
+
+def _resolve_v52_runs_dir(root: Path, default_relpath: str = "data/celltype-graph/v52_g4_runs") -> Path:
+    """Prefer `data/celltype-graph/v52_10k_runs` when present for V5.2, falling back to `v52_g4_runs`."""
+    cand_10k = root / "data" / "celltype-graph" / "v52_10k_runs"
+    cand_g4 = root / default_relpath
+    if _has_disk_results(cand_10k, "v52"):
+        return cand_10k
+    if _has_disk_results(cand_g4, "v52"):
+        return cand_g4
+    if cand_10k.is_dir() and (_find_preflight_file(cand_10k) is not None or not cand_g4.is_dir()):
+        return cand_10k
+    return cand_g4
+
+
+def _resolve_default_runs_dir(root: Path, vid: str, spec: CelltypeVersionSpec) -> Path:
+    """Resolve default runs directory for `vid`, preferring `v52_10k_runs` for V5.2."""
+    if vid == "v52":
+        return _resolve_v52_runs_dir(root, spec.default_runs_relpath)
+    return root / spec.default_runs_relpath
+
+
+def _resolve_v52_runtime_spec(
+    spec: CelltypeVersionSpec,
+    payloads: list[tuple[str, int, dict[str, Any]]],
+    summary_lb: dict[str, Any] | None = None,
+) -> CelltypeVersionSpec:
+    """Return a non-mutating copy of the V5.2 spec reflecting actual loaded gens and milestones."""
+    observed_gens: list[int] = []
+    observed_milestones: set[int] = set()
+    for _arm, _seed, rj in payloads:
+        tl = rj.get("train_log") if isinstance(rj.get("train_log"), dict) else {}
+        for cand in (
+            _opt_int(tl, "evo_gens"),
+            _opt_int(rj, "eval_gen"),
+            _opt_int(rj, "evo_gens"),
+        ):
+            if cand is not None and cand > 0:
+                observed_gens.append(cand)
+        gl = tl.get("gen_log")
+        if isinstance(gl, list) and gl and isinstance(gl[-1], dict):
+            last_g = _opt_int(gl[-1], "gen")
+            if last_g is not None and last_g > 0:
+                observed_gens.append(last_g)
+        ms_evals = rj.get("milestone_evals")
+        if isinstance(ms_evals, dict):
+            for mk in ms_evals.keys():
+                try:
+                    mg = int(mk)
+                except (TypeError, ValueError):
+                    continue
+                if mg > 0:
+                    observed_milestones.add(mg)
+
+    if not observed_milestones and isinstance(summary_lb, dict):
+        for row in summary_lb.values():
+            if not isinstance(row, dict):
+                continue
+            for rk in row.keys():
+                if isinstance(rk, str) and rk.startswith("j_life_"):
+                    suffix = rk[len("j_life_") :]
+                    if suffix.isdigit() and int(suffix) > 0:
+                        observed_milestones.add(int(suffix))
+
+    actual_gens = max(observed_gens) if observed_gens else spec.default_evo_gens
+    actual_milestones = tuple(sorted(observed_milestones)) if observed_milestones else spec.eval_milestones
+
+    subtitle = spec.subtitle
+    gen_pat = f"× {spec.default_evo_gens} 代"
+    if gen_pat in subtitle:
+        subtitle = subtitle.replace(gen_pat, f"× {actual_gens} 代")
+    elif not subtitle.endswith(f"{actual_gens} 代"):
+        subtitle = f"{subtitle} × {actual_gens} 代"
+
+    if actual_milestones:
+        ms_str = ", ".join(str(g) for g in actual_milestones)
+        hardware_summary = f"4×48 ga_spatial × {actual_gens} 代 ({len(actual_milestones)}×eval milestones: {ms_str})"
+    else:
+        hardware_summary = f"4×48 ga_spatial × {actual_gens} 代"
+
+    return replace(
+        spec,
+        default_evo_gens=actual_gens,
+        eval_milestones=actual_milestones,
+        subtitle=subtitle,
+        hardware_summary=hardware_summary,
+    )
+
+
 def load_version_dataset(
     version_id: str,
     *,
@@ -3320,7 +3430,7 @@ def load_version_dataset(
     adp = get_version_adapter(version_id)
     spec = adp.spec
     root = Path(repo_root) if repo_root is not None else REPO_ROOT
-    rdir = Path(runs_dir) if runs_dir is not None else (root / spec.default_runs_relpath)
+    rdir = Path(runs_dir) if runs_dir is not None else _resolve_default_runs_dir(root, spec.version_id, spec)
     if not rdir.is_dir():
         raise FileNotFoundError(f"Runs directory for {spec.version_id} not found: {rdir}")
 
@@ -3335,19 +3445,14 @@ def load_version_dataset(
             summary_json["preflight"] if isinstance(summary_json.get("preflight"), dict) else None
         )
         if pf_dict is None:
-            for pf_cand in (
-                rdir / "preflight.json",
-                rdir / "stage0_preflight.json",
-                rdir / "logs" / "autodl_stage0_preflight.json",
-            ):
-                if pf_cand.is_file():
-                    try:
-                        loaded_pf = json.loads(pf_cand.read_text(encoding="utf-8"))
-                    except Exception:
-                        loaded_pf = None
-                    if isinstance(loaded_pf, dict):
-                        pf_dict = loaded_pf
-                        break
+            pf_cand = _find_preflight_file(rdir)
+            if pf_cand is not None:
+                try:
+                    loaded_pf = json.loads(pf_cand.read_text(encoding="utf-8"))
+                except Exception:
+                    loaded_pf = None
+                if isinstance(loaded_pf, dict):
+                    pf_dict = loaded_pf
         if isinstance(pf_dict, dict):
             pf_norm = dict(pf_dict)
             if "status" not in pf_norm:
@@ -3375,7 +3480,7 @@ def load_version_dataset(
     seen_abl_keys: list[str] = []
     seen_abl_set: set[str] = set()
 
-    is_v51_layout = (spec.version_id in ("v51", "v52")) or ((rdir / "eval").is_dir() and not any(rdir.glob("*_results.json")))
+    is_v51_layout = _uses_subdir_eval_layout(spec, rdir)
     if is_v51_layout:
         payloads = _collect_v51_run_payloads(rdir)
     else:
@@ -3385,6 +3490,9 @@ def load_version_dataset(
             arm = str(rj.get("arm") or rf.name.replace("_s0_results.json", "").replace("_results.json", ""))
             seed = int(rj.get("train_seed", rj.get("seed", 0)))
             payloads.append((arm, seed, rj))
+
+    if spec.version_id == "v52" and is_v51_layout and payloads:
+        spec = _resolve_v52_runtime_spec(spec, payloads, summary_lb=summary_lb)
 
     for arm, seed, rj in payloads:
         if arm in adp.arms:
@@ -3708,19 +3816,8 @@ def load_spec_catalogs(repo_root: Path | None = None) -> dict[str, Any]:
             "arms": list(CELLTYPE_REGISTRY["v51"].arm_order),
         }
 
-    v52_rdir = root / "data" / "celltype-graph" / "v52_g4_runs"
-    v52_pf_path = next(
-        (
-            cand
-            for cand in (
-                v52_rdir / "preflight.json",
-                v52_rdir / "stage0_preflight.json",
-                v52_rdir / "logs" / "autodl_stage0_preflight.json",
-            )
-            if cand.is_file()
-        ),
-        None,
-    )
+    v52_rdir = _resolve_v52_runs_dir(root)
+    v52_pf_path = _find_preflight_file(v52_rdir)
     v52_trained = _has_disk_results(v52_rdir, "v52")
     if v52_pf_path is not None and not v52_trained:
         try:
@@ -3799,7 +3896,11 @@ def load_all_versions(
     for vid in req_versions:
         rdir = overrides.get(vid)
         adp = get_version_adapter(vid)
-        candidate = Path(rdir) if rdir is not None else (root / adp.spec.default_runs_relpath)
+        if rdir is not None:
+            cand_p = Path(rdir)
+            candidate = cand_p if (cand_p.is_absolute() or cand_p.exists()) else (root / cand_p)
+        else:
+            candidate = _resolve_default_runs_dir(root, vid, adp.spec)
         if _has_disk_results(candidate, vid):
             loaded[vid] = load_version_dataset(
                 vid,

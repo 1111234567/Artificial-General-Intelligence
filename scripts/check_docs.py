@@ -22,6 +22,7 @@ REQUIRED = (
     "docs/graph-parameter-terms.md",
     "docs/reference.md",
     "docs/evidence/README.md",
+    "docs/evidence/celltype-graph-v52-10k/README.md",
     "docs/evidence/celltype-graph-v52/README.md",
     "docs/evidence/celltype-graph-v5/README.md",
     "docs/evidence/celltype-graph-v4/README.md",

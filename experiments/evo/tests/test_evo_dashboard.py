@@ -1212,3 +1212,203 @@ def test_v52_dashboard_untrained_preflight_and_synthetic_dataset(tmp_path: Path)
         assert canonical_82_sha256(ds_real_v0_v5) == "bef7a7de1f508ab70c86ce0dff77508f4c6bf0692e6f295de3b6ca33bb98a8ca"
 
 
+def _write_synthetic_v52_run(
+    runs_dir: Path,
+    *,
+    evo_gens: int,
+    milestones: tuple[int, ...],
+    scores: dict[str, float],
+) -> None:
+    (runs_dir / "eval").mkdir(parents=True, exist_ok=True)
+    (runs_dir / "train_logs").mkdir(parents=True, exist_ok=True)
+    (runs_dir / "summary").mkdir(parents=True, exist_ok=True)
+    (runs_dir / "stage0_preflight.json").write_text(
+        json.dumps({"passed": True, "spatial_grid": [4, 48]}),
+        encoding="utf-8",
+    )
+    for arm, j_final in scores.items():
+        (runs_dir / "train_logs" / f"{arm}_s0.json").write_text(
+            json.dumps(
+                {
+                    "v52_arm": arm,
+                    "train_seed": 0,
+                    "ga_version": "ga_spatial",
+                    "optimizer": "ga_spatial",
+                    "grid_shape": [4, 48],
+                    "n_pop": 192,
+                    "evo_gens": evo_gens,
+                    "final_val_dev_score": j_final,
+                    "gen_log": [
+                        {
+                            "gen": g,
+                            "mean_score": j_final * (k + 1) / max(1, len(milestones) + 1),
+                            "elite_ema": j_final * (k + 1) / max(1, len(milestones) + 1),
+                            "best_cur": j_final * (k + 1) / max(1, len(milestones) + 1),
+                        }
+                        for k, g in enumerate((1, *milestones))
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        for idx, mg in enumerate(milestones, 1):
+            (runs_dir / "eval" / f"{arm}_s0_g{mg}.json").write_text(
+                json.dumps(
+                    {
+                        "arm": arm,
+                        "seed": 0,
+                        "eval_gen": mg,
+                        "baseline": {"J_life": round(j_final * (idx / len(milestones)), 6)},
+                    }
+                ),
+                encoding="utf-8",
+            )
+        (runs_dir / "eval" / f"{arm}_s0_final.json").write_text(
+            json.dumps(
+                {
+                    "arm": arm,
+                    "seed": 0,
+                    "eval_gen": evo_gens,
+                    "j_life_mean": j_final,
+                    "j_life_std": 0.015,
+                    "world_means": {"j_life": [j_final] * 20},
+                    "baseline": {
+                        "J_life": j_final,
+                        "s0_score": j_final,
+                        "s1_score": j_final,
+                        "s2_score": j_final,
+                        "s3_score": j_final,
+                        "min_epoch_score": j_final * 0.9,
+                        "flip_240": j_final * 0.85,
+                        "mean_s": 0.48,
+                        "in_band_frac": 0.86,
+                        "bloat_frac": 0.04,
+                        "starve_frac": 0.10,
+                        "satiety_selectivity": 0.70,
+                    },
+                    "ablations": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+
+def test_v52_10k_dynamic_spec_milestones_and_dir_preference(tmp_path: Path) -> None:
+    adp52 = get_version_adapter("v52")
+    orig_gens = adp52.spec.default_evo_gens
+    orig_milestones = adp52.spec.eval_milestones
+    orig_subtitle = adp52.spec.subtitle
+    orig_hw = adp52.spec.hardware_summary
+    assert orig_gens == 5120
+    assert orig_milestones == (2560, 5120)
+
+    syn_root = tmp_path / "syn_v52_10k_repo"
+    r5k = syn_root / "data" / "celltype-graph" / "v52_g4_runs"
+    r10k = syn_root / "data" / "celltype-graph" / "v52_10k_runs"
+    _write_synthetic_v52_run(
+        r5k,
+        evo_gens=5120,
+        milestones=(2560, 5120),
+        scores={"v52_fish_lif_rewire": 0.03030, "v52_fish_postanh_rewire": 0.01342},
+    )
+
+    # 1) When only v52_g4_runs exists, load_all_versions falls back to 5120-gen runs
+    ds_fallback = load_all_versions(
+        versions=["v52"],
+        repo_root=syn_root,
+        include_trajectories=False,
+        include_frozen_fallback=False,
+        include_evo_runs=False,
+    )
+    sp_5k = ds_fallback["versions"]["v52"]["spec"]
+    assert sp_5k["default_evo_gens"] == 5120
+    assert sp_5k["eval_milestones"] == [2560, 5120]
+    assert "5120 代" in sp_5k["subtitle"]
+    assert "5120 代 (2×eval milestones: 2560, 5120)" in sp_5k["hardware_summary"]
+
+    # 2) When v52_10k_runs has preflight only (untrained) while v52_g4_runs is trained,
+    #    both load_all_versions and load_spec_catalogs still resolve trained v52_g4_runs
+    r10k.mkdir(parents=True, exist_ok=True)
+    (r10k / "stage0_preflight.json").write_text(json.dumps({"passed": True, "spatial_grid": [4, 48]}), encoding="utf-8")
+    assert "v52" not in load_spec_catalogs(repo_root=syn_root)["pending_versions"]
+
+    # 3) Populate trained 10,240-gen v52_10k_runs: load_all_versions prefers v52_10k_runs dynamically
+    _write_synthetic_v52_run(
+        r10k,
+        evo_gens=10240,
+        milestones=(2560, 5120, 7680, 10240),
+        scores={"v52_fish_lif_rewire": 0.03980, "v52_fish_postanh_rewire": 0.02705},
+    )
+    ds_10k_auto = load_all_versions(
+        versions=["v52"],
+        repo_root=syn_root,
+        include_trajectories=False,
+        include_frozen_fallback=False,
+        include_evo_runs=False,
+    )
+    sp_10k = ds_10k_auto["versions"]["v52"]["spec"]
+    assert sp_10k["default_evo_gens"] == 10240
+    assert sp_10k["eval_milestones"] == [2560, 5120, 7680, 10240]
+    assert "10240 代" in sp_10k["subtitle"]
+    assert "10240 代 (4×eval milestones: 2560, 5120, 7680, 10240)" in sp_10k["hardware_summary"]
+    top_10k = ds_10k_auto["versions"]["v52"]["arms"][0]
+    assert top_10k["arm"] == "v52_fish_lif_rewire"
+    assert top_10k["ops_data"]["evo_gens"] == 10240
+    for mg in (2560, 5120, 7680, 10240):
+        assert f"j_life_{mg}" in top_10k["submetrics"]
+        assert str(mg) in top_10k["milestone_evals"]
+
+    # Shared module singleton must NEVER be mutated
+    assert adp52.spec.default_evo_gens == orig_gens
+    assert adp52.spec.eval_milestones == orig_milestones
+    assert adp52.spec.subtitle == orig_subtitle
+    assert adp52.spec.hardware_summary == orig_hw
+
+    # 4) Explicit extra_runs["v52"] overrides the default preference cleanly
+    ds_explicit_5k = load_all_versions(
+        versions=["v52"],
+        extra_runs={"v52": r5k},
+        repo_root=syn_root,
+        include_trajectories=False,
+        include_frozen_fallback=False,
+        include_evo_runs=False,
+    )
+    sp_exp_5k = ds_explicit_5k["versions"]["v52"]["spec"]
+    assert sp_exp_5k["default_evo_gens"] == 5120
+    assert sp_exp_5k["eval_milestones"] == [2560, 5120]
+    assert ds_explicit_5k["versions"]["v52"]["arms"][0]["primary_score"] == 0.03030
+
+    # 5) load_spec_catalogs prefers v52_10k_runs preflight when only untrained 10k dir exists
+    untrained_root = tmp_path / "syn_v52_10k_untrained"
+    untrained_10k = untrained_root / "data" / "celltype-graph" / "v52_10k_runs"
+    untrained_10k.mkdir(parents=True)
+    (untrained_10k / "stage0_preflight.json").write_text(
+        json.dumps({"passed": True, "spatial_grid": [4, 48]}),
+        encoding="utf-8",
+    )
+    cats_10k_pend = load_spec_catalogs(repo_root=untrained_root)
+    assert cats_10k_pend["pending_versions"]["v52"]["status"] == "stage0_passed_untrained"
+
+    # 6) Real on-disk v52_10k_runs & v52_g4_runs parity check when present
+    if (DATA_ROOT / "v52_10k_runs" / "eval").is_dir():
+        ds_real_10k = load_version_dataset("v52", include_trajectories=False)
+        assert ds_real_10k["overview"]["n_arms"] == 2
+        assert ds_real_10k["spec"]["default_evo_gens"] == 10240
+        assert ds_real_10k["spec"]["eval_milestones"] == [2560, 5120, 7680, 10240]
+        assert "10240 代" in ds_real_10k["spec"]["subtitle"]
+        assert "4×eval milestones: 2560, 5120, 7680, 10240" in ds_real_10k["spec"]["hardware_summary"]
+        by_arm_10k = {a["arm"]: a for a in ds_real_10k["arms"]}
+        assert abs(by_arm_10k["v52_fish_lif_rewire"]["primary_score"] - 0.03980) < 1e-5
+        assert abs(by_arm_10k["v52_fish_postanh_rewire"]["primary_score"] - 0.02705) < 1e-5
+        assert "v52" not in load_spec_catalogs()["pending_versions"]
+
+        if (DATA_ROOT / "v52_g4_runs" / "eval").is_dir():
+            ds_real_5k = load_version_dataset("v52", runs_dir=DATA_ROOT / "v52_g4_runs", include_trajectories=False)
+            assert ds_real_5k["spec"]["default_evo_gens"] == 5120
+            assert ds_real_5k["spec"]["eval_milestones"] == [2560, 5120]
+            assert "5120 代" in ds_real_5k["spec"]["subtitle"]
+            assert "2×eval milestones: 2560, 5120" in ds_real_5k["spec"]["hardware_summary"]
+            assert adp52.spec.default_evo_gens == 5120
+
+
+

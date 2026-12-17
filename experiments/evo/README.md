@@ -6,7 +6,7 @@ $$\text{Experiment} \;=\; \underbrace{\texttt{brains/}}_{\text{发育大脑与�
 
 - **零重复与真解耦**：大脑（`BrainSpec`）、世界（`WorldSpec`）与优化器（`OpSpec`）仅通过 [`spec.py`](spec.py) 定义的端口契约、外部奖赏通道（`expects_external_r_env == provides_external_r_env`）与机身交集耦合；支持任意合法组合的自由拼装与 [`presets.py`](presets.py) 一键复现。
 - **纯 FP32 零溢出与无依赖 NVRTC**：全部 GPU 滚动核与拓扑发育核通过 [`nvrtc_utils.py`](nvrtc_utils.py) 直接调用本机 NVRTC / CUDA Driver（`--fmad=false`、`allow_tf32=False`、`local_spill_bytes == 0`、`dual_perm == 0.0`）。
-- **设计理论与证据归档**：核心设计见 [`docs/design.md`](../../docs/design.md)，全量术语表见 [`docs/graph-parameter-terms.md`](../../docs/graph-parameter-terms.md)，各代专题实测见 [`celltype-graph-v52.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v52.md) · [`celltype-graph-v51.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v51.md) · [`celltype-graph-v5.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v5.md) · [`celltype-graph-v4.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v4.md) · [`celltype-graph-v3.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v3.md) · [`celltype-graph-v2.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v2.md) · [`celltype-graph-v1.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v1.md) · [`celltype-graph-v0.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v0.md)，V0–V5.2 `86` 臂冻结交互看板见 [**`docs/evidence/celltype-graph-v52/README.md`**](../../docs/evidence/celltype-graph-v52/README.md)（[**`celltype_dashboard.html`**](../../docs/evidence/celltype-graph-v52/celltype_dashboard.html)；前序 V0–V5 `82` 臂看板见 [`docs/evidence/celltype-graph-v5/README.md`](../../docs/evidence/celltype-graph-v5/README.md)）。
+- **设计理论与证据归档**：核心设计见 [`docs/design.md`](../../docs/design.md)，全量术语表见 [`docs/graph-parameter-terms.md`](../../docs/graph-parameter-terms.md)，各代专题实测见 [`celltype-graph-v52.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v52.md) · [`celltype-graph-v51.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v51.md) · [`celltype-graph-v5.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v5.md) · [`celltype-graph-v4.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v4.md) · [`celltype-graph-v3.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v3.md) · [`celltype-graph-v2.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v2.md) · [`celltype-graph-v1.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v1.md) · [`celltype-graph-v0.md`](../../docs/experiments/06-celltype-graph/celltype-graph-v0.md)，V0–V5.2 `86` 臂 `10,240` 代续训上限（`lif +0.03980`、`postanh +0.02705`）冻结交互看板见 [**`docs/evidence/celltype-graph-v52-10k/README.md`**](../../docs/evidence/celltype-graph-v52-10k/README.md)（[**`celltype_dashboard.html`**](../../docs/evidence/celltype-graph-v52-10k/celltype_dashboard.html)；`5,120` 代基线快照见 [`docs/evidence/celltype-graph-v52/README.md`](../../docs/evidence/celltype-graph-v52/README.md)，前序 V0–V5 `82` 臂看板见 [`docs/evidence/celltype-graph-v5/README.md`](../../docs/evidence/celltype-graph-v5/README.md)）。
 
 ---
 
@@ -75,7 +75,7 @@ $$\text{Experiment} \;=\; \underbrace{\texttt{brains/}}_{\text{发育大脑与�
 零外部 CDN 单文件 HTML 生成系统，彻底拆分为统一数据适配器与四页（`Overview` + 三域专页）独立渲染模块：
 
 - [`dashboard/__init__.py`](dashboard/__init__.py)：统一导出注册表、加载器与 `build_dashboard_html` / `generate_dashboard_html` / `main`。
-- [`dashboard/interface.py`](dashboard/interface.py)：跨代统一注册表（覆盖 V0–V5 `82` 臂 + V5.1 `2` 臂 + V5.2 `2` 臂共 `86` 臂及 `data/evo/*` 自定义运行）、双源磁盘与冻结摘要回退加载器、对称 `Exc/Inhib` 与 V5 灭绝 `4-GLU` 去中性化 Spearman $\rho$ 审计、V3–V5 12 段成体状态分型以及 `PondWorld` 运动学轨迹压缩提取。
+- [`dashboard/interface.py`](dashboard/interface.py)：跨代统一注册表（覆盖 V0–V5 `82` 臂 + V5.1 `2` 臂 + V5.2 `2` 臂共 `86` 臂及 `data/evo/*` 自定义运行）、双源磁盘与冻结摘要回退加载器（`V5.2` 默认优先加载 `data/celltype-graph/v52_10k_runs/` 并在缺失时回退 `v52_g4_runs/`，经 `_resolve_v52_runtime_spec` 按实载代数与里程碑动态返回运行时规格且支持 `--extra-run` 显式覆写）、对称 `Exc/Inhib` 与 V5 灭绝 `4-GLU` 去中性化 Spearman $\rho$ 审计、V3–V5 12 段成体状态分型以及 `PondWorld` 运动学轨迹压缩提取。
 - [`dashboard/builder.py`](dashboard/builder.py)：零 CDN HTML 单文件装配器与 **`Overview` 总览页**（顶部 `Brain / World / Op / Body` 正交筛选、V0–V5.2 版本切换、跨代总览对比与全臂排行榜）。
 - [`dashboard/pages_brain.py`](dashboard/pages_brain.py)：**`🧠 Brain` 页**（脑模型规格、核团定额/解剖配比、右壁全局广播互相关、12 段成体 `(e, w, rewire, g0, g1)` 生命周期、`4-GLU / 2D GRU / f_plast` 审计与脑内消融）。
 - [`dashboard/pages_ops.py`](dashboard/pages_ops.py)：**`🧬 Ops` 页**（`5` 算子黑盒对比卡片、适应度/基因物理参数双联动曲线、`ga_natural` 空间环面生态与后半程去中性化收敛审计）。
@@ -85,10 +85,10 @@ $$\text{Experiment} \;=\; \underbrace{\texttt{brains/}}_{\text{发育大脑与�
 
 ## 六、常用运行命令与单元测试
 
-详细测试清单见 [`tests/README.md`](tests/README.md)（共 `9` 套 `103` 项纯 CPU 离线回归校验 + 可选 CUDA 等价校验）：
+详细测试清单见 [`tests/README.md`](tests/README.md)（共 `9` 套 `104` 项纯 CPU 离线回归校验 + 可选 CUDA 等价校验）：
 
 ```powershell
-# 运行 experiments/evo 全套单元测试（9 套共 103 项）
+# 运行 experiments/evo 全套单元测试（9 套共 104 项）
 .\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/evo
 
 # 列出全部已注册的 brains (11) / worlds (13) / ops (6) / presets (8)
@@ -110,6 +110,7 @@ $$\text{Experiment} \;=\; \underbrace{\texttt{brains/}}_{\text{发育大脑与�
 .\.venv\Scripts\python.exe -uB -m experiments.evo run --preset v52 --gpus auto
 .\.venv\Scripts\python.exe -uB -m experiments.evo summary --preset v52
 
-# 生成模块化 4 页零 CDN 离线交互看板
+# 生成模块化 4 页零 CDN 离线交互看板（默认输出及 V5.2 10,240 代上限冻结归档重建）
 .\.venv\Scripts\python.exe -uB -m experiments.evo dashboard --versions all --out data/evo/evo_dashboard.html
+.\.venv\Scripts\python.exe -uB -m experiments.evo dashboard --versions v0,v1,v2,v3,v4,v5,v51,v52 --extra-run v52:data/celltype-graph/v52_10k_runs --out docs/evidence/celltype-graph-v52-10k/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v52-10k/celltype_v0_v52_10k_unified_summary.json
 ```
