@@ -1,7 +1,8 @@
 # 实验 `celltype-graph-v4`：减法收口、零手工特征原味 2D GRU 突触（`183D` 统一基因维）与 `12 臂 × 2,560 代` `PondWorld` 完整实测
 
 > **实验代号**：`celltype-graph-v4`（专题 `06-celltype-graph` V4；12 臂全对称受控矩阵 `2 机身 (jelly / fish) × 3 激活 (BiTanh / PosTanh / LIF) × 2 迹 (diff / state) × 原味 2D GRU`，统一 `183D` 基因维数、纯 2 类 `Exc / Inhib`、`port_mode = typed`、`P = 16`、`A = 4` 无特权肌肉直读、$D_b \equiv 1$ 纯真拍同步闭环、连续 2D 池塘 `PondWorld` $T = 7,200$ 真拍）  
-> **当前状态**：**AutoDL `10` 卡（`8×RTX 4090 + 2×RTX 4090D`，9 容器总耗 `¥25.43` / `11.14 GPU-h` 纯训）全量完成 `12 臂 × 2,560 代`、`@1280` 里程碑、10 项配对因果消融、Top-4 扩展加试与三重机理审计并全部释放清零，已归档至 [`docs/evidence/celltype-graph-v4/`](../../evidence/celltype-graph-v4/README.md)**。源码与测试模块：[celltype_v4_model.py](../../../experiments/celltype_graph/celltype_v4_model.py)、[celltype_v4_kernel.py](../../../experiments/celltype_graph/celltype_v4_kernel.py)、[celltype_v4_g4.py](../../../experiments/celltype_graph/celltype_v4_g4.py)、[celltype_interface.py](../../../experiments/celltype_graph/celltype_interface.py)、[celltype_dashboard.py](../../../experiments/celltype_graph/celltype_dashboard.py) 与 [tests/test_celltype_v4.py](../../../experiments/celltype_graph/tests/test_celltype_v4.py)；池塘环境与演化外环分别复用 [celltype_v3_pond.py](../../../experiments/celltype_graph/celltype_v3_pond.py) 与 [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)。
+> **架构迁入注记**：**代码已全量迁入三层正交平台 [`experiments/evo/`](../../../experiments/evo/README.md)**（`brains/` × `worlds/` × `ops/`；本专题对应预设 `--preset v4`，即 `--brain celltype_v4 --world pond_v3 --op meta4i_v3`）。  
+> **当前状态**：**AutoDL `10` 卡（`8×RTX 4090 + 2×RTX 4090D`，9 容器总耗 `¥25.43` / `11.14 GPU-h` 纯训）全量完成 `12 臂 × 2,560 代`、`@1280` 里程碑、10 项配对因果消融、Top-4 扩展加试与三重机理审计并全部释放清零，已归档至 [`docs/evidence/celltype-graph-v4/`](../../evidence/celltype-graph-v4/README.md)**。源码与测试模块：[celltype_v4.py](../../../experiments/evo/brains/celltype_v4.py)、[celltype_v4_kernel.py](../../../experiments/evo/brains/celltype_v4_kernel.py)、[runner.py](../../../experiments/evo/runner.py)、[presets.py](../../../experiments/evo/presets.py)、[interface.py](../../../experiments/evo/dashboard/interface.py)、[builder.py](../../../experiments/evo/dashboard/builder.py)（含模块化页 [pages_brain.py](../../../experiments/evo/dashboard/pages_brain.py) · [pages_ops.py](../../../experiments/evo/dashboard/pages_ops.py) · [pages_world.py](../../../experiments/evo/dashboard/pages_world.py)）与 [test_brain_v4.py](../../../experiments/evo/tests/test_brain_v4.py)；池塘环境与演化外环分别复用 [pond_v3.py](../../../experiments/evo/worlds/pond_v3.py)（及共用 [pond_base.py](../../../experiments/evo/worlds/pond_base.py)）与 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py)（底层封装 [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)）。
 
 > [!IMPORTANT]
 > **V4 六项核心架构裁决（主做减法 + 把局部可塑性规则做到极致，已全部锁版）**：
@@ -36,15 +37,15 @@
 ## 2. 模块复用边界与文件映射（含已有依赖与计划新增）
 
 - **100% 原样复用的现有模块（绝不修改，保证 V3 vs V4 跨代同考场公平可比）**：
-  - [celltype_v3_pond.py](../../../experiments/celltype_graph/celltype_v3_pond.py)：全套 `PondWorld` 动力学、$C^1$ 紧支四次摄食核、A/B 斑块能量守恒与 SplitMix32 再生、无标签 3 宏观季节与乱序 Season 2、120 拍周期浓雾、双机身 `jelly / fish`、16 口 `typed` 感官、`dual_perm == 0.0` 规范逻辑序，以及开发/验证/留出盲测世界种子完全复用。
-  - [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)：零退火四岛演化引擎 `run_meta4i_v3(..., d_idx=None, build_stream_fn=...)` 原样复用主干；已向后兼容追加三路混合交叉可选参数（`gene_uniform_prob`, `whole_swap_prob`，默认仍保持 `0.0 / 0.5` 完全等价 V0–V3）与里程碑检查点回调（`milestone_gens`, `milestone_cb`）。
-  - [celltype_interface.py](../../../experiments/celltype_graph/celltype_interface.py) 与 [celltype_dashboard.py](../../../experiments/celltype_graph/celltype_dashboard.py)：已向 `CELLTYPE_REGISTRY` 正式注册 `"v4"`（12 臂 × 183D、`gru2d_audit` 与 V4 曲线指标；尚无 `*_results.json` 时自动跳过避免空页签，V4 落盘后即可一键纳入全系列看板）。
-- **核心基准与术语表引用**：[design.md](../../design.md)、[graph-parameter-terms.md](../../graph-parameter-terms.md)、[V3 实测报告](celltype-graph-v3.md)、[V2 实测报告](celltype-graph-v2.md)、[experiments/celltype_graph/](../../../experiments/celltype_graph/README.md)。
-- **已落地的 V4 模块**：
-  - [celltype_v4_model.py](../../../experiments/celltype_graph/celltype_v4_model.py)：183D 基因组解码、统一 3D 发育（含 `n_p4 = [lam_u, s_W, b_ze, b_zW]`）、纯 FP32 PyTorch 原味 2D GRU 参考 rollout、12 臂配置、`gen = 640 / 1280 / 1920 / 2560` 原子里程碑存盘、2D GRU 门控与成体 `(e, W)` 分型审计；
-  - [celltype_v4_kernel.py](../../../experiments/celltype_graph/celltype_v4_kernel.py)：基于 [celltype_v3_kernel.py](../../../experiments/celltype_graph/celltype_v3_kernel.py) `v2_warp_pipe` 骨架改写的纯 FP32（`--fmad=false`）2D GRU 片上融合内核（`34 floats = 136 B` SMEM 共享规则、`+0` 每边状态寄存器、零 `0 B` spill 硬校验、识别 `4090` 配置档）；
-  - [celltype_v4_g4.py](../../../experiments/celltype_graph/celltype_v4_g4.py)：原生多卡 `AutoDL 2×RTX 4090` 断点续跑调度与打包 CLI（`--mode preflight / pack / run / summary`，支持 `--gpus auto`、`V4_G4_ARMS="jelly" / "fish" / "all"`、四档里程碑与 `@1280` 同代盲测横评）；
-  - [tests/test_celltype_v4.py](../../../experiments/celltype_graph/tests/test_celltype_v4.py)：纯 CPU 离线回归单测（183D 统一维数、档 1 三路混合交叉与全维 DE、`milestone_cb` 回调、拓扑零退化、暗室零自激 `omit_sens == 0.0`、双机身 `dual_perm == 0.0`、原味 2D GRU 凸包有界与无补丁核验、10 项消融与打包归档校验）。
+  - [pond_v3.py](../../../experiments/evo/worlds/pond_v3.py)（及共用底座 [pond_base.py](../../../experiments/evo/worlds/pond_base.py)）：全套 `PondWorld` 动力学、$C^1$ 紧支四次摄食核、A/B 斑块能量守恒与 SplitMix32 再生、无标签 3 宏观季节与乱序 Season 2、120 拍周期浓雾、双机身 `jelly / fish`、16 口 `typed` 感官、`dual_perm == 0.0` 规范逻辑序，以及开发/验证/留出盲测世界种子完全复用。
+  - [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)（经 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py) 统一黑盒适配）：零退火四岛演化引擎 `run_meta4i_v3(..., d_idx=None, build_stream_fn=...)` 原样复用主干；向后兼容追加三路混合交叉可选参数（`gene_uniform_prob`, `whole_swap_prob`，默认仍保持 `0.0 / 0.5` 完全等价 V0–V3）与里程碑检查点回调（`milestone_gens`, `milestone_cb`）。
+  - [interface.py](../../../experiments/evo/dashboard/interface.py) 与 [builder.py](../../../experiments/evo/dashboard/builder.py)（含模块化页面 [pages_brain.py](../../../experiments/evo/dashboard/pages_brain.py) · [pages_ops.py](../../../experiments/evo/dashboard/pages_ops.py) · [pages_world.py](../../../experiments/evo/dashboard/pages_world.py)）：已向 `CELLTYPE_REGISTRY` 正式注册 `"v4"`（12 臂 × 183D、`gru2d_audit` 与 V4 曲线指标；尚无 `*_results.json` 时自动跳过避免空页签，V4 落盘后即可一键纳入全系列看板）。
+- **核心基准与术语表引用**：[design.md](../../design.md)、[graph-parameter-terms.md](../../graph-parameter-terms.md)、[V3 实测报告](celltype-graph-v3.md)、[V2 实测报告](celltype-graph-v2.md)、[experiments/evo/](../../../experiments/evo/README.md)。
+- **已全量迁入 `experiments/evo/` 的 V4 模块**：
+  - [celltype_v4.py](../../../experiments/evo/brains/celltype_v4.py)：183D 基因组解码、统一 3D 发育（含 `n_p4 = [lam_u, s_W, b_ze, b_zW]`）、纯 FP32 PyTorch 原味 2D GRU 参考 rollout、12 臂配置、`gen = 640 / 1280 / 1920 / 2560` 原子里程碑存盘、2D GRU 门控与成体 `(e, W)` 分型审计；
+  - [celltype_v4_kernel.py](../../../experiments/evo/brains/celltype_v4_kernel.py)：基于 [celltype_v3_kernel.py](../../../experiments/evo/brains/celltype_v3_kernel.py) `v2_warp_pipe` 骨架改写的纯 FP32（`--fmad=false`）2D GRU 片上融合内核（`34 floats = 136 B` SMEM 共享规则、`+0` 每边状态寄存器、零 `0 B` spill 硬校验、识别 `4090` 配置档）；
+  - [runner.py](../../../experiments/evo/runner.py) · [presets.py](../../../experiments/evo/presets.py)：统一 CLI（`python -m experiments.evo <subcmd> --preset v4`）提供原生多卡 `AutoDL 2×RTX 4090` 断点续跑调度与打包（`preflight / pack / run / summary`，支持 `--gpus auto`、`--arms jelly / fish / all`、四档里程碑与 `@1280` 同代盲测横评）；
+  - [test_brain_v4.py](../../../experiments/evo/tests/test_brain_v4.py)：纯 CPU 离线回归单测（183D 统一维数、档 1 三路混合交叉与全维 DE、`milestone_cb` 回调、拓扑零退化、暗室零自激 `omit_sens == 0.0`、双机身 `dual_perm == 0.0`、原味 2D GRU 凸包有界与无补丁核验、10 项消融与打包归档校验）。
 
 ---
 
@@ -265,7 +266,7 @@ $$
 
 ### 5.3 NVRTC 纯 FP32 内核设计预算与耗时估算
 
-沿用 [celltype_v3_kernel.py](../../../experiments/celltype_graph/celltype_v3_kernel.py) 验证通过的 `v2_warp_pipe`（32-lane warp 并行感官核 + 两阶段物理流水线 + `--fmad=false` 纯 IEEE-754 FP32）：
+沿用 [celltype_v3_kernel.py](../../../experiments/evo/brains/celltype_v3_kernel.py) 验证通过的 `v2_warp_pipe`（32-lane warp 并行感官核 + 两阶段物理流水线 + `--fmad=false` 纯 IEEE-754 FP32）：
 - **SMEM 从 `160 B` 降至 `136 B`**：只需广播 1 套 34 个 float 共享 2D GRU 权重（`s_gru[34]`，不再需要双份 `2×20 = 40` 个 float，也不再按 `node_type` 做两套可塑性切换分支，只用直接读取的 `n_p4` 中的 `s_W, b_ze, b_zW`）；
 - **寄存器零新增（`+0` 每边状态变量）与本地 Stage 0 实测验证**：突触三维状态 `W_s[12]`、`e_s[12]`、`nb_pk[12]` 原地保留，2D GRU 仅多出局部临时标量 `ze, zW, re, rW, he, hW`；在本地 `RTX 4060 Ti (sm_89)` 实测探测全部 `196` 个内核（`192` rollout 对应 `144` `.cubin` + `4` `dev_wire_fused`），**`196/196` 严格 `0 B` local spill**，核心规模 $N_{\text{mid}} = 768$ 仅用 **`70–72 regs`**（优于 `<= 76 regs` 设计目标），全尺度最高 `119 regs`、最高共享内存 `19,372 B`；
 - **双 `RTX 4090` 算力预算（按每代全种群 `B_per_gen = 1,536` 实测折算）**：本地 `RTX 4060 Ti (34 SMs)` 微基准实测 `B_bench = 768, N = 768, T = 240` 单波耗时 **`46.70 ms`**，按每代真实种群评价量 `B_per_gen = 2 × 192 × 4 = 1,536`（`2.0` 波）与 `T = 7,200` 真拍推算为 **`~3.14 s/gen`**；按 SM 数比例线性折算至 `RTX 4090 (128 SMs)` 为 **`~0.83 s/gen`**，即 `12 臂 × 2,560 代` 核心演化约 **`7.11 GPU-hr`**（计入 `@1280` 同代盲测与 Top-4 扩展加试约 `7.1–8.0 GPU-hr`，**`2×RTX 4090` 并行墙钟仅约 `3.6–4.2` 小时**）。
@@ -281,14 +282,14 @@ $$
    - 实际调度 `8×RTX 4090 + 2×RTX 4090D`（共 9 个独立按量计费容器）并行跑完 `12 臂 × 2,560 代`、`@1280` 检查点盲测、10 项配对因果消融、12 段成体 `(e, W)` 审计、代表世界轨迹与 Top-4 扩展加试；单臂纯演化墙钟 `43.9–64.1 分钟`（均 `1.02–1.47 s/gen`，合计 **`40,088.7 s ≈ 11.14 GPU-h`**；两台 `4090D` 分别承担 `#5` 与 `#11`）。
    - AutoDL 账单总消耗从 `¥34.26` 至 `¥8.83` 共 **`¥25.43`**（含 `11.34 GPU-h` 计算及初始化/预检/热修复重跑/销毁费用），全部 `114` 份本地归档文件（`12 × 9` 核心运行文件 + `stage0_preflight.json` + `4` 份 `*_s0_extra_exams.json` + `celltype_v4_g4_summary.json`）均通过 SHA-256 与合法 JSON 校验并存盘于 `data/celltype-graph/v4_g4_runs/`，9 个云端实例已全部关机释放清零。
    - **归档期内排查并修复的两个工程问题**：
-     1. *`tlog.hof_ver` 张量序列化异常*：`train_v4_arm` 在 `milestones.*.hof_ver` 中缓存了 `torch.Tensor` 基因组，导致旧 `_atomic_write_json` 在 `--mode eval` 写盘时报错；已在 [celltype_v4_g4.py](../../../experiments/celltype_graph/celltype_v4_g4.py) 与 [celltype_v4_model.py](../../../experiments/celltype_graph/celltype_v4_model.py) 新增递归 `_json_sanitize` 并补充单元测试，热更新 9 容器后全部干净落盘；
-     2. *`compute_v4_gru2d_audit` 主导型偏置*：原函数解析真值表与 `reset_at_reward` 默认仅评估 `V4_TYPE_EXC` 节点参数（即便 `#1/#2` 已分化出 `95%–100% Inhib`）；现已扩展为同时输出 `Exc / Inhib` 双类解析结果（`per_type_analytical`）并自动对齐主导细胞型（`dominant_type`），同步在 [celltype_interface.py](../../../experiments/celltype_graph/celltype_interface.py) 中对称剔除灭绝 `Exc` 臂的中性参数漂移（如 `#2`）。
+     1. *`tlog.hof_ver` 张量序列化异常*：`train_v4_arm` 在 `milestones.*.hof_ver` 中缓存了 `torch.Tensor` 基因组，导致旧 `_atomic_write_json` 在 `eval` 写盘时报错；已在 [io_utils.py](../../../experiments/evo/io_utils.py) / [runner.py](../../../experiments/evo/runner.py) 与 [celltype_v4.py](../../../experiments/evo/brains/celltype_v4.py) 配备递归 `_json_sanitize` 并补充单元测试，热更新 9 容器后全部干净落盘；
+     2. *`compute_v4_gru2d_audit` 主导型偏置*：原函数解析真值表与 `reset_at_reward` 默认仅评估 `V4_TYPE_EXC` 节点参数（即便 `#1/#2` 已分化出 `95%–100% Inhib`）；现已扩展为同时输出 `Exc / Inhib` 双类解析结果（`per_type_analytical`）并自动对齐主导细胞型（`dominant_type`），同步在 [interface.py](../../../experiments/evo/dashboard/interface.py) 中对称剔除灭绝 `Exc` 臂的中性参数漂移（如 `#2`）。
 
 ---
 
 ## 7. `12 臂 × 2,560 代` 全量盲测总榜与因子主效应
 
-> 本节全部数据由 [`celltype_interface.py`](../../../experiments/celltype_graph/celltype_interface.py) 与 `data/celltype-graph/v4_g4_runs/` 真实产物直接汇总，交互式曲线、成体 `(e, W)` 轨迹及 `70` 臂跨代看板见 [**`docs/evidence/celltype-graph-v4/celltype_dashboard.html`**](../../evidence/celltype-graph-v4/celltype_dashboard.html)。
+> 本节全部数据由 [`interface.py`](../../../experiments/evo/dashboard/interface.py) 与 `data/celltype-graph/v4_g4_runs/` 真实产物直接汇总，交互式曲线、成体 `(e, W)` 轨迹及 `70` 臂跨代看板见 [**`docs/evidence/celltype-graph-v4/celltype_dashboard.html`**](../../evidence/celltype-graph-v4/celltype_dashboard.html)。
 
 ### 7.1 `12` 臂 `@1280` vs `@2560` vs `V3-MLP@1280` 完整排行榜（`EVAL 5201..5220`）
 
@@ -359,7 +360,7 @@ $$
 2. **成体 12 段 $(e, W)$ 生命周期（彻底治好 `early_freeze` 与 $10^9$ 失控）**：
    - 全场 **`8 healthy / 4 explosion / 0 early_freeze`**——彻底消除 V3 `6` 臂早衰冻结与 $1.12 \times 10^9$ 权爆；`#2 v4_jelly_bitanh_diff_gru2d` 7,200 拍全寿命保持 `|W_mid|max = 6.37, |W_mot|max = 0.64, dw_ratio = 0.38`、`#1` 运动端稳在 `|W_mot|max = 0.64`（中层存在个别高电导脉冲节点至 `566.1` 归入 `explosion`，`末段均值 = 1.360`）。全 `12` 臂无一发生 $e$ 信道爆炸（严格满足定理 1：$|e| \le 1.000$）。唯一飙到 `162,754.8` 的 `#12 fish_lif_diff` 恰好验证了设计风险第 3 条：进化主动把无硬小限的 `type5[Inhib].s_W` 推至 `778.6`（配 `W_node` 行放大触及 `exp(12)` 软顶）。
 3. **去中性化参数收敛、种群真爬坡 vs 退化发散，与高 `pmax` 假象排查**：
-   - 经 `celltype_interface.py` 对 `Exc/Inhib` 双侧对称剔除灭绝细胞中性维后，12 臂末代趋势呈 **`1 climbing (#4, ρ=+.72) / 2 converged (#2, #7) / 9 fake_plateau`**：活跃演化集中在大参数与 `gru_norm` 缓慢打磨（如 `#1 gru_norm: 12.23 → 16.25, ρ=+.87`）。
+   - 经 `interface.py` 对 `Exc/Inhib` 双侧对称剔除灭绝细胞中性维后，12 臂末代趋势呈 **`1 climbing (#4, ρ=+.72) / 2 converged (#2, #7) / 9 fake_plateau`**：活跃演化集中在大参数与 `gru_norm` 缓慢打磨（如 `#1 gru_norm: 12.23 → 16.25, ρ=+.87`）。
    - `#5 (pmax=348k / g_elite[96]=48.8)`、`#2 (pmax=131k / g_elite[91]=28,344)` 与 `#1 (pmax=2.2k / g_elite[101]=-1,726)` 暴露高 `pmax` 几乎全来自单一 **`f_wire.W1` 中性漂移维度**（`g[91], g[101]` 乘在非负 `d_tilde ∈ [0,1]` 上，致 `tanh` 隐节点 100% 饱和到 `±1`、方向导数恒零）。
    - **Jelly 真爬坡/慢熟 vs Fish 种群退化发散（实测 `gen_log` 轨迹对照 `data/celltype-graph/v4_g4_runs/*_s0_results.json`）**：
      - **Jelly 阵营全群稳步爬坡且核心规则收敛**：`#1 v4_jelly_bitanh_state_gru2d` 的 `mean_score` 从 `gen 640 (+0.1322) → gen 1280 (+0.1415) → gen 2560 (+0.1454)` 稳步走高；`#2` 从 `+0.0953 → +0.0995 → +0.1046`；`#3 v4_jelly_postanh_diff_gru2d` 从 `+0.0779 → +0.0932 → +0.0983 (gen 1920) → +0.1068` 持续慢熟；`#4 v4_jelly_postanh_state_gru2d` 从 `+0.0750 → +0.0785 → +0.0900 (gen 1920) → +0.0893`（峰值 `+0.0957 @ gen 2485`）；`#5 v4_jelly_lif_state_gru2d` 从 `+0.0836 → +0.0938 → +0.0974`。全 `6` 支 Jelly 臂（含 `#10` `0.437`）末代承担核心计算的 **Block 3（`34D` 2D GRU）种群标准差 `B3_std` 均稳定收紧在 `0.249–0.553`**（`#4 0.249`、`#5 0.425`、`#2 0.428`、`#10 0.437`、`#3 0.505`、`#1 0.553`）；
@@ -375,19 +376,20 @@ $$
 ## 10. 完整复现与看板重建命令
 
 ```powershell
-# 1. 运行 V4 与统一接口全部离线 CPU 单测
-.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/celltype_graph/tests/test_celltype_v4.py experiments/celltype_graph/tests/test_celltype_unified.py
+# 1. 运行 V4 与统一接口/看板全部离线 CPU 单测
+.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/evo/tests/test_brain_v4.py experiments/evo/tests/test_evo_dashboard.py
 
 # 2. 本地 Stage 0 五门禁预检与 AutoDL 自包含包构建
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v4_g4 --mode preflight
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v4_g4 --mode pack
+.\.venv\Scripts\python.exe -uB -m experiments.evo preflight --preset v4
+.\.venv\Scripts\python.exe -uB -m experiments.evo pack --preset v4
 
 # 3. AutoDL RTX 4090 全量运行（云端 Bash）与本地重建汇总榜单
-# python3 -uB -m experiments.celltype_graph.celltype_v4_g4 --mode run --gpus auto
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v4_g4 --mode summary
+# python3 -uB -m experiments.evo run --preset v4 --gpus auto --runs-dir data/celltype-graph/v4_g4_runs
+.\.venv\Scripts\python.exe -uB -m experiments.evo summary --preset v4 --runs-dir data/celltype-graph/v4_g4_runs
 
-# 4. 统一 CLI 查看 V4 榜单/主导型收敛状态，并重建 V0-V4 (70 臂) 通用离线交互看板
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph inspect --version v4
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_dashboard --versions all --out docs/evidence/celltype-graph-v4/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v4/celltype_v0_v4_unified_summary.json
+# 4. 统一 CLI 查看 V4 兼容规格与看板趋势状态，并重建 V0-V4 (70 臂) 通用离线交互看板
+.\.venv\Scripts\python.exe -B -m experiments.evo inspect --preset v4
+.\.venv\Scripts\python.exe -B -m experiments.evo.dashboard.interface inspect --version v4
+.\.venv\Scripts\python.exe -uB -m experiments.evo dashboard --versions v0,v1,v2,v3,v4 --out docs/evidence/celltype-graph-v4/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v4/celltype_v0_v4_unified_summary.json
 ```
 

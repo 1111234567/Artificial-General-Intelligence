@@ -1,7 +1,8 @@
 # 实验 `celltype-graph-v5`：固定具身解剖与鱼嘴前移、原味双通道内感受与自产双尺度调质、纯非负胞体 `s_W`、双型 `4-GLU` 解耦门配直出 `u_rew` 环形换边（`412D` 统一基因维 × `12` 臂 × `2,560` 代方案）
 
 > **实验代号**：`celltype-graph-v5`（专题 `06-celltype-graph` V5；`12` 臂全对称受控矩阵 `2 机身 (jelly / fish) × 3 激活 (BiTanh / PosTanh / LIF) × 2 连接体制 (static / rewire)`，全员统一 **`412D`** 基因维数、纯 2 类 `Exc / Inhib`、**感官/运动解剖端口彻底固定**、`P = 20`（`16` 外感受 + `4` 原味 `[G_food, G_food, G_poison, G_poison]` 内感受）、`N_mid = 768` 纯中层组织（零新增盒内端口）、右壁固定 `2 × 4` 普通输出神经元（`N_out = 8`：`4` 肌肉 + `4` 全局广播神经元两两均值构成 `2` 路调质 $g_0, g_1$）、恢复轻量 `G = 4` 个 3D 高斯核团（`Block 1` 20D，半局部广播取中层 $\pi$-加权群体均值 $\bar{p}^{\text{nuc}}_k$ 且 `0` 新增端口）配节点级 `W_film (4×3)`、纯非负 $w \in [0, 1]$ 与胞体单乘 $s_W$、独立 2 套 `H=4` 双线性 GLU（`2×105D`）配直出 `u_rew` 环形游标换边、$D_b \equiv 1$ 纯真拍同步闭环、连续 2D 池塘 `PondWorld-V5` $T = 7,200$ 真拍）  
-> **当前状态**：**已于 AutoDL 内蒙 B 区（`5` 台按量 RTX 4090 容器、`10+2` 波次、实耗 `¥51.65`）完成全部 `12 臂 × 2,560 代`、`@1280/@2560` 留出盲测、`13` 项配对因果消融、Top-4 扩展加试及 `V0–V5 (82 臂)` 统一看板归档**（`data/celltype-graph/v5_g4_runs/` 共 `119` 份文件、冻结汇总见 [celltype-graph-v5 证据包](../../evidence/celltype-graph-v5/README.md) 与 [V0–V5 82 臂通用看板](../../evidence/celltype-graph-v5/celltype_dashboard.html)）。源码与测试模块：[celltype_v5_pond.py](../../../experiments/celltype_graph/celltype_v5_pond.py)、[celltype_v5_model.py](../../../experiments/celltype_graph/celltype_v5_model.py)、[celltype_v5_kernel.py](../../../experiments/celltype_graph/celltype_v5_kernel.py)、[celltype_v5_g4.py](../../../experiments/celltype_graph/celltype_v5_g4.py) 与 [test_celltype_v5.py](../../../experiments/celltype_graph/tests/test_celltype_v5.py)；演化外环、参考基线与统一看板框架分别复用既有 [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)、[celltype_v3_pond.py](../../../experiments/celltype_graph/celltype_v3_pond.py)、[celltype_v4_model.py](../../../experiments/celltype_graph/celltype_v4_model.py)、[celltype_v4_kernel.py](../../../experiments/celltype_graph/celltype_v4_kernel.py)、[celltype_interface.py](../../../experiments/celltype_graph/celltype_interface.py) 与 [celltype_dashboard.py](../../../experiments/celltype_graph/celltype_dashboard.py)。
+> **架构迁入注记**：**代码已全量迁入三层正交平台 [`experiments/evo/`](../../../experiments/evo/README.md)**（`brains/` × `worlds/` × `ops/`；本专题对应预设 `--preset v5`，即 `--brain celltype_v5 --world pond_v5 --op meta4i_v3`）。  
+> **当前状态**：**已于 AutoDL 内蒙 B 区（`5` 台按量 RTX 4090 容器、`10+2` 波次、实耗 `¥51.65`）完成全部 `12 臂 × 2,560 代`、`@1280/@2560` 留出盲测、`13` 项配对因果消融、Top-4 扩展加试及 `V0–V5 (82 臂)` 统一看板归档**（`data/celltype-graph/v5_g4_runs/` 共 `119` 份文件、冻结汇总见 [celltype-graph-v5 证据包](../../evidence/celltype-graph-v5/README.md) 与 [V0–V5 82 臂通用看板](../../evidence/celltype-graph-v5/celltype_dashboard.html)）。源码与测试模块：[pond_v5.py](../../../experiments/evo/worlds/pond_v5.py)（共用 [pond_base.py](../../../experiments/evo/worlds/pond_base.py)）、[celltype_v5.py](../../../experiments/evo/brains/celltype_v5.py)（统一 412D 大脑）、[celltype_v5_kernel.py](../../../experiments/evo/brains/celltype_v5_kernel.py)（动态拼接 `worlds/pond_v5.py` 或 `worlds/pond_homeostat.py` Warp-25 CUDA 片段）、[runner.py](../../../experiments/evo/runner.py) / [presets.py](../../../experiments/evo/presets.py) 与 [test_brain_v5.py](../../../experiments/evo/tests/test_brain_v5.py)；演化外环、参考基线与统一看板框架分别复用既有 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py)（封装 [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)）、[pond_v3.py](../../../experiments/evo/worlds/pond_v3.py)、[celltype_v4.py](../../../experiments/evo/brains/celltype_v4.py)、[celltype_v4_kernel.py](../../../experiments/evo/brains/celltype_v4_kernel.py)、[interface.py](../../../experiments/evo/dashboard/interface.py) 与 [builder.py](../../../experiments/evo/dashboard/builder.py)（含模块化页 [pages_brain.py](../../../experiments/evo/dashboard/pages_brain.py) · [pages_ops.py](../../../experiments/evo/dashboard/pages_ops.py) · [pages_world.py](../../../experiments/evo/dashboard/pages_world.py)）。
 
 > [!IMPORTANT]
 > **V5 六项核心架构裁决（锁版 `412D` 方案甲规格）**：
@@ -48,16 +49,16 @@
 ## 2. 模块复用边界与文件映射（已完成落盘与 Stage 0 预检）
 
 - **严格冻结、绝不改动（保证 V0–V4 归档与纯真基准可复现）**：
-  - [celltype_v3_pond.py](../../../experiments/celltype_graph/celltype_v3_pond.py)、[celltype_v4_model.py](../../../experiments/celltype_graph/celltype_v4_model.py)、[celltype_v4_kernel.py](../../../experiments/celltype_graph/celltype_v4_kernel.py) 及 V0–V3 全部源码与已归档证据目录（含 [celltype_dashboard.html](../../evidence/celltype-graph-v4/celltype_dashboard.html)）。
-  - [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py) 中的 `run_meta4i_v3`（已原位支持 V4 三路混合细粒度杂交、`d_idx=None`、`build_stream_fn` 与里程碑回调；V5 仅需传入自定义归一化钩子或在杂交前对基因组调用 `canonicalize_v5_genome`）。
-- **核心规范与前序文档引用**：[design.md](../../design.md)、[graph-parameter-terms.md](../../graph-parameter-terms.md)、[V4 实测报告](celltype-graph-v4.md)、[V3 实测报告](celltype-graph-v3.md)、[V1 实测报告](celltype-graph-v1.md)、[experiments/celltype_graph/](../../../experiments/celltype_graph/README.md)。
-- **已按本规格落盘并通过 Stage 0 校验的 V5 模块**：
-  - [celltype_v5_pond.py](../../../experiments/celltype_graph/celltype_v5_pond.py)：实现 `PondWorldV5`（兼容别名 `PondWorld`）与 `PondV5Batch`（默认固定解剖端口 `sens_perm = id_20, inv_mot_perm = id_4`、同旋 `jelly` 与 `fish` 初始基、鱼嘴前移 $r_{\text{mouth}} = 0.14$、$r_m \in [0.64, 0.74]$、`20` 口左壁网格含 `Zone 4 = [G_food(t-1), G_food(t-1), G_poison(t-1), G_poison(t-1)]`、外环计分 `r_env = (g_food - g_poison) - e_eff` 与 `J_life`、保留 `permute_pond_v5_batch_ports` 测 `dual_perm` 及 `omit_intero / shuf_intero` 接口）；
-  - [celltype_v5_model.py](../../../experiments/celltype_graph/celltype_v5_model.py)：实现 `V5_DIM = 412` 六块编解码、`canonicalize_v5_genome`（仅对 `Block 1` 4 核团按 $\mu_x$ 升序排序并同步置换 `W1_cell[:, 3:7]`）、`G = 4` 高斯核团 + `N_tis = N_mid + 8`（中层纯组织 + 右壁 `2 × 4` 普通输出神经元，全 8 颗右壁口于 `cand32_pk` 排除 `i < 20`）、`type5` + `W_node (4×3)` (`n_dyn4`) + `W_film (4×3)` (`n_film4`)、纯非负 `w in [0, 1]` 胞体单乘 `s_W`、核团 $\pi$-加权半局部均值 $\bar{p}^{\text{nuc}}_k$（`0` 新增端口）、右壁双路均值全局调质 $(g_0, g_1)$、双型独立 `105D 4-GLU + u_rew`（含 `pre_inv + pre_edge` 提升树括号序）、`12` 臂配置、`13` 项配对因果消融及 V5 广播/双门/换边机理审计；
-  - [celltype_v5_kernel.py](../../../experiments/celltype_graph/celltype_v5_kernel.py)：纯 FP32（`--fmad=false`）片上物理+双型 `4-GLU` 解耦门+环形换边 NVRTC 内核（`N_mid = 768 => N_tis = 776, N_src = 796` 适配 **`BLOCK_THREADS = 832`**、**2 次 `__syncthreads()`**、`s_warp_semi[24][4]` 确定性归约、`840 B` 双套 `s_plast[2][105]` SMEM、`16-bit pk6[6]`、`n_dyn4` 唯一热节点常驻、全变体 `local_spill_bytes == 0` 门禁）；
-  - [celltype_v5_g4.py](../../../experiments/celltype_graph/celltype_v5_g4.py)：Stage 0 五门禁预检、AutoDL 打包与 `12 臂 × 2,560 代`（`640 / 1280 / 1920 / 2560` 四档里程碑）调度及榜单汇总 CLI；
-  - [test_celltype_v5.py](../../../experiments/celltype_graph/tests/test_celltype_v5.py)：`11` 项纯 CPU 离线回归单测（`412D` 6 块/零退化、`canonicalize_v5_genome` 幂等与非破坏性、固定解剖端口、`fish` 鱼嘴前移+初距安全证明、原味 `[G_food, G_food, G_poison, G_poison]`、核团 $\pi$-均值半局部+右壁 `2×4` 全局口、`s_to_m_shortcuts == 0`、`w in [0, 1]` 胞体 `s_W`、提升树 `4-GLU` 与 `u_rew` 环形无冲突重连、`13` 项消融回归及 `dual_perm == 0.0`）；
-  - 已向 [celltype_interface.py](../../../experiments/celltype_graph/celltype_interface.py) 与 [celltype_dashboard.py](../../../experiments/celltype_graph/celltype_dashboard.py) 完成 `"v5"` 全量实测数据注册与 V5 专属审计接入（全系列 `V0–V5` 共 `82` 臂纳入统一 CLI 与 [V0–V5 离线看板](../../evidence/celltype-graph-v5/celltype_dashboard.html)；`test_celltype_v5.py` `11` 项单测与 RTX 4060 Ti Stage 0 五门禁全过）。
+  - [pond_v3.py](../../../experiments/evo/worlds/pond_v3.py)（及共用底座 [pond_base.py](../../../experiments/evo/worlds/pond_base.py)）、[celltype_v4.py](../../../experiments/evo/brains/celltype_v4.py)、[celltype_v4_kernel.py](../../../experiments/evo/brains/celltype_v4_kernel.py) 及 V0–V3 全部源码与已归档证据目录（含 [celltype_dashboard.html](../../evidence/celltype-graph-v4/celltype_dashboard.html)）。
+  - [mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py) 中的 `run_meta4i_v3`（经 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py) 统一黑盒封装，原位支持 V4 三路混合细粒度杂交、`d_idx=None`、`build_stream_fn` 与里程碑回调；V5 仅传入自定义归一化钩子或在杂交前对基因组调用 `canonicalize_v5_genome`）。
+- **核心规范与前序文档引用**：[design.md](../../design.md)、[graph-parameter-terms.md](../../graph-parameter-terms.md)、[V4 实测报告](celltype-graph-v4.md)、[V3 实测报告](celltype-graph-v3.md)、[V1 实测报告](celltype-graph-v1.md)、[experiments/evo/](../../../experiments/evo/README.md)。
+- **已全量迁入 `experiments/evo/` 并通过 Stage 0 校验的 V5 模块**：
+  - [pond_v5.py](../../../experiments/evo/worlds/pond_v5.py)：实现 `PondWorldV5`（兼容别名 `PondWorld`）与 `PondV5Batch`（默认固定解剖端口 `sens_perm = id_20, inv_mot_perm = id_4`、同旋 `jelly` 与 `fish` 初始基、鱼嘴前移 $r_{\text{mouth}} = 0.14$、$r_m \in [0.64, 0.74]$、`20` 口左壁网格含 `Zone 4 = [G_food(t-1), G_food(t-1), G_poison(t-1), G_poison(t-1)]`、外环计分 `r_env = (g_food - g_poison) - e_eff` 与 `J_life`、保留 `permute_pond_v5_batch_ports` 测 `dual_perm` 及 `omit_intero / shuf_intero` 接口，并导出 Warp-25 CUDA 世界代码片段）。
+  - [celltype_v5.py](../../../experiments/evo/brains/celltype_v5.py)：统一 412D 大脑（同时服务 `pond_v5` 与 `pond_homeostat`），实现 `V5_DIM = 412` 六块编解码、`canonicalize_v5_genome`（仅对 `Block 1` 4 核团按 $\mu_x$ 升序排序并同步置换 `W1_cell[:, 3:7]`）、`G = 4` 高斯核团 + `N_tis = N_mid + 8`（中层纯组织 + 右壁 `2 × 4` 普通输出神经元，全 8 颗右壁口于 `cand32_pk` 排除 `i < 20`）、`type5` + `W_node (4×3)` (`n_dyn4`) + `W_film (4×3)` (`n_film4`)、纯非负 `w in [0, 1]` 胞体单乘 `s_W`、核团 $\pi$-加权半局部均值 $\bar{p}^{\text{nuc}}_k$（`0` 新增端口）、右壁双路均值全局调质 $(g_0, g_1)$、双型独立 `105D 4-GLU + u_rew`（含 `pre_inv + pre_edge` 提升树括号序）、`12` 臂配置、`13` 项配对因果消融及 V5 广播/双门/换边机理审计；
+  - [celltype_v5_kernel.py](../../../experiments/evo/brains/celltype_v5_kernel.py)：纯 FP32（`--fmad=false`）统一拼接内核，动态拼接 [pond_v5.py](../../../experiments/evo/worlds/pond_v5.py) 或 [pond_homeostat.py](../../../experiments/evo/worlds/pond_homeostat.py) Warp-25 CUDA 世界片段（`N_mid = 768 => N_tis = 776, N_src = 796` 适配 **`BLOCK_THREADS = 832`**、**2 次 `__syncthreads()`**、`s_warp_semi[24][4]` 确定性归约、`840 B` 双套 `s_plast[2][105]` SMEM、`16-bit pk6[6]`、`n_dyn4` 唯一热节点常驻、全变体 `local_spill_bytes == 0` 门禁）；
+  - [runner.py](../../../experiments/evo/runner.py) · [presets.py](../../../experiments/evo/presets.py)：统一 CLI（`python -m experiments.evo <subcmd> --preset v5`）提供 Stage 0 五门禁预检、AutoDL 打包与 `12 臂 × 2,560 代`（`640 / 1280 / 1920 / 2560` 四档里程碑）调度及榜单汇总；
+  - [test_brain_v5.py](../../../experiments/evo/tests/test_brain_v5.py)：`11` 项纯 CPU 离线回归单测（`412D` 6 块/零退化、`canonicalize_v5_genome` 幂等与非破坏性、固定解剖端口、`fish` 鱼嘴前移+初距安全证明、原味 `[G_food, G_food, G_poison, G_poison]`、核团 $\pi$-均值半局部+右壁 `2×4` 全局口、`s_to_m_shortcuts == 0`、`w in [0, 1]` 胞体 `s_W`、提升树 `4-GLU` 与 `u_rew` 环形无冲突重连、`13` 项消融回归及 `dual_perm == 0.0`，统一覆盖 V5/V5.1 双世界）；
+  - 已向 [interface.py](../../../experiments/evo/dashboard/interface.py) 与 [builder.py](../../../experiments/evo/dashboard/builder.py)（含模块化页 [pages_brain.py](../../../experiments/evo/dashboard/pages_brain.py) · [pages_ops.py](../../../experiments/evo/dashboard/pages_ops.py) · [pages_world.py](../../../experiments/evo/dashboard/pages_world.py)）完成 `"v5"` 全量实测数据注册与 V5 专属审计接入（全系列 `V0–V5` 共 `82` 臂纳入统一 CLI 与 [V0–V5 离线看板](../../evidence/celltype-graph-v5/celltype_dashboard.html)；[test_brain_v5.py](../../../experiments/evo/tests/test_brain_v5.py) `11` 项单测与 RTX 4060 Ti Stage 0 五门禁全过）。
 
 ---
 
@@ -388,7 +389,7 @@ $$
 
 ## 7. `12` 臂 × `2,560` 代全量盲测总榜、因子主效应与跨代对照
 
-> 本节全部数据由 [`celltype_interface.py`](../../../experiments/celltype_graph/celltype_interface.py) 与 `data/celltype-graph/v5_g4_runs/` 真实产物直接汇总；交互式演化曲线、12 段 `(e, w, rewire, g0, g1)` 轨迹、`4-GLU` 四门审计及 `82` 臂跨代看板见 [**`docs/evidence/celltype-graph-v5/celltype_dashboard.html`**](../../evidence/celltype-graph-v5/celltype_dashboard.html)。
+> 本节全部数据由 [`interface.py`](../../../experiments/evo/dashboard/interface.py) 与 `data/celltype-graph/v5_g4_runs/` 真实产物直接汇总；交互式演化曲线、12 段 `(e, w, rewire, g0, g1)` 轨迹、`4-GLU` 四门审计及 `82` 臂跨代看板见 [**`docs/evidence/celltype-graph-v5/celltype_dashboard.html`**](../../evidence/celltype-graph-v5/celltype_dashboard.html)。
 
 ### 7.1 `12` 臂 `@1280` vs `@2560` 完整盲测排行榜（`EVAL 5201..5220`, 零外部 `r_env`）
 
@@ -494,18 +495,19 @@ $$
 ## 10. 完整复现与 `V0–V5` 看板重建命令
 
 ```powershell
-# 1. 运行 V5 全部离线 CPU 单元测试（含 412D / 固定解剖 / 鱼嘴前移 / 原味内感受 / w in [0,1] 胞体 s_W / 4-GLU + u_rew / 13 项消融）
-.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/celltype_graph/tests/test_celltype_v5.py experiments/celltype_graph/tests/test_celltype_unified.py
+# 1. 运行 V5 全部离线 CPU 单元测试（含 412D / 固定解剖 / 鱼嘴前移 / 原味内感受 / w in [0,1] 胞体 s_W / 4-GLU + u_rew / 13 项消融与看板）
+.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/evo/tests/test_brain_v5.py experiments/evo/tests/test_evo_dashboard.py
 
 # 2. 本地 RTX 4060 Ti Stage 0 五门禁预检与 AutoDL 打包
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v5_g4 --mode preflight
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v5_g4 --mode pack
+.\.venv\Scripts\python.exe -uB -m experiments.evo preflight --preset v5
+.\.venv\Scripts\python.exe -uB -m experiments.evo pack --preset v5
 
 # 3. AutoDL RTX 4090 全量运行（云端 Bash）与本地重建榜单
-# python3 -uB -m experiments.celltype_graph.celltype_v5_g4 --mode run --gpus auto
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v5_g4 --mode summary
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph inspect --version v5
+# python3 -uB -m experiments.evo run --preset v5 --gpus auto --runs-dir data/celltype-graph/v5_g4_runs
+.\.venv\Scripts\python.exe -uB -m experiments.evo summary --preset v5 --runs-dir data/celltype-graph/v5_g4_runs
+.\.venv\Scripts\python.exe -B -m experiments.evo inspect --preset v5
+.\.venv\Scripts\python.exe -B -m experiments.evo.dashboard.interface inspect --version v5
 
 # 4. 重建 V0-V5 (82 臂) 通用离线交互曲线看板与统一冻结摘要 JSON
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_dashboard --versions all --out docs/evidence/celltype-graph-v5/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v5/celltype_v0_v5_unified_summary.json
+.\.venv\Scripts\python.exe -uB -m experiments.evo dashboard --versions v0,v1,v2,v3,v4,v5 --out docs/evidence/celltype-graph-v5/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v5/celltype_v0_v5_unified_summary.json
 ```

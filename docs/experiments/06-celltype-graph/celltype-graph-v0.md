@@ -1,6 +1,7 @@
 # 实验 `celltype-graph-v0`：去流场纯稀疏有向图、5 类极简神经元、固定器官区与三读出 12 臂对照（阶段 06 V0）
 
 > **实验代号**：`celltype-graph-v0`（新专题 `06-celltype-graph` V0；12 臂全矩阵 `a1..a6 / b1..b4 / c1..c2`，`world = ep3_a4`，`input_mode = pulse`）  
+> **架构迁入注记**：**代码已全量迁入三层正交平台 [`experiments/evo/`](../../../experiments/evo/README.md)**（`brains/` × `worlds/` × `ops/`；本专题对应预设 `--preset v0`，即 `--brain celltype_v0 --world ep3_a4 --op meta4i_v3`）。  
 > **当前状态**：**已完成完整纯 FP32 参考模型与零依赖 NVRTC CUDA 核落地、12 项离线 CPU 单测、双卡（Colab `gpu-g4` `RTX PRO 6000 Blackwell sm_120` 与本机 `RTX 4060 Ti sm_89`）Stage 0 全部 18 核 `0 B` spill 预检，以及 Colab `gpu-g4` 上 `360` 代 × `12` 臂 + Top-3 扩展加试（`mirror_a4`、`mirror_b4` SNR、`N ∈ {384, 768, 1152}` 零样本扩脑）全量盲测与本地 SHA-256 归档（`2026-12-13`）**。
 
 ---
@@ -21,18 +22,18 @@
 
 ## 2. 代码模块与文件映射
 
-本专题四份源码与单测完全独立，不修改任何历史 `mac_ns_*`、证据档案或 `pulse_game` 代码：
+本专题源码与单测已全量迁入三层正交平台 [experiments/evo/](../../../experiments/evo/README.md)，不修改任何历史 `mac_ns_*`、证据档案或 `pulse_game` 代码：
 
 | 模块定位 | 路径 | 职责说明 |
 |---|---|---|
-| **核心模型、425D 发育器、世界流与 `meta4i_v3` 驱动** | [celltype_v0_model.py](../../../experiments/celltype_graph/celltype_v0_model.py) | 实现 `425D` 七块基因组编解码、`canonicalize_nuclei_by_x`、动态 $N_{\text{mid}}$ 3D 发育（`32 选 12` 接收端入边）、5 类神经元前向与可塑性纯 FP32 参考实现、`typed / full_perm` 世界流生成、12 项配对因果消融与 `node_frac / edge_frac / ctx_zone_types / obs_zone_types` 诊断 |
-| **纯 FP32 零依赖 NVRTC CUDA 内核** | [celltype_v0_kernel.py](../../../experiments/celltype_graph/celltype_v0_kernel.py) | 零外部依赖（`ctypes` 直调 `nvrtc` + `nvcuda`）、严格 IEEE-754 FP32（`allow_tf32=False`、`--fmad=false`）、原子 SHA-256 `.cubin` 缓存、三档寄存器/L2 自适应核（支持任意 $N_{\text{mid}} \in \{192, 384, 768, 1152\}$）、强制校验 `local_spill_bytes == 0` |
-| **Colab `gpu-g4` 打包、预检与 12 臂队列编排器** | [celltype_v0_g4.py](../../../experiments/celltype_graph/celltype_v0_g4.py) | 实现 `--mode pack`、`--mode preflight`（Stage 0 六大硬门禁）、`--mode run`（12 臂断点续跑队列 + Top-3 扩展加试 `mirror_a4 / mirror_b4 SNR / N={384,768,1152}` 缩放 + 统一榜单汇总） |
-| **CPU 离线回归单测（12 项）** | [test_celltype_v0.py](../../../experiments/celltype_graph/tests/test_celltype_v0.py) | 覆盖 `425D` 维数与零退化、`canonicalize_nuclei_by_x` `0.0` 等价、5 类神经元机制与 `Inhib>=0 / Mod` 成年冻结、三套读出暗室归零与 `tax_neg005` 平移不变、`dual_perm == 0.0`、动态 $N_{\text{mid}}$ 缩放、`meta4i_v3` 仿射不变性与整块保护、配对消融回归与 G4 编排辅助 |
+| **核心模型、425D 发育器、世界流与 `meta4i_v3` 驱动** | [celltype_v0.py](../../../experiments/evo/brains/celltype_v0.py) | 实现 `425D` 七块基因组编解码、`canonicalize_nuclei_by_x`、动态 $N_{\text{mid}}$ 3D 发育（`32 选 12` 接收端入边）、5 类神经元前向与可塑性纯 FP32 参考实现、`typed / full_perm` 世界流生成（通过 [pulse_worlds.py](../../../experiments/evo/worlds/pulse_worlds.py) 与 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py) 对接正交世界与演化外环）、12 项配对因果消融与 `node_frac / edge_frac / ctx_zone_types / obs_zone_types` 诊断 |
+| **纯 FP32 零依赖 NVRTC CUDA 内核** | [celltype_v0_kernel.py](../../../experiments/evo/brains/celltype_v0_kernel.py) | 零外部依赖（`ctypes` 直调 `nvrtc` + `nvcuda`）、严格 IEEE-754 FP32（`allow_tf32=False`、`--fmad=false`）、原子 SHA-256 `.cubin` 缓存、三档寄存器/L2 自适应核（支持任意 $N_{\text{mid}} \in \{192, 384, 768, 1152\}$）、强制校验 `local_spill_bytes == 0` |
+| **统一 CLI 打包、预检与 12 臂队列编排器** | [runner.py](../../../experiments/evo/runner.py) · [presets.py](../../../experiments/evo/presets.py) | 通过 `python -m experiments.evo <subcmd> --preset v0` 实现 `pack`、`preflight`（Stage 0 六大硬门禁）、`run`（12 臂断点续跑队列 + Top-3 扩展加试 `mirror_a4 / mirror_b4 SNR / N={384,768,1152}` 缩放 + 统一榜单汇总）与 `summary` |
+| **CPU 离线回归单测（12 项）** | [test_brain_v0.py](../../../experiments/evo/tests/test_brain_v0.py) | 覆盖 `425D` 维数与零退化、`canonicalize_nuclei_by_x` `0.0` 等价、5 类神经元机制与 `Inhib>=0 / Mod` 成年冻结、三套读出暗室归零与 `tax_neg005` 平移不变、`dual_perm == 0.0`、动态 $N_{\text{mid}}$ 缩放、`meta4i_v3` 仿射不变性与整块保护、配对消融回归与统一 CLI/打包辅助 |
 
 ---
 
-## 3. 完整数学公式体系（100% 对齐 `celltype_v0_model.py` 与 `celltype_v0_kernel.py`）
+## 3. 完整数学公式体系（100% 对齐 `celltype_v0.py` 与 `celltype_v0_kernel.py`）
 
 ### 3.1 3D 盒子几何、动态 $N_{\text{mid}}$ 空间发育与器官区布局
 
@@ -277,14 +278,17 @@ $$
 
 ```powershell
 # 1. 运行本专题 12 项纯 CPU 离线回归单测
-.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/celltype_graph/tests/test_celltype_v0.py
+.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/evo/tests/test_brain_v0.py
 
 # 2. 本地 RTX 4060 Ti (sm_89) 执行 Stage 0 全量 18 核 0B spill 与 43 案对齐预检
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v0_g4 --mode preflight
+.\.venv\Scripts\python.exe -uB -m experiments.evo preflight --preset v0
 
 # 3. 打包 Colab gpu-g4 最小自包含代码包
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v0_g4 --mode pack
+.\.venv\Scripts\python.exe -uB -m experiments.evo pack --preset v0
 
-# 4. 在 Colab gpu-g4 (sm_120) 上运行完整 12 臂 360 代队列 + Top-3 扩展加试（输出落盘 data/celltype-graph/v0_g4_runs/）
-python3 -uB -m experiments.celltype_graph.celltype_v0_g4 --mode run
+# 4. 在 Colab gpu-g4 (sm_120) 上运行完整 12 臂 360 代队列 + Top-3 扩展加试（历史归档位于 data/celltype-graph/v0_g4_runs/）
+python3 -uB -m experiments.evo run --preset v0 --runs-dir data/celltype-graph/v0_g4_runs
+
+# 5. 从已有运行目录离线重算汇总榜单（亦可使用正交参数 --brain celltype_v0 --world ep3_a4 --op meta4i_v3）
+.\.venv\Scripts\python.exe -uB -m experiments.evo summary --preset v0 --runs-dir data/celltype-graph/v0_g4_runs
 ```

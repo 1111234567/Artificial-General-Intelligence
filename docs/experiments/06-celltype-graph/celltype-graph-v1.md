@@ -1,6 +1,7 @@
 # 实验 `celltype-graph-v1`：严格 Dale 正负权真分家、独立类型基础参数与三路激活平台对照（`BiTanh` / `PosTanh` / `LIF`）
 
 > **实验代号**：`celltype-graph-v1`（专题 `06-celltype-graph` V1；10 臂受控矩阵 `G1 / G2 / G3`，`world = ep3_a4`，`input_mode = pulse`，统一直接读出 `ro4_direct`）  
+> **架构迁入注记**：**代码已全量迁入三层正交平台 [`experiments/evo/`](../../../experiments/evo/README.md)**（`brains/` × `worlds/` × `ops/`；本专题对应预设 `--preset v1`，即 `--brain celltype_v1 --world ep3_a4 --op meta4i_v3`）。  
 > **当前状态**：**已完成 `455D` 零拐杖纯 FP32 模型、零溢出融合发育核 `v1_develop_wire_fused` 与双缓冲滚动核提速、12 项离线 CPU 单测、双卡（Colab `gpu-g4` `RTX PRO 6000 Blackwell sm_120` 与本机 `RTX 4060 Ti sm_89`）Stage 0 全量零溢出与对齐预检，以及 Colab `gpu-g4` 上 `360` 代 × `10` 臂 + Top-3 扩展加试（`mirror_a4`、`mirror_b4` 内部 SNR、`N ∈ {384, 768, 1152}` 零样本扩脑）全量盲测与本机 SHA-256 归档（`2026-12-14`）**。
 
 ---
@@ -24,18 +25,18 @@
 
 ## 2. 代码模块与文件映射
 
-本专题全部源码与单测统一收敛于独立包 [experiments/celltype_graph/](../../../experiments/celltype_graph/README.md)：
+本专题全部源码与单测已全量迁入三层正交平台 [experiments/evo/](../../../experiments/evo/README.md)（世界流复用 [pulse_worlds.py](../../../experiments/evo/worlds/pulse_worlds.py)，外环复用 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py)）：
 
 | 模块定位 | 路径 | 职责说明 |
 |---|---|---|
-| **V1 核心模型、455D 发育器、世界流与 `meta4i_v3` 驱动** | [celltype_v1_model.py](../../../experiments/celltype_graph/celltype_v1_model.py) | 实现 `455D` 七块拼图基因组（`5×6D` 类型独立基础参数 + `6D` 运动基础参数 + `canonicalize_nuclei_by_x`）、严格 Dale E/I 发育、`BiTanh / PosTanh / LIF` 与 `state / diff` 迹纯 FP32 参考滚动、12 项配对因果消融与活体动力学/可达性取证 |
-| **V1 纯 FP32 零依赖 NVRTC CUDA 内核** | [celltype_v1_kernel.py](../../../experiments/celltype_graph/celltype_v1_kernel.py) | 零外部依赖（`ctypes` 直调 `nvrtc` + `nvcuda`）、严格 IEEE-754 FP32（`allow_tf32=False`、`--fmad=false`）、原子 SHA-256 `.cubin` 缓存；包含融合拓扑发育核 `v1_develop_wire_fused`（warp-per-node `32-NN + 4 路 f_wire + Top-12`）与双缓冲 `v1_rollout_chunk`（支持 `NO_ABL / TWO_TYPE` 特化、无分支 5 类累加及 `BiTanh / PosTanh / LIF × state/diff × N_mid∈{192,384,768,1152}`），强制 `local_spill_bytes == 0` 门禁 |
-| **V1 Colab `gpu-g4` 打包、预检与 10 臂队列编排器** | [celltype_v1_g4.py](../../../experiments/celltype_graph/celltype_v1_g4.py) | 实现 `--mode pack`、`--mode preflight`（Stage 0 全激活模式零溢出/对齐/不变量硬门禁）、`--mode run`（10 臂断点续跑队列 + Top-3 扩展加试 `mirror_a4 / mirror_b4 SNR / N={384,768,1152}` + 统一榜单） |
-| **V1 CPU 离线回归单测** | [test_celltype_v1.py](../../../experiments/celltype_graph/tests/test_celltype_v1.py) | 覆盖 `455D` 维数/零退化/规范排序、严格 Dale 正负权约束、完整可塑局部 `Mod`、`BiTanh / PosTanh / LIF` 暗室归零与 `dual_perm == 0.0`、`tax_neg005`、差分赫布迹、动态扩脑、`meta4i_v3` 仿射不变性与 10 臂编排辅助 |
+| **V1 核心模型、455D 发育器、世界流与 `meta4i_v3` 驱动** | [celltype_v1.py](../../../experiments/evo/brains/celltype_v1.py) | 实现 `455D` 七块拼图基因组（`5×6D` 类型独立基础参数 + `6D` 运动基础参数 + `canonicalize_nuclei_by_x`）、严格 Dale E/I 发育、`BiTanh / PosTanh / LIF` 与 `state / diff` 迹纯 FP32 参考滚动、12 项配对因果消融与活体动力学/可达性取证 |
+| **V1 纯 FP32 零依赖 NVRTC CUDA 内核** | [celltype_v1_kernel.py](../../../experiments/evo/brains/celltype_v1_kernel.py) | 零外部依赖（`ctypes` 直调 `nvrtc` + `nvcuda`）、严格 IEEE-754 FP32（`allow_tf32=False`、`--fmad=false`）、原子 SHA-256 `.cubin` 缓存；包含融合拓扑发育核 `v1_develop_wire_fused`（warp-per-node `32-NN + 4 路 f_wire + Top-12`）与双缓冲 `v1_rollout_chunk`（支持 `NO_ABL / TWO_TYPE` 特化、无分支 5 类累加及 `BiTanh / PosTanh / LIF × state/diff × N_mid∈{192,384,768,1152}`），强制 `local_spill_bytes == 0` 门禁 |
+| **V1 统一 CLI 打包、预检与 10 臂队列编排器** | [runner.py](../../../experiments/evo/runner.py) · [presets.py](../../../experiments/evo/presets.py) | 通过 `python -m experiments.evo <subcmd> --preset v1` 实现 `pack`、`preflight`（Stage 0 全激活模式零溢出/对齐/不变量硬门禁）、`run`（10 臂断点续跑队列 + Top-3 扩展加试 `mirror_a4 / mirror_b4 SNR / N={384,768,1152}` + 统一榜单）与 `summary` |
+| **V1 CPU 离线回归单测** | [test_brain_v1.py](../../../experiments/evo/tests/test_brain_v1.py) | 覆盖 `455D` 维数/零退化/规范排序、严格 Dale 正负权约束、完整可塑局部 `Mod`、`BiTanh / PosTanh / LIF` 暗室归零与 `dual_perm == 0.0`、`tax_neg005`、差分赫布迹、动态扩脑、`meta4i_v3` 仿射不变性与 10 臂编排辅助 |
 
 ---
 
-## 3. 完整数学公式体系（100% 对齐 `celltype_v1_model.py` 与 `celltype_v1_kernel.py`）
+## 3. 完整数学公式体系（100% 对齐 `celltype_v1.py` 与 `celltype_v1_kernel.py`）
 
 ### 3.1 严格局部 3D 几何、5 类独立参数与 Dale 发育
 
@@ -171,7 +172,7 @@ $$
 在正式 10 臂开跑前，本版完成了四项零数值漂移提速并经双卡全门禁验证：
 - **零漂移融合发育核 `v1_develop_wire_fused`**：warp-per-node 片上位调排序 + 快速有序插入，将 `32-NN + 4 路 f_wire + Top-12` 融合进单核，并配合 `_compute_s_out_counts_fast`（消除 7M 次桶 0 原子冲突）、GPU 种子缓存与向量化重抽；在本机空载 RTX 4060 Ti 严格 A/B 下，发育耗时提速 **`21.00×`**（`154.3 -> 7.35 ms @ B=64`）；
 - **双缓冲滚动核与类型特化**：`s_h[2][N_SRC]`（`LIF` 同步双缓冲 `s_p`）将每微步 `__syncthreads()` 由 `2` 减至 `1`，叠加无分支 5 类内循环与 `NO_ABL / TWO_TYPE` 编译期特化；本机空载 A/B 实测 5 类提速 **`1.28×–1.35×`**、2 类提速 **`1.96×–2.09×`**（同时实测否决了 `384` 线程 `2 blk/SM` 方案——5 类溢出 `72–88 B`、2 类慢 `34%–72%`）；
-- **向量化 GA `dedup`**：[mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py) 以 `torch.cdist(..., compute_mode="donot_use_mm_for_euclid_dist")` 替代 Python 双重循环，4 岛去重提速 **`5.35×`** 且严保顺序等价。
+- **向量化 GA `dedup`**：[mac_ns_v9_ga.py](../../../experiments/genomic_agent/mac_ns_v9_ga.py)（经 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py) 封装接入）以 `torch.cdist(..., compute_mode="donot_use_mm_for_euclid_dist")` 替代 Python 双重循环，4 岛去重提速 **`5.35×`** 且严保顺序等价。
 
 | GPU 平台 | 零溢出检查 (`20` 滚动核 + `dev_wire_fused`) | PyTorch vs CUDA 对齐 (`max_hit / max_diff`) | 6 组合不变量（暗室 / `dual_perm` / `tax_neg005`） | 预检耗时 |
 |---|---|---|---|---|
@@ -272,14 +273,17 @@ $$
 
 ```powershell
 # 1. 运行本专题 V1 离线 CPU 回归单测（12 项）
-.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/celltype_graph/tests/test_celltype_v1.py
+.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/evo/tests/test_brain_v1.py
 
 # 2. 本地 RTX 4060 Ti (sm_89) 执行 Stage 0 全模式零溢出与对齐预检（含 dev_wire_fused）
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v1_g4 --mode preflight
+.\.venv\Scripts\python.exe -uB -m experiments.evo preflight --preset v1
 
 # 3. 打包 Colab gpu-g4 最小自包含代码包
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v1_g4 --mode pack
+.\.venv\Scripts\python.exe -uB -m experiments.evo pack --preset v1
 
-# 4. 在 Colab gpu-g4 (sm_120) 上运行完整 10 臂 360 代队列 + Top-3 扩展加试（输出落盘 data/celltype-graph/v1_g4_runs/）
-python3 -uB -m experiments.celltype_graph.celltype_v1_g4 --mode run
+# 4. 在 Colab gpu-g4 (sm_120) 上运行完整 10 臂 360 代队列 + Top-3 扩展加试（历史归档位于 data/celltype-graph/v1_g4_runs/）
+python3 -uB -m experiments.evo run --preset v1 --runs-dir data/celltype-graph/v1_g4_runs
+
+# 5. 从已有运行目录离线重算汇总榜单（亦可使用正交参数 --brain celltype_v1 --world ep3_a4 --op meta4i_v3）
+.\.venv\Scripts\python.exe -uB -m experiments.evo summary --preset v1 --runs-dir data/celltype-graph/v1_g4_runs
 ```

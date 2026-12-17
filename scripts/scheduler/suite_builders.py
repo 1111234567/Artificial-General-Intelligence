@@ -16,12 +16,14 @@ from .remote_ssh import RemoteConfig, sync_to_remote
 from .worker_runtime import _open_selected_workers
 
 DEFAULT_PYTEST_TARGETS = (
-    "experiments/celltype_graph/tests/test_celltype_v0.py",
-    "experiments/celltype_graph/tests/test_celltype_v1.py",
-    "experiments/celltype_graph/tests/test_celltype_v2.py",
-    "experiments/celltype_graph/tests/test_celltype_v3.py",
-    "experiments/celltype_graph/tests/test_celltype_v4.py",
-    "experiments/celltype_graph/tests/test_celltype_unified.py",
+    "experiments/evo/tests/test_brain_v0.py",
+    "experiments/evo/tests/test_brain_v1.py",
+    "experiments/evo/tests/test_brain_v2.py",
+    "experiments/evo/tests/test_brain_v3.py",
+    "experiments/evo/tests/test_brain_v4.py",
+    "experiments/evo/tests/test_brain_v5.py",
+    "experiments/evo/tests/test_evo_core.py",
+    "experiments/evo/tests/test_evo_dashboard.py",
     "experiments/genomic_agent/tests/test_genomic_agent.py",
     "experiments/genomic_agent/tests/test_genomic_agent_v2.py",
     "experiments/genomic_agent/tests/test_genomic_agent_v3.py",

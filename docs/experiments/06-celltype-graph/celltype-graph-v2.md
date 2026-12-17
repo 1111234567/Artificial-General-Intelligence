@@ -1,6 +1,7 @@
 # 实验 `celltype-graph-v2`：全员统一纯减法（`156D hand / 216D mlp`）、每外拍三类独立 `f_plast` 与 `3 激活 × 2 迹 × 2 可塑性` 12 臂对照
 
 > **实验代号**：`celltype-graph-v2`（专题 `06-celltype-graph` V2 终版；12 臂受控矩阵 `3 激活 × 2 迹 × 2 可塑性`，统一 `allowed_types = (Exc, Inhib)`、`port_mode = typed`、`world = ep3_a4`、`input_mode = pulse`、`ro4_direct` 直接读出）  
+> **架构迁入注记**：**代码已全量迁入三层正交平台 [`experiments/evo/`](../../../experiments/evo/README.md)**（`brains/` × `worlds/` × `ops/`；本专题对应预设 `--preset v2`，即 `--brain celltype_v2 --world ep3_a4 --op meta4i_v3`）。  
 > **当前状态**：**Colab `gpu-g4`（`RTX PRO 6000 Blackwell sm_120`）双卡 Stage 0 全 `196/196` 核 `0 B` spill 预检及全部 12 臂 × 420 代盲测 + Top-4 扩展加试已于 `2026-12-14` 全量收官**（总墙钟 `7,290 s` ≈ `2.02 h`，`56` 核心运行产物经 100% SHA-256 校验 `75e67e0e...` 归档至本机 `data/celltype-graph/v2_g4_runs/` 并已停机清零云端算力）：**#1 `v2_bitanh_diff_mlp` 创无流体全专题新高 `MIX-2400 = 0.3696`（`minEp = 0.2571`、`omit_ctx = -6.77 pp p = 2.1e-5`）**，首次在零手工公式下由纯自由 `f_plast` 自发重新演化出三因子赫布 + Oja 稳态刹车、420 代末仍陡峭爬升且成体权重 `|W_mid|max = 0.178` 极度干净收敛；同时诚实实锤三类独立 `20D f_plast` 的 $\approx 1/512$ 冷启动概率彩票（其余 5/6 `mlp` 臂未破线）以及裸单变量硬阶跃 LIF 在在线可塑性下的零宽临界刀刃（4/4 LIF 臂退避至 `56%–100%` 常亮癫痫掩体）。
 
 ---
@@ -29,18 +30,18 @@
 
 ## 2. 代码模块与文件映射
 
-本版全部源码、内核、编排器与离线单测均位于独立包 [experiments/celltype_graph/](../../../experiments/celltype_graph/README.md)：
+本版全部源码、内核、编排器与离线单测均已全量迁入三层正交平台 [experiments/evo/](../../../experiments/evo/README.md)（世界流复用 [pulse_worlds.py](../../../experiments/evo/worlds/pulse_worlds.py)，外环复用 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py)）：
 
 | 模块定位 | 路径 | 职责说明 |
 |---|---|---|
-| **V2 核心模型、`156D / 216D` 无核团发育器与 `meta4i_v3` 驱动** | [celltype_v2_model.py](../../../experiments/celltype_graph/celltype_v2_model.py) | 实现 `V2_DIM_HAND = 156`（3 块）与 `V2_DIM_MLP = 216`（6 块，含 `Block 3..5` 共 3 套独立 `20D f_plast_{exc,inhib,mot}`）双维基因组、`V2_HAND_WHOLE_BLOCKS = (1, 2)` / `V2_MLP_WHOLE_BLOCKS = (1, 2, 3, 4, 5)` 整块分块杂交、均匀 3D 盒零核团发育（产出 `node_type ∈ {0:Exc, 1:Inhib, 2:Motor}`）、全三激活统一 `u_pre = (1-lam_u)*u + z_drv`（零 `a_act`）、Dale `Inhib` 负号迹、整拍均率 `rho_bar`、无偏线性 RPE、`PLAST_HAND` / 每外拍三类独立 `PLAST_MLP`、12 臂矩阵、9 项配对消融、活体诊断（含 `always_1_frac`）与 `gen=0` LIF 存活/Goldilocks 率检查 |
-| **V2 深度优化纯 FP32 零依赖 NVRTC CUDA 内核** | [celltype_v2_kernel.py](../../../experiments/celltype_graph/celltype_v2_kernel.py) | 零外部依赖（`ctypes` 直调 `nvrtc` + `nvcuda`）、严格 IEEE-754 FP32（`allow_tf32=False`、`--fmad=false`）、原子 SHA-256 `.cubin` 缓存（`v2_celltypes_k12_fp32_v2`）；含单路融合发育核 `run_v2_develop_wire_cuda`（`get_v2_dev_wire_attrs`）与深度优化 2 类双缓冲滚动核 `run_v2_rollout_cuda`（单一 `float4` `n_p4` 加载、`edge_flags` 单 `uint32_t` 位掩码 + 纯 12-bit `pk6[6]` + 无乘号取反、线程 `0..59` 一次性协作加载 `240 B` SMEM `s_w1_pl[48] + s_w2_pl[12]` 并按 `pl_id = node_type[j]` 零分支直索引、无发散统一展开 `v2_eval_fplast`、`h_prev_j` 编译期裁剪消除 `postanh_state_mlp` 8 B 溢出晋升 `reg_mode=1`），强制全部 `192` 个滚动核变体（`120` 独立 `.cubin`，`N∈{192,384,768,1152} × 3 act × 2 trace × 2 plast × pl0/1 × no_abl0/1`）+ `4` 尺度 `dev_wire_fused` 共 `196` 核严格 `local_spill_bytes == 0` |
-| **V2 Colab `gpu-g4` 打包、Stage 0 预检与 12 臂队列编排器** | [celltype_v2_g4.py](../../../experiments/celltype_graph/celltype_v2_g4.py) | 支持 `--mode preflight`（`hand` & `mlp` 全核零溢出门禁 + `verify_v2_cuda_parity` + `preflight_verify_v2` + `gen=0` LIF 存活/Goldilocks 率硬门禁）、`--mode pack`（最小传递闭包 `celltype_v2_g4_pack.tar.gz` + `G4_LAUNCH_COMMANDS.md` + `manifest.json`）、`--mode run`（12 臂 420 代断点续跑队列 + Top-3 扩展加试 `mirror_a4 / mirror_b4 SNR / N∈{384,768,1152}`）与 `--mode summary`（离线榜单重建），全面兼容 `V2_G4_*` 环境变量与 Colab `ipykernel` |
-| **V2 CPU 离线回归单测** | [test_celltype_v2.py](../../../experiments/celltype_graph/tests/test_celltype_v2.py) | 覆盖 `156D / 216D` 双维分块与 `V2_MLP_WHOLE_BLOCKS = (1, 2, 3, 4, 5)`、精确零退化与 `W2_pl == 0` 退化 `no_plast`、`Exc / Inhib / Motor` 三套 `f_plast` 独立不串扰、零核团均匀发育与 `s_to_m==0 / s_out_min>=1`、全三激活无 `a_act` 与无 `* lam_u` 统一 RC 积分、Dale `Inhib` 负号资格迹与无偏线性 RPE、每外拍 `f_plast` 非奖励拍活跃更新/静默边精确 `0.0`、3×2×2 暗室归零与 `dual_perm == 0.0`、`tax_neg005`、9 项消融、跨 $N_{\text{mid}}$ 扩脑、`meta4i_v3` 仿射不变性及 12 臂 G4 辅助函数 |
+| **V2 核心模型、`156D / 216D` 无核团发育器与 `meta4i_v3` 驱动** | [celltype_v2.py](../../../experiments/evo/brains/celltype_v2.py) | 实现 `V2_DIM_HAND = 156`（3 块）与 `V2_DIM_MLP = 216`（6 块，含 `Block 3..5` 共 3 套独立 `20D f_plast_{exc,inhib,mot}`）双维基因组、`V2_HAND_WHOLE_BLOCKS = (1, 2)` / `V2_MLP_WHOLE_BLOCKS = (1, 2, 3, 4, 5)` 整块分块杂交、均匀 3D 盒零核团发育（产出 `node_type ∈ {0:Exc, 1:Inhib, 2:Motor}`）、全三激活统一 `u_pre = (1-lam_u)*u + z_drv`（零 `a_act`）、Dale `Inhib` 负号迹、整拍均率 `rho_bar`、无偏线性 RPE、`PLAST_HAND` / 每外拍三类独立 `PLAST_MLP`、12 臂矩阵、9 项配对消融、活体诊断（含 `always_1_frac`）与 `gen=0` LIF 存活/Goldilocks 率检查 |
+| **V2 深度优化纯 FP32 零依赖 NVRTC CUDA 内核** | [celltype_v2_kernel.py](../../../experiments/evo/brains/celltype_v2_kernel.py) | 零外部依赖（`ctypes` 直调 `nvrtc` + `nvcuda`）、严格 IEEE-754 FP32（`allow_tf32=False`、`--fmad=false`）、原子 SHA-256 `.cubin` 缓存（`v2_celltypes_k12_fp32_v2`）；含单路融合发育核 `run_v2_develop_wire_cuda`（`get_v2_dev_wire_attrs`）与深度优化 2 类双缓冲滚动核 `run_v2_rollout_cuda`（单一 `float4` `n_p4` 加载、`edge_flags` 单 `uint32_t` 位掩码 + 纯 12-bit `pk6[6]` + 无乘号取反、线程 `0..59` 一次性协作加载 `240 B` SMEM `s_w1_pl[48] + s_w2_pl[12]` 并按 `pl_id = node_type[j]` 零分支直索引、无发散统一展开 `v2_eval_fplast`、`h_prev_j` 编译期裁剪消除 `postanh_state_mlp` 8 B 溢出晋升 `reg_mode=1`），强制全部 `192` 个滚动核变体（`120` 独立 `.cubin`，`N∈{192,384,768,1152} × 3 act × 2 trace × 2 plast × pl0/1 × no_abl0/1`）+ `4` 尺度 `dev_wire_fused` 共 `196` 核严格 `local_spill_bytes == 0` |
+| **V2 统一 CLI 打包、Stage 0 预检与 12 臂队列编排器** | [runner.py](../../../experiments/evo/runner.py) · [presets.py](../../../experiments/evo/presets.py) | 通过 `python -m experiments.evo <subcmd> --preset v2` 支持 `preflight`（`hand` & `mlp` 全核零溢出门禁 + `verify_v2_cuda_parity` + `preflight_verify_v2` + `gen=0` LIF 存活/Goldilocks 率硬门禁）、`pack`（最小传递闭包 `celltype_v2_g4_pack.tar.gz` + `AUTODL_4090_LAUNCH_COMMANDS.md` + `manifest.json`）、`run`（12 臂 420 代断点续跑队列，支持 `--arms hand / mlp` 分组 + Top-3 扩展加试 `mirror_a4 / mirror_b4 SNR / N∈{384,768,1152}`）与 `summary`（离线榜单重建） |
+| **V2 CPU 离线回归单测** | [test_brain_v2.py](../../../experiments/evo/tests/test_brain_v2.py) | 覆盖 `156D / 216D` 双维分块与 `V2_MLP_WHOLE_BLOCKS = (1, 2, 3, 4, 5)`、精确零退化与 `W2_pl == 0` 退化 `no_plast`、`Exc / Inhib / Motor` 三套 `f_plast` 独立不串扰、零核团均匀发育与 `s_to_m==0 / s_out_min>=1`、全三激活无 `a_act` 与无 `* lam_u` 统一 RC 积分、Dale `Inhib` 负号资格迹与无偏线性 RPE、每外拍 `f_plast` 非奖励拍活跃更新/静默边精确 `0.0`、3×2×2 暗室归零与 `dual_perm == 0.0`、`tax_neg005`、9 项消融、跨 $N_{\text{mid}}$ 扩脑、`meta4i_v3` 仿射不变性及 12 臂统一 CLI/打包辅助函数 |
 
 ---
 
-## 3. 完整数学公式体系（100% 对齐 `celltype_v2_model.py` 与 `celltype_v2_kernel.py`）
+## 3. 完整数学公式体系（100% 对齐 `celltype_v2.py` 与 `celltype_v2_kernel.py`）
 
 ### 3.1 无核团 3D 均匀组织、直接坐标分化（`4 -> 6 -> 3`）与单条 `f_wire` Dale 发育
 
@@ -260,13 +261,13 @@ $$
 
 为让每外拍全跑三类独立 `f_plast` 在 12 臂 `420` 代满血演化中保持极高吞吐且严格维持纯 FP32（`allow_tf32=False, --fmad=false`）比特等价，我们对内核、发育、流构建与调度全链路进行了剖析与 ABBA 交错 A/B 验证（**只保留实测正提速、零漂移且 `0 B` spill 的优化，其余全部回退淘汰**）：
 
-1. **NVRTC 内核层保留优化（[celltype_v2_kernel.py](../../../experiments/celltype_graph/celltype_v2_kernel.py)，`_KERNEL_VERSION_TAG = "v2_celltypes_k12_fp32_v2"`）**：
+1. **NVRTC 内核层保留优化（[celltype_v2_kernel.py](../../../experiments/evo/brains/celltype_v2_kernel.py)，`_KERNEL_VERSION_TAG = "v2_celltypes_k12_fp32_v2"`）**：
    - **单一 16B 对齐 `float4` 加载 `n_p4` + 双缓冲 SMEM**：彻底删除 `n_p1` 与 `a_act`，合并为 `n_p4 = [lam_u, eta_w, lam_e_tick, lam_w]` 并在拍循环外预计算 `decay_u = 1 - lam_u` 与 `decay_e = 1 - lam_e_tick`；沿用每微步 `1` 次 `__syncthreads()` 双缓冲与编译期特化；
    - **`edge_flags` 单 `uint32_t` 位掩码 + 纯 12-bit `pk6[6]` + 无乘号符号翻转**：在 `REG_MODE=1` 下将 12 条边的 `TYPE_INHIB`（`bits 0..11`）与 `TYPE_EXC|TYPE_INHIB` Dale 标志（`bits 16..27`）压入单个 `uint32_t`，纯 `src_idx` 压入 `6 × uint32_t`（`ushort2`）省 6 个寄存器，并以 `if (is_inh) term = -term` 消除微步循环与 Dale 截断中的移位解包和 `sgn_r` 乘法，同时避免 `REG_MODE=0` 资格迹重复 `LDG`；
    - **`240 B` SMEM 常驻 3 套 `f_plast` + 无发散统一展开 `v2_eval_fplast`**：线程 `0..59` 一次性协作载入 `s_w1_pl[48] + s_w2_pl[12]`（按类型索引零 bank conflict），每线程循环外仅读 1 次 `pl_id = (j >= N_mid) ? 2 : node_type[b, j]`；入口对 `er == 0 && (rho_sq == 0 || wr == 0)` 零漂移剪枝，仅按 `er == 0`（4 乘捷径）与块一致 `has_L` 计算 `z0..z3` 后汇合至**单条统一展开** `((w2[0]*tanhf(z0)+w2[1]*tanhf(z1))+w2[2]*tanhf(z2))+w2[3]*tanhf(z3)`，根治混合 `LIF/PosTanh` warp 的 8 次 `tanhf()` 串行发散；
    - **编译期裁剪 `h_prev_j`（`#if PLASTIC && (TRACE_MODE == TRACE_DIFF)`）**：直接消除 `postanh_state_mlp` 在 `N = 384 / 768` 原有的 `8 B` 局部溢出，使其由 `reg_mode=2`（L2 `__ldg`）晋升为 **`reg_mode=1` 全寄存器常驻**（`72 regs, 0 B spill`，`N=384` 达 `2 blk/SM`）；
    - **双架构 `sm_89 / sm_120` 全核零溢出与单次发射**：全部 **`196` 个核**（`192` 滚动变体 / `120` 独立 `.cubin` + `4` 尺度 `dev_wire_fused`）在本机 RTX 4060 Ti（`sm_89`）与 Colab `gpu-g4`（`RTX PRO 6000 Blackwell sm_120`, CUDA 13.0）上均严格实测 **`local_spill_bytes == 0`**。其中在实机 `sm_120` Stage 0 首次探测中发现 CUDA 13.0 `ptxas` 在 `N = 1152, bt = 768` 下受 `80`-reg 上限触发 3 支 `PLAST_MLP` 核 `8 B` 局部溢出，通过在 `_select_launch_plan` 中对 `nt > 1024` 补充 `(768, 640, 512, 384)` 阶梯回退（`bt = 640` 保持 `max_iters = 2`、`max_regs = 88`、`0 B` spill）彻底根治；最终 `sm_120` 上 `N = 192: max_regs = 103, blk/sm >= 2`、`N = 384: max_regs = 72, blk/sm >= 2`、`N = 768: max_regs = 72, smem = 6384B hand / 6620B mlp / 13060B lif_mlp`、`N = 1152: max_regs = 88, smem = 19204B`、`dev_wire_fused: 72 regs, 3 blk/sm`，且 `suggest_v2_chunk_trials == 7200`（全生命周期单次发射、零中途写回）、`suggest_v2_max_eval_b == 3072 (N<=768) / 1536 (N=1152)`，整代 `B = 384 × 4 = 1536` 单波合发。
-2. **主机 / 发育 / 流构建 / 调度层保留优化（[celltype_v2_model.py](../../../experiments/celltype_graph/celltype_v2_model.py)）**：
+2. **主机 / 发育 / 流构建 / 调度层保留优化（[celltype_v2.py](../../../experiments/evo/brains/celltype_v2.py)）**：
    - **LPT 降序 `D_b` 发射排序（`eval_v2_candidates(..., sort_lpt=True)`）**：按 `g_d_ticks` 降序发射 GPU 计算再逆置换还原分数（`LPT_ON == LPT_OFF` 严格 `0.0` 比特等价），在 `sm_120` 188 SM 单波 `B=1536` 下消除 `D_b = 48` 长尾气泡；
    - **零重建流适配器 `_adapt_v9_stream_to_v2`**：复用 `meta4i_v3` 已构建的 `world_ref` 与 GPU 侧 `target/ready/phase`，仅做 4 端口 `inv_pp[:, :4]` 反置换，消除每代重复重建 `ThreeEpisodePulseJoint4World`；
    - **`develop_v2_batch` 与 `eval_v2_candidates` 深度优化**：预组装 GPU 种子模板缓存 `(pos_src, c_in, eps_w)`（上限 `512`）+ 墙面坐标缓存 + 轻量纯接线投机批重抽（`_probe_v2_wire_only`, `sched_steps=(1,2,4,8...)`）+ 批量回退重修（`_repair_missing_sensory_edges_batch`，`67` 个体 `431.5 -> 51–93 ms`）+ CPU 侧波次 `chunk_trials` 预计算与跨波延迟单次 `.cpu()` 同步。
@@ -433,21 +434,21 @@ V2 12 臂对照给出了迄今为止最干净、无混淆的物理答案：**全
 
 ```powershell
 # 1. 运行本专题 V2 离线 CPU 回归单测
-.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/celltype_graph/tests/test_celltype_v2.py
+.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/evo/tests/test_brain_v2.py
 
 # 2. 本地 RTX 4060 Ti (sm_89) 执行 Stage 0 全核零溢出（hand + mlp）、CUDA 对齐、不变量与 gen=0 LIF 存活率预检
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v2_g4 --mode preflight
+.\.venv\Scripts\python.exe -uB -m experiments.evo preflight --preset v2
 
-# 3. 打包 Colab gpu-g4 最小自包含代码包（零测试、零密钥，同时生成 G4_LAUNCH_COMMANDS.md 与 manifest.json）
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v2_g4 --mode pack
+# 3. 打包 Colab gpu-g4 最小自包含代码包（零测试、零密钥，同时生成 AUTODL_4090_LAUNCH_COMMANDS.md 与 manifest.json）
+.\.venv\Scripts\python.exe -uB -m experiments.evo pack --preset v2
 
-# 4. 在 Colab gpu-g4 (sm_120) 上运行完整 12 臂 420 代队列 + Top-3 扩展加试（输出落盘 data/celltype-graph/v2_g4_runs/）
-python3 -uB -m experiments.celltype_graph.celltype_v2_g4 --mode run
+# 4. 在 Colab gpu-g4 (sm_120) 上运行完整 12 臂 420 代队列 + Top-3 扩展加试（历史归档位于 data/celltype-graph/v2_g4_runs/）
+python3 -uB -m experiments.evo run --preset v2 --runs-dir data/celltype-graph/v2_g4_runs
 
 # 5. 双卡 G4 6+6 并行切分（G4 #1 跑 6 支 hand 臂，G4 #2 跑 6 支 mlp 臂）
-# V2_G4_ARMS="hand" python3 -uB -m experiments.celltype_graph.celltype_v2_g4 --mode run
-# V2_G4_ARMS="mlp"  python3 -uB -m experiments.celltype_graph.celltype_v2_g4 --mode run
+# python3 -uB -m experiments.evo run --preset v2 --arms hand
+# python3 -uB -m experiments.evo run --preset v2 --arms mlp
 
 # 6. 从已有运行目录离线重算并打印 12 臂统一汇总榜单（celltype_v2_g4_summary.json，纯 CPU 可运行）
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v2_g4 --mode summary
+.\.venv\Scripts\python.exe -uB -m experiments.evo summary --preset v2 --runs-dir data/celltype-graph/v2_g4_runs
 ```

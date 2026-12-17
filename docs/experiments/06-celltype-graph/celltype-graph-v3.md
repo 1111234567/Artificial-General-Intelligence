@@ -1,7 +1,8 @@
 # 实验 `celltype-graph-v3`：去微拍纯真拍（$D_b \equiv 1$）、连续肌肉闭环 2D 池塘小世界（`PondWorld`）与 `2 机身 × 3 激活 × 2 迹 × 2 可塑性` 24 臂全量实测
 
 > **实验代号**：`celltype-graph-v3`（专题 `06-celltype-graph` V3 终版；24 臂全对称受控矩阵 `2 机身 (jelly / fish) × 3 激活 (BiTanh / PosTanh / LIF) × 2 迹 (diff / state) × 2 可塑性 (hand / mlp)`，统一纯 2 类 `Exc / Inhib`、`port_mode = typed`、`P = 16`、`A = 4` 无特权普通神经元肌力直读、$D_b \equiv 1$ 纯真拍同步闭环、全寿命 $T = 7,200$ 真拍 = 3 宏观季节 + 惯性无速度感官 + 周期平滑浓雾）  
-> **当前状态**：**全量 24 臂 × `1,280` 代 blind-eval + Top-4 扩展加试 + 基因/成体权重/动趋向性深度审计已于 `2026-12-15` 正式收官**。纯 FP32 优化核（`v3_pond_k12_fp32_v2_warp_pipe`，严格 `--fmad=false`）在本地 `RTX 4060 Ti`、Colab `gpu-g4` 与 AutoDL `RTX 4090` 均通过全 **`388/388` 核 `0 B` spill** Stage 0 硬门禁（24 臂 PyTorch/CUDA 逐拍等价 `<= 2.04e-6`）；Colab `gpu-g4` 首批抢先跑完 7 支 `jelly` 臂并停机止损后，于 AutoDL `2×RTX 4090` 双卡并行 `3 h 39 min` 全量跑完 **24 臂 × 1,280 代 + 10 项消融 + 24 轨迹 + Top-4 加试**（实花 `¥15.72`，实例已关机释放清零）。全部 `134` 文件经 SHA-256 校验归档至 `data/celltype-graph/v3_g4_runs/`，全系列（V0–V3 共 `58` 臂）已由 [**统一接口 `celltype_interface.py`**](../../../experiments/celltype_graph/celltype_interface.py) 与 [**离线交互曲线看板 `celltype_dashboard.html`**](../../evidence/celltype-graph-v1/celltype_dashboard.html) 统一封装呈现。
+> **架构迁入注记**：**代码已全量迁入三层正交平台 [`experiments/evo/`](../../../experiments/evo/README.md)**（`brains/` × `worlds/` × `ops/`；本专题对应预设 `--preset v3`，即 `--brain celltype_v3 --world pond_v3 --op meta4i_v3`）。  
+> **当前状态**：**全量 24 臂 × `1,280` 代 blind-eval + Top-4 扩展加试 + 基因/成体权重/动趋向性深度审计已于 `2026-12-15` 正式收官**。纯 FP32 优化核（`v3_pond_k12_fp32_v2_warp_pipe`，严格 `--fmad=false`）在本地 `RTX 4060 Ti`、Colab `gpu-g4` 与 AutoDL `RTX 4090` 均通过全 **`388/388` 核 `0 B` spill** Stage 0 硬门禁（24 臂 PyTorch/CUDA 逐拍等价 `<= 2.04e-6`）；Colab `gpu-g4` 首批抢先跑完 7 支 `jelly` 臂并停机止损后，于 AutoDL `2×RTX 4090` 双卡并行 `3 h 39 min` 全量跑完 **24 臂 × 1,280 代 + 10 项消融 + 24 轨迹 + Top-4 加试**（实花 `¥15.72`，实例已关机释放清零）。全部 `134` 文件经 SHA-256 校验归档至 `data/celltype-graph/v3_g4_runs/`，全系列（V0–V3 共 `58` 臂）已由 [**统一接口 `interface.py`**](../../../experiments/evo/dashboard/interface.py) 与 [**模块化看板 `builder.py`**](../../../experiments/evo/dashboard/builder.py)（输出 [**离线交互曲线看板 `celltype_dashboard.html`**](../../evidence/celltype-graph-v1/celltype_dashboard.html)）统一封装呈现。
 
 > [!IMPORTANT]
 > **V3 定型五项结构裁决与全量盲测核心结论**：
@@ -33,16 +34,16 @@
 
 ## 2. 源码模块、统一接口与证据文件映射
 
-全部 V3 源码、纯 FP32 优化核、编排器、统一接口与通用交互看板均位于独立包 [experiments/celltype_graph/](../../../experiments/celltype_graph/README.md)，严格遵循 [design.md](../../design.md) 七条死规矩与零外部依赖原则：
+全部 V3 源码、纯 FP32 优化核、统一 CLI 编排器、统一接口与模块化交互看板均已全量迁入三层正交平台 [experiments/evo/](../../../experiments/evo/README.md)（外环复用 [meta4i_v3.py](../../../experiments/evo/ops/meta4i_v3.py)），严格遵循 [design.md](../../design.md) 七条死规矩与零外部依赖原则：
 
 | 模块定位 | 文件链接 | 职责说明与实测规格 |
 |---|---|---|
-| **V3 连续 2D 池塘物理参考引擎** | [celltype_v3_pond.py](../../../experiments/celltype_graph/celltype_v3_pond.py) | 纯 FP32（`allow_tf32=False`）PyTorch 参考实现 `PondWorld`：`jelly`（全向推力）与 `fish`（各向异性水阻 + 偏航力矩 + 第一视角感官）双机身 ODE、软弹性边界 + 兜底反射、6 斑块（3A + 3B）$C^1$ 紧支四次摄食/消耗守恒核与宽嗅羽传感、确定性 SplitMix32 计数型 RNG 远端平滑再生、无标签 3 宏观季节波形与 4 口平滑季节环境通道、周期平滑浓雾包络、规范逻辑序 `dual_perm == 0.0` 读出、反演孪生对称检具与三类执行器（`(-1,1) / [0,1) / {0,1}`）参考基线控制器 |
-| **V3 核心模型、`150D / 210D` 发育器与 `meta4i_v3` 驱动** | [celltype_v3_model.py](../../../experiments/celltype_graph/celltype_v3_model.py) | 对标 [celltype_v2_model.py](../../../experiments/celltype_graph/celltype_v2_model.py)：实现 `V3_DIM_HAND = 150`（3 块，整块 `(1, 2)`）与 `V3_DIM_MLP = 210`（4 块，共享基底 + `Exc / Inhib` 2 套零中心微幅残差统一归入整块 `Block 3`，整块 `(1, 2, 3)`）、去除 `log_d_ticks` / `mot5` / `Δf_plast_mot` / `p_j=2`、均匀 3D 盒零核团统一发育（全部 $N_{\text{tis}}$ 节点含右壁运动口同等 `g_cell` 2 类 Dale 分化）、全脑零 `j >= N_mid` 分支统一三激活 RC 方程、统一资格迹与首拍初始化实时线性 RPE、24 臂矩阵、10 项配对因果消融、12 段成体权重/动趋向性/`f_plast` 原点雅可比审计，以及以 **`d_idx=None` + `build_stream_fn`** 回调对接 `run_meta4i_v3` |
-| **V3 纯 FP32 片上物理融合 NVRTC CUDA 内核** | [celltype_v3_kernel.py](../../../experiments/celltype_graph/celltype_v3_kernel.py) | 零外部依赖纯 FP32（`allow_tf32=False`, `--fmad=false`）NVRTC 内核（终版 `_KERNEL_VERSION_TAG = "v3_pond_k12_fp32_v2_warp_pipe"`）：在全 `388` 核 `0 B` spill 前提下新增 32-lane warp 并行感官核 `v3_compute_sensory_warp`、两阶段流水线物理核（Stage 1 动力学预推与神经 Phase C 并发 + Stage 2 规范序再生）、$O(1)$ `v3_u_season_fast` 与 16B `float4` SMEM `s_w1_pl_v4 / s_w2_pl_v4`，`n768` 全员 `72 regs`，RTX 4060 Ti 实测较初版提速 `hand 2.09×–2.21×`、`mlp 1.48×–1.82×` |
-| **V3 GPU 打包、Stage 0 预检与 24 臂编排器** | [celltype_v3_g4.py](../../../experiments/celltype_graph/celltype_v3_g4.py) | `--mode preflight`（`388` 核零溢出 + 24 组合逐拍等价 + 全不变量 + 池塘参考天花板 + `gen=0` LIF 存活门禁）、`--mode pack`、`--mode run`（支持 `V3_G4_ARMS="jelly" / "fish" / "all"` 双卡 12+12 并行断点续跑 + Top-4 扩脑/跨机身/延寿/损伤加试 + 轨迹归档）与 `--mode summary` |
-| **V0–V3 统一接口与通用离线交互曲线看板** | [celltype_interface.py](../../../experiments/celltype_graph/celltype_interface.py) · [celltype_dashboard.py](../../../experiments/celltype_graph/celltype_dashboard.py) | 统一封装 `V0 / V1 / V2 / V3` 共 `58` 臂运行时接口、运行归档归一化读取器、去中性化参数趋势审计、成体 $W(t)$ 分型与池塘动趋向性提取；一键生成零外链交互看板 [celltype_dashboard.html](../../evidence/celltype-graph-v1/celltype_dashboard.html) 与冻结统一汇总 JSON [celltype_v0_v3_unified_summary.json](../../evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json) |
-| **V3 & 统一接口 CPU 离线回归单测** | [test_celltype_v3.py](../../../experiments/celltype_graph/tests/test_celltype_v3.py) · [test_celltype_unified.py](../../../experiments/celltype_graph/tests/test_celltype_unified.py) | 分别覆盖 V3 模型/池塘 `9` 项全套单测（150D/210D、无特权运动神经元、双机身反演零均值、`dual_perm==0.0`、`tax_neg005`、SplitMix32 一致性与 10 消融）及 V0–V3 统一接口/趋势审计/看板生成 `5` 项单测 |
+| **V3 连续 2D 池塘物理参考引擎** | [pond_v3.py](../../../experiments/evo/worlds/pond_v3.py) · [pond_base.py](../../../experiments/evo/worlds/pond_base.py) | 纯 FP32（`allow_tf32=False`）PyTorch 参考实现 `PondWorld`（共用底层数学与 SplitMix32 底座 `pond_base.py`）：`jelly`（全向推力）与 `fish`（各向异性水阻 + 偏航力矩 + 第一视角感官）双机身 ODE、软弹性边界 + 兜底反射、6 斑块（3A + 3B）$C^1$ 紧支四次摄食/消耗守恒核与宽嗅羽传感、确定性 SplitMix32 计数型 RNG 远端平滑再生、无标签 3 宏观季节波形与 4 口平滑季节环境通道、周期平滑浓雾包络、规范逻辑序 `dual_perm == 0.0` 读出、反演孪生对称检具与三类执行器（`(-1,1) / [0,1) / {0,1}`）参考基线控制器 |
+| **V3 核心模型、`150D / 210D` 发育器与 `meta4i_v3` 驱动** | [celltype_v3.py](../../../experiments/evo/brains/celltype_v3.py) | 对标 [celltype_v2.py](../../../experiments/evo/brains/celltype_v2.py)：实现 `V3_DIM_HAND = 150`（3 块，整块 `(1, 2)`）与 `V3_DIM_MLP = 210`（4 块，共享基底 + `Exc / Inhib` 2 套零中心微幅残差统一归入整块 `Block 3`，整块 `(1, 2, 3)`）、去除 `log_d_ticks` / `mot5` / `Δf_plast_mot` / `p_j=2`、均匀 3D 盒零核团统一发育（全部 $N_{\text{tis}}$ 节点含右壁运动口同等 `g_cell` 2 类 Dale 分化）、全脑零 `j >= N_mid` 分支统一三激活 RC 方程、统一资格迹与首拍初始化实时线性 RPE、24 臂矩阵、10 项配对因果消融、12 段成体权重/动趋向性/`f_plast` 原点雅可比审计，以及以 **`d_idx=None` + `build_stream_fn`** 回调对接 `run_meta4i_v3` |
+| **V3 纯 FP32 片上物理融合 NVRTC CUDA 内核** | [celltype_v3_kernel.py](../../../experiments/evo/brains/celltype_v3_kernel.py) | 零外部依赖纯 FP32（`allow_tf32=False`, `--fmad=false`）NVRTC 内核（终版 `_KERNEL_VERSION_TAG = "v3_pond_k12_fp32_v2_warp_pipe"`）：在全 `388` 核 `0 B` spill 前提下新增 32-lane warp 并行感官核 `v3_compute_sensory_warp`、两阶段流水线物理核（Stage 1 动力学预推与神经 Phase C 并发 + Stage 2 规范序再生）、$O(1)$ `v3_u_season_fast` 与 16B `float4` SMEM `s_w1_pl_v4 / s_w2_pl_v4`，`n768` 全员 `72 regs`，RTX 4060 Ti 实测较初版提速 `hand 2.09×–2.21×`、`mlp 1.48×–1.82×` |
+| **V3 统一 CLI 打包、Stage 0 预检与 24 臂编排器** | [runner.py](../../../experiments/evo/runner.py) · [presets.py](../../../experiments/evo/presets.py) | 通过 `python -m experiments.evo <subcmd> --preset v3` 支持 `preflight`（`388` 核零溢出 + 24 组合逐拍等价 + 全不变量 + 池塘参考天花板 + `gen=0` LIF 存活门禁）、`pack`、`run`（支持 `--arms jelly / fish / all` 双卡 12+12 并行断点续跑 + Top-4 扩脑/跨机身/延寿/损伤加试 + 轨迹归档）与 `summary` |
+| **统一接口与模块化离线交互曲线看板** | [interface.py](../../../experiments/evo/dashboard/interface.py) · [builder.py](../../../experiments/evo/dashboard/builder.py) | 统一封装 `V0–V5.1`（原 `V0–V3` 共 `58` 臂已纳入统一注册表）运行时接口、运行归档归一化读取器、去中性化参数趋势审计、成体 $W(t)$ 分型与池塘动趋向性提取；并经模块化页面（[pages_brain.py](../../../experiments/evo/dashboard/pages_brain.py) · [pages_ops.py](../../../experiments/evo/dashboard/pages_ops.py) · [pages_world.py](../../../experiments/evo/dashboard/pages_world.py)）一键生成零外链交互看板 [celltype_dashboard.html](../../evidence/celltype-graph-v1/celltype_dashboard.html) 与冻结统一汇总 JSON [celltype_v0_v3_unified_summary.json](../../evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json) |
+| **V3 & 统一看板 CPU 离线回归单测** | [test_brain_v3.py](../../../experiments/evo/tests/test_brain_v3.py) · [test_evo_dashboard.py](../../../experiments/evo/tests/test_evo_dashboard.py) | 分别覆盖 V3 模型/池塘 `9` 项全套单测（150D/210D、无特权运动神经元、双机身反演零均值、`dual_perm==0.0`、`tax_neg005`、SplitMix32 一致性与 10 消融）及统一接口/趋势审计/模块化看板生成 `7` 项单测（含原 V0–V3 `5` 项核心回归） |
 
 ---
 
@@ -618,7 +619,7 @@ $$
 
 #### 1. 片上 `PondWorld` 融合滚动核（`run_v3_rollout_cuda`）实现与实测优化规格
 
-严格继承 [celltype_v2_kernel.py](../../../experiments/celltype_graph/celltype_v2_kernel.py) 的零依赖纯 FP32（`allow_tf32=False, --fmad=false`、禁用 `--use_fast_math`）与全寄存器常驻骨架（默认 $N_{\text{mid}} = 768 \implies N_{\text{tis}} = 772, \text{bt} = 800, \text{reg\_mode} = 1$；$N_{\text{mid}} = 1152$ 沿用 `(768, 640, 512, 384)` 阶梯回退），并因运动神经元彻底去特权而使**整个神经热循环（前向 RC、三激活、资格迹、可塑性）实现 100% 零 `j >= N_mid` 分支**。最终线上收官采用优化核 **`_KERNEL_VERSION_TAG = "v3_pond_k12_fp32_v2_warp_pipe"`**：
+严格继承 [celltype_v2_kernel.py](../../../experiments/evo/brains/celltype_v2_kernel.py) 的零依赖纯 FP32（`allow_tf32=False, --fmad=false`、禁用 `--use_fast_math`）与全寄存器常驻骨架（默认 $N_{\text{mid}} = 768 \implies N_{\text{tis}} = 772, \text{bt} = 800, \text{reg\_mode} = 1$；$N_{\text{mid}} = 1152$ 沿用 `(768, 640, 512, 384)` 阶梯回退），并因运动神经元彻底去特权而使**整个神经热循环（前向 RC、三激活、资格迹、可塑性）实现 100% 零 `j >= N_mid` 分支**。最终线上收官采用优化核 **`_KERNEL_VERSION_TAG = "v3_pond_k12_fp32_v2_warp_pipe"`**：
 
 - **SMEM 占用（`1 block = 1 organism`）**：
   - 神经网络双缓冲激活 `s_h[2][N_SRC]`（$N_{\text{mid}} = 768 \implies 6,304\text{ B}$；`LIF` 另加 `s_p[2][N_SRC]`）；
@@ -641,7 +642,7 @@ $$
 
 ## 6. 24 臂 × 1,280 代全量盲测、Top-4 加试与三重深度审计
 
-> 本节全部数值由 [`celltype_interface.py`](../../../experiments/celltype_graph/celltype_interface.py) 从本机 `data/celltype-graph/v3_g4_runs/` 真实产物直接导出核验；全量交互曲线、成体 12 段曲线与 24 臂 2D 池塘回放见 [**`celltype_dashboard.html`**](../../evidence/celltype-graph-v1/celltype_dashboard.html)。
+> 本节全部数值由 [`interface.py`](../../../experiments/evo/dashboard/interface.py) 从本机 `data/celltype-graph/v3_g4_runs/` 真实产物直接导出核验；全量交互曲线、成体 12 段曲线与 24 臂 2D 池塘回放见 [**`celltype_dashboard.html`**](../../evidence/celltype-graph-v1/celltype_dashboard.html)。
 
 ### 6.1 全对称 24 臂 `1,280` 代留出盲测总榜单（`EVAL 5201..5220`, $T = 7,200$）
 
@@ -723,21 +724,22 @@ $$
 ## 7. 精确复现、统一接口与通用曲线看板命令
 
 ```powershell
-# 1. 运行 V3 + V0-V3 统一接口全部 CPU 离线回归单测（14 项）
-.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/celltype_graph/tests/test_celltype_v3.py experiments/celltype_graph/tests/test_celltype_unified.py
+# 1. 运行 V3 + 统一接口与看板全部 CPU 离线回归单测（9 + 7 = 16 项）
+.\.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -q experiments/evo/tests/test_brain_v3.py experiments/evo/tests/test_evo_dashboard.py
 
 # 2. 本地 RTX 4060 Ti (sm_89) 执行 Stage 0 硬门禁（388/388 核 0 B spill + 24 组合逐拍等价 + 物理不变量 + gen=0 LIF 存活）
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v3_g4 --mode preflight
+.\.venv\Scripts\python.exe -uB -m experiments.evo preflight --preset v3
 
 # 3. 打包 GPU 自包含运行包（零测试、零密钥）与运行 24 臂 × 1,280 代队列（支持双卡 jelly/fish 切分）
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_v3_g4 --mode pack
-# 单卡全量：python3 -uB -m experiments.celltype_graph.celltype_v3_g4 --mode run
-# 双卡并行：V3_G4_ARMS="jelly" ... --mode run  &  V3_G4_ARMS="fish" ... --mode run
+.\.venv\Scripts\python.exe -uB -m experiments.evo pack --preset v3
+# 单卡全量：python3 -uB -m experiments.evo run --preset v3 --runs-dir data/celltype-graph/v3_g4_runs
+# 双卡并行：python3 -uB -m experiments.evo run --preset v3 --arms jelly & python3 -uB -m experiments.evo run --preset v3 --arms fish
 
-# 4. 通过统一接口查看全系列 (V0-V3) 臂清单、收敛状态与成体机制审计（纯 CPU）
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph list --version all
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph inspect --version v3
+# 4. 通过统一 CLI 与看板接口查看全系列清单、V3 兼容性、收敛状态与成体机制审计（纯 CPU）
+.\.venv\Scripts\python.exe -B -m experiments.evo list
+.\.venv\Scripts\python.exe -B -m experiments.evo inspect --preset v3
+.\.venv\Scripts\python.exe -B -m experiments.evo.dashboard.interface inspect --version v3
 
-# 5. 一键从归档目录重算 V0-V3 通用离线交互曲线看板与冻结统一汇总 JSON（零外链 CDN）
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_dashboard --out docs/evidence/celltype-graph-v1/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json
+# 5. 一键从归档目录重算通用离线交互曲线看板与冻结统一汇总 JSON（零外链 CDN）
+.\.venv\Scripts\python.exe -uB -m experiments.evo dashboard --versions v0,v1,v2,v3 --out docs/evidence/celltype-graph-v1/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json
 ```

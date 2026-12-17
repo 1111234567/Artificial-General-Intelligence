@@ -8,7 +8,7 @@
 > - [**V0（`12` 臂 `5` 类细胞 + 固定器官区 + 三读出）**：`celltype-graph-v0.md`](../../experiments/06-celltype-graph/celltype-graph-v0.md)
 
 > **核心归档产物**：
-> - **统一接口与看板源码**：[`celltype_interface.py`](../../../experiments/celltype_graph/celltype_interface.py)（全版本 `v0/v1/v2/v3/v4` 注册表、运行调度器、对称 `Exc/Inhib` 去中性化参数趋势审计、V4 主导型 `gru2d_audit` 补全与轨迹运动学提取）、[`celltype_dashboard.py`](../../../experiments/celltype_graph/celltype_dashboard.py)（零外部 CDN 单文件交互看板生成器，含 `e(t)` 双状态生命期切换与原味 2D GRU 四门分位数审计卡片）、[`__init__.py`](../../../experiments/celltype_graph/__init__.py) · [`__main__.py`](../../../experiments/celltype_graph/__main__.py)、[`test_celltype_unified.py`](../../../experiments/celltype_graph/tests/test_celltype_unified.py)；
+> - **统一接口与看板源码**：[`dashboard/interface.py`](../../../experiments/evo/dashboard/interface.py)（全版本 `v0/v1/v2/v3/v4` 注册表、运行调度器、对称 `Exc/Inhib` 去中性化参数趋势审计、V4 主导型 `gru2d_audit` 补全与轨迹运动学提取）、[`dashboard/builder.py`](../../../experiments/evo/dashboard/builder.py)（零外部 CDN 单文件交互看板生成器，含 `e(t)` 双状态生命期切换与原味 2D GRU 四门分位数审计卡片，及模块化页面 [`pages_brain.py`](../../../experiments/evo/dashboard/pages_brain.py) · [`pages_ops.py`](../../../experiments/evo/dashboard/pages_ops.py) · [`pages_world.py`](../../../experiments/evo/dashboard/pages_world.py)）、[`__init__.py`](../../../experiments/evo/__init__.py) · [`__main__.py`](../../../experiments/evo/__main__.py)、[`test_evo_dashboard.py`](../../../experiments/evo/tests/test_evo_dashboard.py)；
 > - **通用离线交互式曲线看板**：[**`celltype_dashboard.html`**](celltype_dashboard.html)（`5,310,044` 字节，SHA-256 `891eebcd47b3e17cdd02cdbaec57235066ebcfe9093ab9fa70e0d50d06e1ed2e`，覆盖 V0 `12` + V1 `10` + V2 `12` + V3 `24` + V4 `12` 共 **`70` 臂**，统一跨代布局与格式，默认进入最新 `V4` 视图，内含多代切换与跨代总览、演化适应度/分组基因物理参数双联动曲线、对称去中性化后半程收敛审计、全版本活体解剖 & V3/V4 `12` 段成体 `(e(t), W(t))` 生命周期、严格配对因果消融热力图、V2/V3 `f_plast` 原点雅可比对比、V4 34D 原味 2D GRU 主导型四门 `[p10/med/p90]` 审计、Top-K 扩展加试以及 V3/V4 `PondWorld` 2D 池塘轨迹交互回放与动趋向性速度表）；
 > - **冻结统一汇总 JSON**：[**`celltype_v0_v4_unified_summary.json`**](celltype_v0_v4_unified_summary.json)（`710,514` 字节，SHA-256 `951cf33ba9cf33d53b5b1f1b805a14b124c5ea0581d57456a4610addbefb1cb0`）。
 
@@ -29,12 +29,12 @@
 ## 二、离线重建与本地查看命令
 
 ```powershell
-# 查看全部已注册版本与 70 个实验臂元数据
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph list --version all
+# 查看全部已注册大脑、世界、优化器与预设元数据
+.\.venv\Scripts\python.exe -B -m experiments.evo list
 
-# 在终端检查 V4 排行榜、对称去中性化后半程收敛状态与成体 (e, W) 分型
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph inspect --version v4
+# 在终端检查 V4 预设规格与兼容信息
+.\.venv\Scripts\python.exe -B -m experiments.evo inspect --preset v4
 
 # 从 data/celltype-graph/ 重建 V0-V4 70 臂统一离线曲线看板与冻结摘要 JSON
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_dashboard --versions all --out docs/evidence/celltype-graph-v4/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v4/celltype_v0_v4_unified_summary.json
+.\.venv\Scripts\python.exe -uB -m experiments.evo dashboard --versions v0,v1,v2,v3,v4 --out docs/evidence/celltype-graph-v4/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v4/celltype_v0_v4_unified_summary.json
 ```

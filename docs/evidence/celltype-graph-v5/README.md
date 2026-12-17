@@ -9,7 +9,7 @@
 > - [**V0（`12` 臂 `5` 类细胞 + 固定器官区 + 三读出）**：`celltype-graph-v0.md`](../../experiments/06-celltype-graph/celltype-graph-v0.md)
 
 > **核心归档产物**：
-> - **统一接口与看板源码**：[`celltype_interface.py`](../../../experiments/celltype_graph/celltype_interface.py)（全版本 `v0/v1/v2/v3/v4/v5` 共 `82` 臂注册表、V5 灭绝细胞型 `glu4_inhib_norm/glu4_exc_norm/glu4_norm` 对称去中性化 Spearman $\rho$ 审计、`shuf_rew / shuf_intero` 自适应因果统计与 V5 `4-GLU`/广播审计提取）、[`celltype_dashboard.py`](../../../experiments/celltype_graph/celltype_dashboard.py)（零外部 CDN 单文件交互看板生成器，含 `static/rewire` 拓扑筛选、`ShufIn / ZeroG` 概览、双型 `4-GLU` 范数拆分、`rewire_cnt` 计数缩写、`g0~r` 峰值互相关与 `active_pos_frac` / `g0` / `g1` 12 段成体生命周期切换）、[`__init__.py`](../../../experiments/celltype_graph/__init__.py) · [`__main__.py`](../../../experiments/celltype_graph/__main__.py)、[`test_celltype_unified.py`](../../../experiments/celltype_graph/tests/test_celltype_unified.py)；
+> - **统一接口与看板源码**：[`dashboard/interface.py`](../../../experiments/evo/dashboard/interface.py)（全版本 `v0/v1/v2/v3/v4/v5` 共 `82` 臂注册表、V5 灭绝细胞型 `glu4_inhib_norm/glu4_exc_norm/glu4_norm` 对称去中性化 Spearman $\rho$ 审计、`shuf_rew / shuf_intero` 自适应因果统计与 V5 `4-GLU`/广播审计提取）、[`dashboard/builder.py`](../../../experiments/evo/dashboard/builder.py)（零外部 CDN 单文件交互看板生成器，含 `static/rewire` 拓扑筛选、`ShufIn / ZeroG` 概览、双型 `4-GLU` 范数拆分、`rewire_cnt` 计数缩写、`g0~r` 峰值互相关与 `active_pos_frac` / `g0` / `g1` 12 段成体生命周期切换，及模块化页面 [`pages_brain.py`](../../../experiments/evo/dashboard/pages_brain.py) · [`pages_ops.py`](../../../experiments/evo/dashboard/pages_ops.py) · [`pages_world.py`](../../../experiments/evo/dashboard/pages_world.py)）、[`__init__.py`](../../../experiments/evo/__init__.py) · [`__main__.py`](../../../experiments/evo/__main__.py)、[`test_evo_dashboard.py`](../../../experiments/evo/tests/test_evo_dashboard.py)；
 > - **V0–V5 通用离线交互式曲线看板**：[**`celltype_dashboard.html`**](celltype_dashboard.html)（`7,688,309` 字节，SHA-256 `7712f0ca8f63cbda83a67a11dc84164bc1b0475a66565bdf828143c9b4042cfe`，覆盖 V0 `12` + V1 `10` + V2 `12` + V3 `24` + V4 `12` + V5 `12` 共 **`82` 臂**，默认进入最新 `V5` 视图，内含多代切换与 `V0–V5` 跨代总览、演化适应度/分组基因物理参数双联动曲线、对称去中性化后半程收敛审计、全版本活体解剖 & `12` 段成体 `(e, w, rewire, g0, g1)` 生命周期、V5 `13` 项配对因果消融热力图、`4-GLU` 与核团广播解码表、Top-4 扩展加试以及 `PondWorld-V5` 2D 池塘轨迹交互回放与动趋向性速度表）；
 > - **冻结统一汇总 JSON**：[**`celltype_v0_v5_unified_summary.json`**](celltype_v0_v5_unified_summary.json)（`1,082,855` 字节，SHA-256 `9e3aac6f43f92075e87716b67ffba11caae0307ebb2854bc577711b9c84ff270`）。
 
@@ -33,12 +33,12 @@
 ## 二、离线重建与本地查看命令
 
 ```powershell
-# 查看全部已注册版本与 82 个实验臂元数据
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph list --version all
+# 查看全部已注册大脑、世界、优化器与预设元数据
+.\.venv\Scripts\python.exe -B -m experiments.evo list
 
-# 在终端检查 V5 排行榜、去中性化后半程收敛状态与成体 (e, w) 分型
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph inspect --version v5
+# 在终端检查 V5 预设规格与兼容信息
+.\.venv\Scripts\python.exe -B -m experiments.evo inspect --preset v5
 
 # 从 data/celltype-graph/ 重建 V0-V5 82 臂统一离线曲线看板与冻结摘要 JSON
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_dashboard --versions all --out docs/evidence/celltype-graph-v5/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v5/celltype_v0_v5_unified_summary.json
+.\.venv\Scripts\python.exe -uB -m experiments.evo dashboard --versions v0,v1,v2,v3,v4,v5 --out docs/evidence/celltype-graph-v5/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v5/celltype_v0_v5_unified_summary.json
 ```

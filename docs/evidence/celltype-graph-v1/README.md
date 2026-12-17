@@ -7,7 +7,7 @@
 > - [**V0（`12` 臂 `5` 类细胞 + 固定器官区 + 三读出）**：`celltype-graph-v0.md`](../../experiments/06-celltype-graph/celltype-graph-v0.md)
 
 > **核心归档产物**：
-> - **统一接口与看板源码**：[`celltype_interface.py`](../../../experiments/celltype_graph/celltype_interface.py)（全版本 `v0/v1/v2/v3` 注册表、运行调度器、去中性化参数趋势审计与轨迹运动学提取）、[`celltype_dashboard.py`](../../../experiments/celltype_graph/celltype_dashboard.py)（零外部 CDN 单文件交互看板生成器）、[`__init__.py`](../../../experiments/celltype_graph/__init__.py) · [`__main__.py`](../../../experiments/celltype_graph/__main__.py)、[`test_celltype_unified.py`](../../../experiments/celltype_graph/tests/test_celltype_unified.py)；
+> - **统一接口与看板源码**：[`dashboard/interface.py`](../../../experiments/evo/dashboard/interface.py)（全版本 `v0/v1/v2/v3` 注册表、运行调度器、去中性化参数趋势审计与轨迹运动学提取）、[`dashboard/builder.py`](../../../experiments/evo/dashboard/builder.py)（零外部 CDN 单文件交互看板生成器，及模块化页面 [`pages_brain.py`](../../../experiments/evo/dashboard/pages_brain.py) · [`pages_ops.py`](../../../experiments/evo/dashboard/pages_ops.py) · [`pages_world.py`](../../../experiments/evo/dashboard/pages_world.py)）、[`__init__.py`](../../../experiments/evo/__init__.py) · [`__main__.py`](../../../experiments/evo/__main__.py)、[`test_evo_dashboard.py`](../../../experiments/evo/tests/test_evo_dashboard.py)；
 > - **通用离线交互式曲线看板**：[**`celltype_dashboard.html`**](celltype_dashboard.html)（`3,252,396` 字节，SHA-256 `5b6952e7e4702beacbdb86c0a887c7172c6dbaeb3124de9b86f5e86950350f63`，覆盖 V0 `12` + V1 `10` + V2 `12` + V3 `24` 共 **`58` 臂**，统一跨代布局与格式，内含多代切换、演化适应度/分组基因物理参数双联动曲线、去中性化后半程收敛审计、全版本活体解剖 & V3 `12` 段成体权重 $W(t)$ 生命周期、严格配对因果消融热力图、V2/V3 `f_plast` 原点雅可比对比、Top-K 扩展加试以及 V3 `24` 臂 `PondWorld` 2D 池塘轨迹交互回放与动趋向性速度表）；
 > - **冻结统一汇总 JSON**：[**`celltype_v0_v3_unified_summary.json`**](celltype_v0_v3_unified_summary.json)（`499,403` 字节，SHA-256 `b851a0e6d36ae2f92beada573b50a94f2407f5478265a356ab10c17ad7668b9b`）。
 
@@ -27,12 +27,12 @@
 ## 二、离线重建与本地查看命令
 
 ```powershell
-# 查看全部已注册版本与 58 个实验臂元数据
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph list --version all
+# 查看全部已注册大脑、世界、优化器与预设元数据
+.\.venv\Scripts\python.exe -B -m experiments.evo list
 
-# 在终端检查任意版本（如 v3）的排行榜、后半程收敛状态与成体 W(t) 机制分类
-.\.venv\Scripts\python.exe -B -m experiments.celltype_graph inspect --version v3
+# 在终端检查任意版本（如 v3）的预设规格与兼容信息
+.\.venv\Scripts\python.exe -B -m experiments.evo inspect --preset v3
 
 # 从 data/celltype-graph/ 重建统一离线曲线看板与冻结摘要 JSON
-.\.venv\Scripts\python.exe -uB -m experiments.celltype_graph.celltype_dashboard --out docs/evidence/celltype-graph-v1/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json
+.\.venv\Scripts\python.exe -uB -m experiments.evo dashboard --versions v0,v1,v2,v3 --out docs/evidence/celltype-graph-v1/celltype_dashboard.html --summary-out docs/evidence/celltype-graph-v1/celltype_v0_v3_unified_summary.json
 ```
