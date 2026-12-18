@@ -104,3 +104,24 @@ python3 -B thetrybe_lab/t4_vascular_router.py --mode parity --world ep3_a4
 # 2) 一键正式并发运行 T4 × ep3_a4 3 种子（360 代 × 7,200 拍，自动断点续跑与 20 盲测全消融）
 python3 -B thetrybe_lab/run_t4_suite.py --mode train --worlds ep3_a4 --seeds 0,1,2 --jobs auto --resume --out-dir thetrybe_lab/runs_t4
 ```
+
+---
+
+## 五、`T5`（[t5_chemfield_brain.py](t5_chemfield_brain.py) · 227D · 3D 双通道反应-扩散化学波 × 连续具身游鱼）
+
+吸取 `T4` 在 `ep3_a4`（离散试次微拍）与主仓 `V5.2`（`412D` 冻结脑 × `pond_satiety` × `ga_spatial`）的双向经验，推出真正大版本跃迁 **`T5`（方案 A）**：
+1. **舞台升级至无外部奖赏 `pond_satiety` 连续游鱼闭环（$D_b \equiv 1$、`T=7,200`、与 V5.2 同台正面对决）**：彻底砍掉微拍 $D_b$ 与特权 `argmax` 马达，右壁 4 颗普通神经元直接驱动 `[前, 后, 左, 右]` 推力与转向，环境不再算好净奖赏 `r_env` 硬灌大脑。
+2. **独创“3D 双通道反应-扩散体液波场”（替代笨重 NS 流体与会塌缩的 4 高斯核团）**：`8×8×8` Neumann 反射盒内双通道化学浓度场 `C_0, C_1` 各自演化独立衰减率 $\gamma_k \in (0.50, 0.995)$ 与稳定扩散率 $D_k \in (0, 0.16) < 1/6$，辅以逐神经元 RMS 自校准 `c_rms -> tanh(c / sqrt(c_rms + 1e-6))`，既形成物理连续旁分泌局部波与全局体液慢波，又从数学上封死 T4 中流速被拧零的退化路径。
+3. **紧凑 `227D` 共享基底 `4-GLU` 解耦 `(f, i)` 门控**：有界突触状态 $(e \in [-1, 1], w \in [0, 1])$ 永不权爆，`s_W` 限幅 $[0.15, 6.05]$ 防止抑制型被关成零增益开关。
+4. **纯 FP32 NVRTC CUDA 核 + 双屏离线试验台**：[t5_nvrtc_kernel.py](t5_nvrtc_kernel.py) 单 Block 融合 1 神经元/线程 + 512 体素扩散 + 物理 Warp，强制 `0B spill`；[build_t5_workbench.py](build_t5_workbench.py) 生成左屏 2D 池塘 + 右屏 3D 鱼脑化学波实时联动看板 [workbench/t5_workbench.html](workbench/t5_workbench.html)。
+
+```bash
+# 1) 纯 FP32 CUDA 核 16 项等价预检 + 1-gen 测速（需 GPU）
+python3 -B thetrybe_lab/t5_chemfield_brain.py --mode parity
+
+# 2) 一键运行 T5 (LIF + PosTanh 双臂 × 5,120 代 × pond_satiety × 15 项消融 + 扩脑/延寿/损伤加试)
+python3 -B thetrybe_lab/run_t5_suite.py --mode train --arms lif,postanh --seeds 0 --gens 5120 --resume --out-dir thetrybe_lab/runs_t5
+
+# 3) 重建 T5 双屏离线可视化试验台（读取 runs_t5/）
+python3 -B thetrybe_lab/build_t5_workbench.py --runs-dir thetrybe_lab/runs_t5
+```
