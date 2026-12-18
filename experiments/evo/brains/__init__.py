@@ -15,6 +15,8 @@ _BRAIN_MODULES: tuple[str, ...] = (
     "celltype_v4",
     "celltype_v5",
     "legacy_fluid",
+    "celltype_v6",
+    "celltype_v61",
 )
 
 _loaded_entries: list[BrainEntry] = []
@@ -50,6 +52,12 @@ _BRAIN_ALIASES: dict[str, str] = {
     "celltype_v51": "celltype_v5",
     "celltype_v5_model": "celltype_v5",
     "celltype_v51_model": "celltype_v5",
+    "v6": "celltype_v6",
+    "celltype_v6_model": "celltype_v6",
+    "v61": "celltype_v61",
+    "v6.1": "celltype_v61",
+    "v6_1": "celltype_v61",
+    "celltype_v61_model": "celltype_v61",
 }
 
 

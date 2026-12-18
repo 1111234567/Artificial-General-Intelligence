@@ -51,6 +51,8 @@ from experiments.evo.presets import (
     DEFAULT_SCALE_MIDS,
     V51_ABLATION_KEYS,
     V52_ABLATION_KEYS,
+    V6_ABLATION_KEYS,
+    V61_ABLATION_KEYS,
     PresetSpec,
     get_preset,
     list_presets,
@@ -373,13 +375,29 @@ def _resolve_entry_module_rel(entry_obj: Any, repo_root: Path) -> list[str]:
     mod = getattr(entry_obj, "__module__", None)
     if mod:
         candidates.append(str(mod))
-    for attr in ("train_arm", "evaluate_full", "build_stream", "run_fn"):
+    for attr in (
+        "train_arm",
+        "evaluate_full",
+        "build_stream",
+        "run_fn",
+        "preflight_fn",
+        "run_extra_exams",
+        "summarize_fn",
+    ):
         fn = getattr(entry_obj, attr, None)
         if fn is not None and getattr(fn, "__module__", None):
             candidates.append(str(fn.__module__))
     extra = getattr(entry_obj, "extra", None)
     if isinstance(extra, dict) and extra.get("source_module"):
         candidates.append(str(extra["source_module"]))
+
+    pack_files = getattr(entry_obj, "pack_files", ()) or ()
+    for pf in pack_files:
+        pf_clean = str(pf).replace("\\", "/")
+        if not pf_clean or _is_excluded_pack_path(pf_clean):
+            continue
+        if (repo_root / pf_clean).is_file():
+            rels.append(pf_clean)
 
     for m_name in candidates:
         for p in _resolve_module_file(m_name, repo_root):
@@ -652,7 +670,20 @@ def pack_bundle(
     is_v52 = (preset is not None and preset.preset_id == "v52") or (
         eff_brain == "celltype_v5" and eff_world == "pond_satiety" and eff_op == "ga_spatial"
     )
-    uses_pack_subdir = is_v51 or is_v52
+    is_v6 = (preset is not None and preset.preset_id == "v6") or (
+        eff_brain == "celltype_v6" or eff_world == "pond_v6" or eff_op == "ga_spatial_v6"
+    )
+    is_v61 = (preset is not None and preset.preset_id == "v61") or (
+        eff_brain == "celltype_v61" or eff_world == "pond_v61" or eff_op == "ga_spatial_v61"
+    )
+    uses_pack_subdir = (
+        is_v51
+        or is_v52
+        or is_v6
+        or is_v61
+        or (preset is not None and getattr(preset, "eval_layout", "flat") == "subdir")
+        or bool(getattr(b_ent, "pack_files", ()))
+    )
     eff_arms = list(arms) if arms is not None else (list(preset.default_arms) if preset else [b_ent.default_arm])
     eff_evo_gens = int(evo_gens if evo_gens is not None else (preset.evo_gens if preset else 360))
     eff_n_pop = int(n_pop if n_pop is not None else (preset.n_pop if preset else 192))
@@ -672,6 +703,7 @@ def pack_bundle(
         brain_id=eff_brain,
         world_id=eff_world,
         op_id=eff_op,
+        extra_files=tuple(getattr(b_ent, "pack_files", ()) or ()),
     )
     assert_no_secrets_in_files(root, all_rel)
 
@@ -688,7 +720,16 @@ def pack_bundle(
         )
         if uses_pack_subdir:
             pack_dir = base_out / "pack"
-            default_tar = "celltype_v52_bundle.tar.gz" if is_v52 else "celltype_v51_bundle.tar.gz"
+            if is_v52:
+                default_tar = "celltype_v52_bundle.tar.gz"
+            elif is_v61:
+                default_tar = "celltype_v61_bundle.tar.gz"
+            elif is_v6:
+                default_tar = "celltype_v6_bundle.tar.gz"
+            elif is_v51:
+                default_tar = "celltype_v51_bundle.tar.gz"
+            else:
+                default_tar = f"evo_{eff_brain}_{eff_world}_bundle.tar.gz"
             tar_name = preset.pack_tar_name if preset else default_tar
             tar_out = pack_dir / tar_name
         else:
@@ -709,13 +750,38 @@ def pack_bundle(
             bundle_pid = preset.preset_id if preset else "v52"
             bundle_schema = "celltype_v52_g4_pack_manifest_v1"
             sh_filename = "run_v52_autodl.sh"
-        else:
+        elif is_v61:
+            try:
+                from experiments.evo.ops.ga_spatial_v61 import resolve_v61_spatial_grid
+
+                r_g, c_g = resolve_v61_spatial_grid(eff_n_pop)
+            except (ModuleNotFoundError, ImportError):
+                r_g, c_g = (6, max(1, int(eff_n_pop) // 6)) if int(eff_n_pop) % 6 == 0 else (1, int(eff_n_pop))
+            bundle_pid = preset.preset_id if preset else "v61"
+            bundle_schema = "celltype_v61_pack_manifest_v1"
+            sh_filename = "run_v61_autodl.sh"
+        elif is_v6:
+            try:
+                from experiments.evo.ops.ga_spatial_v6 import resolve_v6_spatial_grid
+
+                r_g, c_g = resolve_v6_spatial_grid(eff_n_pop)
+            except (ModuleNotFoundError, ImportError):
+                r_g, c_g = 16, max(1, int(eff_n_pop) // 16)
+            bundle_pid = preset.preset_id if preset else "v6"
+            bundle_schema = "celltype_v6_pack_manifest_v1"
+            sh_filename = "run_v6_autodl.sh"
+        elif is_v51:
             from experiments.evo.ops.ga_natural import resolve_torus_grid
 
             r_g, c_g = resolve_torus_grid(eff_n_pop)
             bundle_pid = preset.preset_id if preset else "v51"
             bundle_schema = "celltype_v51_g4_pack_manifest_v1"
             sh_filename = "run_v51_autodl.sh"
+        else:
+            bundle_pid = preset.preset_id if preset else eff_brain
+            bundle_schema = f"{bundle_pid}_pack_manifest_v1"
+            sh_filename = f"run_{bundle_pid}_autodl.sh"
+            r_g, c_g = 1, int(eff_n_pop)
 
         sh_text = _render_autodl_sh(
             preset_id=bundle_pid,
@@ -1019,7 +1085,7 @@ def resolve_target(
     else:
         eff_arms = [b_ent.default_arm]
 
-    if body and preset is not None and preset.preset_id in ("v3", "v4", "v5", "v51", "v52") and eff_brain_id == preset.brain_id:
+    if body and preset is not None and preset.preset_id in ("v3", "v4", "v5", "v51", "v52", "v6", "v61") and eff_brain_id == preset.brain_id:
         for arm in eff_arms:
             if arm in preset.arms and parse_arm_body(preset.preset_id, arm) != body:
                 raise ValueError(
@@ -1339,6 +1405,24 @@ def run_preflight(
         r_g, c_g = resolve_spatial_grid(target.n_pop)
         result["spatial_grid"] = [int(r_g), int(c_g)]
         result["grid_shape"] = [int(r_g), int(c_g)]
+    elif target.op_id == "ga_spatial_v6":
+        try:
+            from experiments.evo.ops.ga_spatial_v6 import resolve_v6_spatial_grid
+
+            r_g, c_g = resolve_v6_spatial_grid(target.n_pop)
+            result["spatial_grid"] = [int(r_g), int(c_g)]
+            result["grid_shape"] = [int(r_g), int(c_g)]
+        except (ModuleNotFoundError, ImportError) as exc:
+            result["spatial_grid_skipped"] = f"ga_spatial_v6 unavailable: {exc}"
+    elif target.op_id == "ga_spatial_v61":
+        try:
+            from experiments.evo.ops.ga_spatial_v61 import resolve_v61_spatial_grid
+
+            r_g, c_g = resolve_v61_spatial_grid(target.n_pop)
+            result["spatial_grid"] = [int(r_g), int(c_g)]
+            result["grid_shape"] = [int(r_g), int(c_g)]
+        except (ModuleNotFoundError, ImportError) as exc:
+            result["spatial_grid_skipped"] = f"ga_spatial_v61 unavailable: {exc}"
 
     if validate_only:
         result["passed"] = True
@@ -1350,7 +1434,42 @@ def run_preflight(
         raise RuntimeError("CUDA GPU is required for kernel/parity preflight (use --validate-only on CPU)")
 
     device = torch.device("cuda")
-    if target.brain_id == "celltype_v0":
+    preflight_fn = getattr(target.brain_entry, "preflight_fn", None)
+    if preflight_fn is not None:
+        pf_out = _call_with_supported_kwargs(
+            preflight_fn,
+            target=target,
+            world_id=target.world_id,
+            world_entry=target.world_entry,
+            op_id=target.op_id,
+            arm=target.arms[0] if target.arms else None,
+            n_pop=target.n_pop,
+            n_mid=n_mid,
+            n_ticks=n_ticks,
+            gpu_profile=gpu_profile,
+            device=device,
+            verbose=verbose,
+        )
+        if isinstance(pf_out, dict):
+            for top_k in ("pond_baselines", "world_baselines", "gen0_lif_survival", "benchmark"):
+                if top_k in pf_out:
+                    result[top_k] = pf_out[top_k]
+            if target.brain_id == "celltype_v61":
+                for v61_k in (
+                    "gates",
+                    "diamond_topology",
+                    "world_sens_diff",
+                    "all_zero_spill",
+                    "all_parity_ok",
+                    "all_wddm_under_1s",
+                    "cand_multi_gpu_max_diff",
+                ):
+                    if v61_k in pf_out:
+                        result[v61_k] = pf_out[v61_k]
+            result["details"] = pf_out.get("details", pf_out)
+        else:
+            result["details"] = pf_out
+    elif target.brain_id == "celltype_v0":
         from experiments.evo.brains import celltype_v0, celltype_v0_kernel
 
         pf = _call_with_supported_kwargs(
@@ -1552,7 +1671,11 @@ def _is_v52_target(target: ResolvedTarget) -> bool:
 
 
 def _uses_subdir_eval_layout(target: ResolvedTarget) -> bool:
-    return _is_v51_target(target) or _is_v52_target(target)
+    if target.preset is not None and getattr(target.preset, "eval_layout", "") == "subdir":
+        return True
+    if _is_v51_target(target) or _is_v52_target(target):
+        return True
+    return target.preset_id in ("v6", "v61") or target.world_id in ("pond_homeostat", "pond_satiety", "pond_v6", "pond_v61")
 
 
 def _compact_milestone_item(item: Any) -> Any:
@@ -1568,10 +1691,38 @@ def _compact_milestone_item(item: Any) -> Any:
     return out
 
 
+def _flatten_train_log_dict(tlog: dict[str, Any]) -> dict[str, Any]:
+    """Flatten nested ``meta['tlog']`` / ``meta['op_meta']`` wrappers (e.g. ``train_v6_arm``) safely."""
+    inner_tlog = tlog.get("tlog") if isinstance(tlog.get("tlog"), dict) else None
+    op_meta = tlog.get("op_meta") if isinstance(tlog.get("op_meta"), dict) else None
+    if inner_tlog is None and op_meta is None:
+        return tlog
+    flat: dict[str, Any] = {}
+    if op_meta is not None:
+        flat.update(op_meta)
+    if inner_tlog is not None:
+        flat.update(inner_tlog)
+    for k, v in tlog.items():
+        if k in ("tlog", "op_meta", "final_pop", "final_scores"):
+            continue
+        if v is not None or k not in flat:
+            flat[k] = v
+    if flat.get("train_sec") is None and tlog.get("train_wall_sec") is not None:
+        flat["train_sec"] = tlog["train_wall_sec"]
+    if flat.get("mean_sec_per_gen") is None and flat.get("train_sec") is not None:
+        gens_v = flat.get("evo_gens")
+        if gens_v is not None and int(gens_v) > 0:
+            flat["mean_sec_per_gen"] = float(flat["train_sec"]) / float(int(gens_v))
+    if flat.get("final_val_dev_score") is None and tlog.get("best_val_dev_score") is not None:
+        flat["final_val_dev_score"] = tlog["best_val_dev_score"]
+    return flat
+
+
 def _compact_train_log_summary(tlog: Any) -> dict[str, Any]:
     """Strip giant trajectory/per-gen arrays from a train log while preserving key scalar diagnostics."""
     if not isinstance(tlog, dict):
         return {"log": _json_sanitize(tlog)}
+    tlog = _flatten_train_log_dict(tlog)
     gl = tlog.get("gen_log") if isinstance(tlog.get("gen_log"), list) else []
     last_g = gl[-1] if gl and isinstance(gl[-1], dict) else {}
 
@@ -1605,7 +1756,7 @@ def _compact_train_log_summary(tlog: Any) -> dict[str, Any]:
     else:
         compact_ms = []
 
-    arm_name = str(tlog.get("v52_arm") or tlog.get("v51_arm") or tlog.get("v5_arm") or tlog.get("arm") or "unknown")
+    arm_name = str(tlog.get("v61_arm") or tlog.get("v6_arm") or tlog.get("v52_arm") or tlog.get("v51_arm") or tlog.get("v5_arm") or tlog.get("arm") or "unknown")
     pop_mean_val = _pick(tlog.get("pop_mean"), tlog.get("final_pop_mean"), last_g.get("pop_mean"))
     beat_cnt_val = _pick(tlog.get("beat_cnt"), tlog.get("final_beat_cnt"), last_g.get("beat_cnt"))
     max_age_val = _pick(tlog.get("max_age"), tlog.get("final_max_age"), last_g.get("max_age"))
@@ -1836,7 +1987,26 @@ def _run_v52_gen0_lif_survival_smoke(
     )
 
 
-def _run_train_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, args: argparse.Namespace) -> dict[str, Any]:
+def _resolve_eval_devices_kw(
+    args: argparse.Namespace,
+    eval_devices: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    raw = eval_devices if eval_devices is not None else getattr(args, "eval_devices", None)
+    if raw is None:
+        return {}
+    devs = [str(d) for d in raw if str(d)]
+    return {"eval_devices": devs} if devs else {}
+
+
+def _run_train_task(
+    target: ResolvedTarget,
+    arm: str,
+    seed: int,
+    gpu_idx: int,
+    args: argparse.Namespace,
+    *,
+    eval_devices: Sequence[str] | None = None,
+) -> dict[str, Any]:
     import torch
 
     device = torch.device(f"cuda:{gpu_idx}") if torch.cuda.is_available() else torch.device("cpu")
@@ -1844,6 +2014,7 @@ def _run_train_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, a
     chunk_raw = getattr(args, "chunk_trials", None)
     eff_chunk = int(chunk_raw) if chunk_raw is not None and int(chunk_raw) > 0 else None
     gpu_profile = str(getattr(args, "gpu_profile", "auto") or "auto")
+    dev_kw = _resolve_eval_devices_kw(args, eval_devices)
 
     if _uses_subdir_eval_layout(target):
         ckpt_p = target.runs_dir / "checkpoints" / f"{arm}_s{seed}.pt"
@@ -1874,9 +2045,11 @@ def _run_train_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, a
             resume=not force,
             gpu_profile=gpu_profile,
             device=device,
+            **dev_kw,
         )
         g_cpu = genome.detach().cpu()
-        tlog_d = tlog if isinstance(tlog, dict) else {"log": tlog}
+        raw_tlog_d = tlog if isinstance(tlog, dict) else {"log": tlog}
+        tlog_d = _flatten_train_log_dict(raw_tlog_d)
         ckpt_meta = {
             "arm": arm,
             "train_seed": int(seed),
@@ -1922,6 +2095,7 @@ def _run_train_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, a
         state_out=state_p,
         resume_from=resume_p,
         resume=not force,
+        **dev_kw,
     )
     g_cpu = genome.detach().cpu()
     _atomic_torch_save(
@@ -1960,7 +2134,15 @@ def _load_ckpt_genome(ck: Any, ckpt_p: Path) -> Any:
     return raw_g
 
 
-def _run_eval_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, args: argparse.Namespace) -> dict[str, Any]:
+def _run_eval_task(
+    target: ResolvedTarget,
+    arm: str,
+    seed: int,
+    gpu_idx: int,
+    args: argparse.Namespace,
+    *,
+    eval_devices: Sequence[str] | None = None,
+) -> dict[str, Any]:
     import torch
 
     device = torch.device(f"cuda:{gpu_idx}") if torch.cuda.is_available() else torch.device("cpu")
@@ -1968,6 +2150,7 @@ def _run_eval_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, ar
     chunk_raw = getattr(args, "chunk_trials", None)
     eff_chunk = int(chunk_raw) if chunk_raw is not None and int(chunk_raw) > 0 else None
     gpu_profile = str(getattr(args, "gpu_profile", "auto") or "auto")
+    dev_kw = _resolve_eval_devices_kw(args, eval_devices)
 
     if _uses_subdir_eval_layout(target):
         ckpt_dir = target.runs_dir / "checkpoints"
@@ -1997,6 +2180,7 @@ def _run_eval_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, ar
                     gpu_profile=gpu_profile,
                     verify_world_baselines=False,
                     device=device,
+                    **dev_kw,
                 )
                 _atomic_write_json(
                     ms_out,
@@ -2029,6 +2213,7 @@ def _run_eval_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, ar
                 gpu_profile=gpu_profile,
                 verify_world_baselines=True,
                 device=device,
+                **dev_kw,
             )
             payload: dict[str, Any] = {
                 "arm": arm,
@@ -2099,6 +2284,7 @@ def _run_eval_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, ar
             "chunk_trials": eff_chunk,
             "gpu_profile": gpu_profile,
             "device": device,
+            **dev_kw,
         }
         res = _call_with_supported_kwargs(target.brain_entry.evaluate_full, **eval_kwargs)
         doc: dict[str, Any] = {
@@ -2148,6 +2334,7 @@ def _run_eval_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, ar
             chunk_trials=eff_chunk,
             gpu_profile=gpu_profile,
             device=device,
+            **dev_kw,
         )
         ms_res_d = dict(ms_res) if isinstance(ms_res, dict) else {}
         ms_entry: dict[str, Any] = {
@@ -2173,7 +2360,15 @@ def _run_eval_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, ar
     return {"arm": arm, "seed": seed, "status": ("evaluated" if did_eval else "skipped"), "path": str(res_p)}
 
 
-def _run_extra_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, args: argparse.Namespace) -> dict[str, Any]:
+def _run_extra_task(
+    target: ResolvedTarget,
+    arm: str,
+    seed: int,
+    gpu_idx: int,
+    args: argparse.Namespace,
+    *,
+    eval_devices: Sequence[str] | None = None,
+) -> dict[str, Any]:
     import torch
 
     device = torch.device(f"cuda:{gpu_idx}") if torch.cuda.is_available() else torch.device("cpu")
@@ -2181,6 +2376,7 @@ def _run_extra_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, a
     chunk_raw = getattr(args, "chunk_trials", None)
     eff_chunk = int(chunk_raw) if chunk_raw is not None and int(chunk_raw) > 0 else None
     gpu_profile = str(getattr(args, "gpu_profile", "auto") or "auto")
+    dev_kw = _resolve_eval_devices_kw(args, eval_devices)
 
     if _uses_subdir_eval_layout(target):
         ckpt_p = target.runs_dir / "checkpoints" / f"{arm}_s{seed}.pt"
@@ -2200,33 +2396,37 @@ def _run_extra_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, a
         "celltype_v3": ("experiments.evo.brains.celltype_v3", "run_v3_extra_exams"),
         "celltype_v4": ("experiments.evo.brains.celltype_v4", "run_v4_extra_exams"),
         "celltype_v5": ("experiments.evo.brains.celltype_v5", "run_v5_extra_exams"),
+        "celltype_v61": ("experiments.evo.brains.celltype_v61", "run_v61_extra_exams"),
     }
-    mod_spec = extra_fn_map.get(target.brain_id)
-    if mod_spec is not None:
-        mod = importlib.import_module(mod_spec[0])
-        extra_fn = getattr(mod, mod_spec[1], None)
-        if extra_fn is not None:
-            ex = _call_with_supported_kwargs(
-                extra_fn,
-                genome=genome,
-                arm=arm,
-                world_id=target.world_id,
-                world_tag=target.world_id,
-                seed_tag=int(seed),
-                eval_reps=eff_extra_reps,
-                n_mid=target.n_mid,
-                era_len=target.era_len,
-                total_ticks=target.total_ticks,
-                long_ticks=target.long_ticks,
-                lesion_frac=target.lesion_frac,
-                scale_mids=tuple(target.scale_mids),
-                chunk_trials=eff_chunk,
-                gpu_profile=gpu_profile,
-                device=device,
-            )
-            payload = {"arm": arm, "seed": int(seed), "ckpt_path": str(ckpt_p), **dict(ex)}
-            _atomic_write_json(out_p, payload)
-            return {"arm": arm, "seed": seed, "status": "extra_done", "path": str(out_p)}
+    extra_fn = getattr(target.brain_entry, "run_extra_exams", None)
+    if extra_fn is None:
+        mod_spec = extra_fn_map.get(target.brain_id)
+        if mod_spec is not None:
+            mod = importlib.import_module(mod_spec[0])
+            extra_fn = getattr(mod, mod_spec[1], None)
+    if extra_fn is not None:
+        ex = _call_with_supported_kwargs(
+            extra_fn,
+            genome=genome,
+            arm=arm,
+            world_id=target.world_id,
+            world_tag=target.world_id,
+            seed_tag=int(seed),
+            eval_reps=eff_extra_reps,
+            n_mid=target.n_mid,
+            era_len=target.era_len,
+            total_ticks=target.total_ticks,
+            long_ticks=target.long_ticks,
+            lesion_frac=target.lesion_frac,
+            scale_mids=tuple(target.scale_mids),
+            chunk_trials=eff_chunk,
+            gpu_profile=gpu_profile,
+            device=device,
+            **dev_kw,
+        )
+        payload = {"arm": arm, "seed": int(seed), "ckpt_path": str(ckpt_p), **dict(ex)}
+        _atomic_write_json(out_p, payload)
+        return {"arm": arm, "seed": seed, "status": "extra_done", "path": str(out_p)}
 
     scaling: dict[str, Any] = {}
     for sm in target.scale_mids:
@@ -2242,6 +2442,7 @@ def _run_extra_task(target: ResolvedTarget, arm: str, seed: int, gpu_idx: int, a
             chunk_trials=eff_chunk,
             gpu_profile=gpu_profile,
             device=device,
+            **dev_kw,
         )
         scaling[str(sm)] = sc
     payload = {"arm": arm, "seed": int(seed), "ckpt_path": str(ckpt_p), "brain_scaling": scaling}
@@ -2280,7 +2481,7 @@ def _dispatch_gpu_tasks(
 def _infer_row_body(arm: str, row_doc: dict[str, Any] | None, preset_id: str | None) -> str | None:
     if isinstance(row_doc, dict) and row_doc.get("body"):
         return str(row_doc["body"])
-    if preset_id in ("v3", "v4", "v5", "v51", "v52"):
+    if preset_id in ("v3", "v4", "v5", "v51", "v52", "v6", "v61"):
         try:
             return parse_arm_body(preset_id, arm)
         except ValueError:
@@ -2339,7 +2540,7 @@ def _select_top_k_extra_winners(
 def _resolve_summary_metric_mode(preset_id: str | None, rep_docs: Sequence[dict[str, Any]]) -> str:
     if preset_id in ("v0", "v1", "v2"):
         return "pulse"
-    if preset_id in ("v3", "v4", "v5", "v51", "v52"):
+    if preset_id in ("v3", "v4", "v5", "v51", "v52", "v6", "v61"):
         return "pond"
     for d in rep_docs:
         if _extract_metric_from_res(d, "mix_2400", "mix_exam_acc") is not None:
@@ -2581,7 +2782,10 @@ def _build_subdir_summary(
     variant: str = "v51",
     verbose: bool = True,
 ) -> dict[str, Any]:
-    """Rebuild offline V5.1 or V5.2 summary JSON and Markdown report from ``out_dir`` artifacts."""
+    """Rebuild offline V5.1, V5.2, V6, or V6.1 summary JSON and Markdown report from ``out_dir`` artifacts."""
+    is_v61 = variant == "v61"
+    is_v6 = variant == "v6"
+    is_v6_any = is_v6 or is_v61
     is_v52 = variant == "v52"
     root = Path(out_dir)
     eval_dir = root / "eval"
@@ -2682,7 +2886,26 @@ def _build_subdir_summary(
         "max_abs_p",
         "mot_sat_frac",
     )
-    scalar_export_keys = v52_extra_keys if is_v52 else v51_extra_keys
+    v6_extra_keys = (
+        *v52_extra_keys,
+        "u_rot_sum",
+        "bite_sum",
+        "mot_rate",
+        "glob_rate",
+        "s1_in_band_frac",
+        "s2_in_band_frac",
+        "bloat_honest_frac",
+    )
+    v61_extra_keys = (
+        *v6_extra_keys,
+        "world_sens_diff_mean_abs",
+        "world_sens_diff_tick_frac",
+    )
+    scalar_export_keys = (
+        v61_extra_keys
+        if is_v61
+        else (v6_extra_keys if is_v6 else (v52_extra_keys if is_v52 else v51_extra_keys))
+    )
 
     def _extract_eval_scalars(doc: dict[str, Any], t_doc: dict[str, Any] | None = None) -> dict[str, Any]:
         base = doc.get("baseline", {})
@@ -2732,7 +2955,44 @@ def _build_subdir_summary(
             "need_match_selectivity": _base_f("need_match_selectivity"),
             "clear_score": _base_f("clear_score"),
             "fog_score": _base_f("fog_score"),
+            "u_rot_sum": _base_f("u_rot_sum"),
+            "bite_sum": _base_f("bite_sum"),
+            "mot_rate": _base_f("mot_rate", "mot_fire_rate"),
+            "glob_rate": _base_f("glob_rate", "glob_fire_rate"),
+            "mot_fire_rate": _base_f("mot_fire_rate", "mot_rate"),
+            "glob_fire_rate": _base_f("glob_fire_rate", "glob_rate"),
+            "s1_in_band_frac": _base_f("s1_in_band_frac"),
+            "s2_in_band_frac": _base_f("s2_in_band_frac"),
+            "bloat_honest_frac": _base_f("bloat_honest_frac"),
+            "world_sens_diff_mean_abs": _base_f("world_sens_diff_mean_abs"),
+            "world_sens_diff_tick_frac": _base_f("world_sens_diff_tick_frac"),
         }
+        if sc["world_sens_diff_mean_abs"] is None:
+            sc["world_sens_diff_mean_abs"] = _as_finite_float(
+                _extract_diag_field(doc, "world_sens_diff_mean_abs", "mean_abs_m_diff")
+            )
+            if sc["world_sens_diff_mean_abs"] is None:
+                ws_blk = doc.get("world_sens_diff") if isinstance(doc.get("world_sens_diff"), dict) else (
+                    doc.get("live_diagnostics", {}).get("world_sens_diff")
+                    if isinstance(doc.get("live_diagnostics"), dict)
+                    and isinstance(doc["live_diagnostics"].get("world_sens_diff"), dict)
+                    else None
+                )
+                if isinstance(ws_blk, dict):
+                    sc["world_sens_diff_mean_abs"] = _as_finite_float(ws_blk.get("mean_abs_m_diff", ws_blk.get("world_sens_diff")))
+        if sc["world_sens_diff_tick_frac"] is None:
+            sc["world_sens_diff_tick_frac"] = _as_finite_float(
+                _extract_diag_field(doc, "world_sens_diff_tick_frac", "diff_tick_frac")
+            )
+            if sc["world_sens_diff_tick_frac"] is None:
+                ws_blk = doc.get("world_sens_diff") if isinstance(doc.get("world_sens_diff"), dict) else (
+                    doc.get("live_diagnostics", {}).get("world_sens_diff")
+                    if isinstance(doc.get("live_diagnostics"), dict)
+                    and isinstance(doc["live_diagnostics"].get("world_sens_diff"), dict)
+                    else None
+                )
+                if isinstance(ws_blk, dict):
+                    sc["world_sens_diff_tick_frac"] = _as_finite_float(ws_blk.get("diff_tick_frac"))
         for dk in ("nuc_ent", "rewire_cnt", "mot_dead_port_frac", "firing_density", "always_1_frac", "active_pos_frac"):
             dv = _as_finite_float(_extract_diag_field(doc, dk))
             if dv is None and dk == "nuc_ent":
@@ -2742,6 +3002,23 @@ def _build_subdir_summary(
                 if dv is None:
                     dv = _as_finite_float(t_doc.get(dk))
             sc[dk] = dv
+        for arr_k, aliases in (("inhib_rates", ("inhib_rates", "inhib_fire_rates")), ("inhib_rates_int", ("inhib_rates_int",))):
+            raw_arr = None
+            for ak in aliases:
+                raw_arr = _extract_diag_field(doc, ak)
+                if raw_arr is None and isinstance(base, dict):
+                    raw_arr = base.get(ak)
+                if raw_arr is None and t_doc is not None:
+                    raw_arr = _extract_diag_field(t_doc, ak)
+                    if raw_arr is None:
+                        raw_arr = t_doc.get(ak)
+                if raw_arr is not None:
+                    break
+            if isinstance(raw_arr, (list, tuple)):
+                vals = [_as_finite_float(x) for x in raw_arr]
+                sc[arr_k] = [x for x in vals if x is not None] if any(x is not None for x in vals) else None
+            else:
+                sc[arr_k] = _as_finite_float(raw_arr)
         nf_raw = _extract_diag_field(doc, "node_frac")
         if nf_raw is None and t_doc is not None:
             nf_raw = _extract_diag_field(t_doc, "node_frac")
@@ -2820,7 +3097,7 @@ def _build_subdir_summary(
         per_arm_docs.setdefault(arm, []).append((seed, primary_doc))
         n_eval_runs += 1
 
-    inferred_grid_shape: list[int] = [4, 48] if is_v52 else [8, 24]
+    inferred_grid_shape: list[int] = [6, 64] if is_v6_any else ([4, 48] if is_v52 else [8, 24])
     for cand_doc in (*train_runs, *(d for s_list in per_arm_docs.values() for _, d in s_list)):
         gs = cand_doc.get("grid_shape")
         if isinstance(gs, (list, tuple)) and len(gs) >= 2:
@@ -2832,12 +3109,19 @@ def _build_subdir_summary(
 
     extra_docs: dict[str, Any] = {}
     if extra_dir.is_dir():
-        for p in sorted(extra_dir.glob("*_extra*.json")):
+        extra_paths = sorted(extra_dir.glob("*_extra*.json"))
+        if not extra_paths:
+            extra_paths = sorted(extra_dir.glob("*.json"))
+        for p in extra_paths:
             doc = _load_json_safe(p)
             if isinstance(doc, dict):
                 extra_docs[p.stem] = _compact_extra_obj(doc)
 
-    default_abl_keys = V52_ABLATION_KEYS if is_v52 else V51_ABLATION_KEYS
+    default_abl_keys = (
+        V61_ABLATION_KEYS
+        if is_v61
+        else (V6_ABLATION_KEYS if is_v6 else (V52_ABLATION_KEYS if is_v52 else V51_ABLATION_KEYS))
+    )
     leaderboard: list[dict[str, Any]] = []
     per_arm: dict[str, Any] = {}
     for arm, s_docs in per_arm_docs.items():
@@ -2874,13 +3158,31 @@ def _build_subdir_summary(
                 compact_base.setdefault("j_life", sc["j_life"])
             live_diag = {
                 dk: sc[dk]
-                for dk in ("nuc_ent", "rewire_cnt", "mot_dead_port_frac", "node_frac", "firing_density", "always_1_frac", "active_pos_frac")
+                for dk in (
+                    "nuc_ent",
+                    "rewire_cnt",
+                    "mot_dead_port_frac",
+                    "node_frac",
+                    "firing_density",
+                    "always_1_frac",
+                    "active_pos_frac",
+                    "inhib_rates",
+                    "inhib_rates_int",
+                    "world_sens_diff_mean_abs",
+                    "world_sens_diff_tick_frac",
+                )
                 if sc.get(dk) is not None
             }
+            default_eval_gen = (
+                t_doc.get("evo_gens")
+                if isinstance(t_doc, dict) and t_doc.get("evo_gens") is not None
+                else doc.get("evo_gens", 5120)
+            )
+            eff_eval_gen = int(doc["eval_gen"]) if doc.get("eval_gen") is not None else int(default_eval_gen)
             seed_runs_compact[str(int(seed))] = {
                 "arm": arm,
                 "seed": int(seed),
-                "eval_gen": int(doc.get("eval_gen", 5120)),
+                "eval_gen": eff_eval_gen,
                 "ckpt_path": doc.get("ckpt_path"),
                 "baseline": compact_base,
                 "live_diagnostics": live_diag,
@@ -2907,13 +3209,15 @@ def _build_subdir_summary(
             "best_seed": int(best_seed),
             "n_seeds": len(s_docs),
             "seeds": [int(s) for s, _ in s_docs],
-            "eval_gen": int(best_doc.get("eval_gen", 5120)),
+            "eval_gen": int(
+                best_doc["eval_gen"] if best_doc.get("eval_gen") is not None else best_compact.get("eval_gen", 5120)
+            ),
             "J_life": eff_j,
             "j_life": eff_j,
         }
         for sk in scalar_export_keys:
             row[sk] = best_sc.get(sk)
-        for dk in ("nuc_ent", "rewire_cnt", "mot_dead_port_frac", "node_frac", "firing_density", "always_1_frac", "active_pos_frac"):
+        for dk in ("nuc_ent", "rewire_cnt", "mot_dead_port_frac", "node_frac", "firing_density", "always_1_frac", "active_pos_frac", "inhib_rates", "inhib_rates_int"):
             row[dk] = best_sc.get(dk)
         row["live_diagnostics"] = dict(best_compact["live_diagnostics"])
         row["milestone_evals"] = dict(best_compact["milestone_evals"])
@@ -2945,11 +3249,25 @@ def _build_subdir_summary(
         v = _as_finite_float(x)
         return f"{v:.4f}" if v is not None else "n/a"
 
-    if is_v52:
+    if is_v6_any or is_v52:
+        title_line = (
+            "# Celltype V6.1 Summary (`pond_v61` + `ga_spatial_v61`)"
+            if is_v61
+            else (
+                "# Celltype V6 Summary (`pond_v6` + `ga_spatial_v6`)"
+                if is_v6
+                else "# Celltype V5.2 Summary (`pond_satiety` + `ga_spatial`)"
+            )
+        )
+        train_hdr = (
+            "## Training Summary (`ga_spatial_v61`)"
+            if is_v61
+            else ("## Training Summary (`ga_spatial_v6`)" if is_v6 else "## Training Summary (`ga_spatial`)")
+        )
         md_lines = [
-            "# Celltype V5.2 Summary (`pond_satiety` + `ga_spatial`)",
+            title_line,
             "",
-            "## Training Summary (`ga_spatial`)",
+            train_hdr,
             "",
             "| Arm | Seed | Pop | Gens | Final Val Score | PopMean | EliteEMA | MeanAge | BeatCnt | NucEnt | Mean s/gen | Train Sec |",
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
@@ -3071,12 +3389,20 @@ def _build_subdir_summary(
     md_text = "\n".join(md_lines) + "\n"
 
     summary_doc = {
-        "schema": ("celltype_v52_g4_summary_v1" if is_v52 else "celltype_v51_g4_summary_v1"),
-        "preset_id": ("v52" if is_v52 else "v51"),
-        "brain_id": "celltype_v5",
-        "world_id": ("pond_satiety" if is_v52 else "pond_homeostat"),
-        "op_id": ("ga_spatial" if is_v52 else "ga_natural"),
-        "ga_version": ("ga_spatial" if is_v52 else "ga_natural"),
+        "schema": (
+            "celltype_v61_summary_v1"
+            if is_v61
+            else (
+                "celltype_v6_summary_v1"
+                if is_v6
+                else ("celltype_v52_g4_summary_v1" if is_v52 else "celltype_v51_g4_summary_v1")
+            )
+        ),
+        "preset_id": ("v61" if is_v61 else ("v6" if is_v6 else ("v52" if is_v52 else "v51"))),
+        "brain_id": ("celltype_v61" if is_v61 else ("celltype_v6" if is_v6 else "celltype_v5")),
+        "world_id": ("pond_v61" if is_v61 else ("pond_v6" if is_v6 else ("pond_satiety" if is_v52 else "pond_homeostat"))),
+        "op_id": ("ga_spatial_v61" if is_v61 else ("ga_spatial_v6" if is_v6 else ("ga_spatial" if is_v52 else "ga_natural"))),
+        "ga_version": ("ga_spatial_v61" if is_v61 else ("ga_spatial_v6" if is_v6 else ("ga_spatial" if is_v52 else "ga_natural"))),
         "grid_shape": inferred_grid_shape,
         "n_eval_runs": n_eval_runs,
         "n_milestone_evals": total_ms_evals,
@@ -3089,8 +3415,16 @@ def _build_subdir_summary(
         "extra_exams": extra_docs,
         "summary_md": md_text,
     }
-    json_name = "v52_summary.json" if is_v52 else "v51_summary.json"
-    md_name = "v52_summary.md" if is_v52 else "v51_summary.md"
+    json_name = (
+        "v61_summary.json"
+        if is_v61
+        else ("v6_summary.json" if is_v6 else ("v52_summary.json" if is_v52 else "v51_summary.json"))
+    )
+    md_name = (
+        "v61_summary.md"
+        if is_v61
+        else ("v6_summary.md" if is_v6 else ("v52_summary.md" if is_v52 else "v51_summary.md"))
+    )
     _atomic_write_json(sum_dir / json_name, summary_doc)
     _atomic_write_text(sum_dir / md_name, md_text)
     if verbose:
@@ -3107,6 +3441,16 @@ def build_v51_summary(out_dir: Path | str, *, verbose: bool = True) -> dict[str,
 def build_v52_summary(out_dir: Path | str, *, verbose: bool = True) -> dict[str, Any]:
     """Rebuild offline V5.2 summary JSON and Markdown report from ``out_dir`` artifacts."""
     return _build_subdir_summary(out_dir, variant="v52", verbose=verbose)
+
+
+def build_v6_summary(out_dir: Path | str, *, verbose: bool = True) -> dict[str, Any]:
+    """Rebuild offline V6 summary JSON and Markdown report from ``out_dir`` artifacts."""
+    return _build_subdir_summary(out_dir, variant="v6", verbose=verbose)
+
+
+def build_v61_summary(out_dir: Path | str, *, verbose: bool = True) -> dict[str, Any]:
+    """Rebuild offline V6.1 summary JSON and Markdown report from ``out_dir`` artifacts."""
+    return _build_subdir_summary(out_dir, variant="v61", verbose=verbose)
 
 
 def _format_leaderboard_lines(summary: dict[str, Any], preset_id: str | None = None) -> list[str]:
@@ -3178,7 +3522,19 @@ def _format_leaderboard_lines(summary: dict[str, Any], preset_id: str | None = N
                 )
         return lines
 
-    is_v52 = (
+    is_v61 = (
+        pid == "v61"
+        or "celltype_v61" in schema
+        or str(summary.get("world_id", "")).lower() == "pond_v61"
+        or str(summary.get("op_id", "")).lower() == "ga_spatial_v61"
+    )
+    is_v6 = (not is_v61) and (
+        pid == "v6"
+        or "celltype_v6" in schema
+        or str(summary.get("world_id", "")).lower() == "pond_v6"
+        or str(summary.get("op_id", "")).lower() == "ga_spatial_v6"
+    )
+    is_v52 = (not is_v6) and (not is_v61) and (
         pid == "v52"
         or "v52_g4" in schema
         or str(summary.get("world_id", "")).lower() == "pond_satiety"
@@ -3224,7 +3580,65 @@ def _format_leaderboard_lines(summary: dict[str, Any], preset_id: str | None = N
             return row_d.get(ak)
         return _extract_ablation_scalar(row_d.get("ablations_summary", {}), ak)
 
-    if is_v52:
+    if is_v61:
+        lines = [
+            "=== CELLTYPE V6.1 LEADERBOARD (`pond_v61` + `ga_spatial_v61` | sorted by J_life) ===",
+            (
+                f"{'Rank':<5} {'Arm':<26} {'J_life':>8}{hdr_ms} {'MeanS':>7} {'InBand':>7} {'Bloat':>7} {'Starve':>7} "
+                f"{'URot':>7} {'Bite':>7} {'NoPl':>7} {'FrzM':>7} {'Euc':>7} {'AblI':>7} {'ZeroG':>7} {'ZeroL':>7} "
+                f"{'ZeroH':>7} {'ZeroHM':>7} {'ShufI':>7} {'OmitS':>7} {'OmitSh':>7} {'MotRt':>6} {'GlobRt':>6} {'WSDiff':>7}"
+            ),
+        ]
+        lines.append("-" * len(lines[1]))
+        for r in rows:
+            c_ms = (f" {_fmt(r.get('j_life_1280'), 7)}" if has_1280 else "") + (
+                f" {_fmt(r.get('j_life_2560'), 7)}" if has_2560 else ""
+            )
+            ws_val = r.get("world_sens_diff_mean_abs")
+            if ws_val is None and isinstance(r.get("live_diagnostics"), dict):
+                ws_val = r["live_diagnostics"].get("world_sens_diff_mean_abs")
+            lines.append(
+                f"#{r.get('rank', 0):<4} {r['arm']:<26} {_fmt(r.get('j_life', r.get('J_life')), 8)}{c_ms} "
+                f"{_fmt(r.get('mean_s'))} {_fmt(r.get('in_band_frac'))} "
+                f"{_fmt(r.get('bloat_frac'))} {_fmt(r.get('starve_frac'))} "
+                f"{_fmt(r.get('u_rot_sum'))} {_fmt(r.get('bite_sum'))} "
+                f"{_fmt(_abl_val(r, 'no_plast'))} {_fmt(_abl_val(r, 'freeze_mid_plast'))} "
+                f"{_fmt(_abl_val(r, 'euclid_topo'))} {_fmt(_abl_val(r, 'ablate_inhib'))} "
+                f"{_fmt(_abl_val(r, 'zero_glob'))} {_fmt(_abl_val(r, 'zero_loc'))} "
+                f"{_fmt(_abl_val(r, 'zero_hidden_regions'))} {_fmt(_abl_val(r, 'zero_h_mid'))} "
+                f"{_fmt(_abl_val(r, 'shuf_intero'))} {_fmt(_abl_val(r, 'omit_satiety'))} "
+                f"{_fmt(_abl_val(r, 'omit_shadow'))} "
+                f"{_fmt(r.get('mot_rate', r.get('mot_fire_rate')), 6)} {_fmt(r.get('glob_rate', r.get('glob_fire_rate')), 6)} "
+                f"{_fmt(ws_val, 7)}"
+            )
+    elif is_v6:
+        lines = [
+            "=== CELLTYPE V6 LEADERBOARD (`pond_v6` + `ga_spatial_v6` | sorted by J_life) ===",
+            (
+                f"{'Rank':<5} {'Arm':<26} {'J_life':>8}{hdr_ms} {'MeanS':>7} {'InBand':>7} {'Bloat':>7} {'Starve':>7} "
+                f"{'URot':>7} {'Bite':>7} {'NoPl':>7} {'FrzM':>7} {'Euc':>7} {'AblI':>7} {'ZeroG':>7} {'ZeroL':>7} "
+                f"{'ZeroH':>7} {'ZeroHM':>7} {'ShufI':>7} {'OmitS':>7} {'OmitSh':>7} {'MotRt':>6} {'GlobRt':>6}"
+            ),
+        ]
+        lines.append("-" * len(lines[1]))
+        for r in rows:
+            c_ms = (f" {_fmt(r.get('j_life_1280'), 7)}" if has_1280 else "") + (
+                f" {_fmt(r.get('j_life_2560'), 7)}" if has_2560 else ""
+            )
+            lines.append(
+                f"#{r.get('rank', 0):<4} {r['arm']:<26} {_fmt(r.get('j_life', r.get('J_life')), 8)}{c_ms} "
+                f"{_fmt(r.get('mean_s'))} {_fmt(r.get('in_band_frac'))} "
+                f"{_fmt(r.get('bloat_frac'))} {_fmt(r.get('starve_frac'))} "
+                f"{_fmt(r.get('u_rot_sum'))} {_fmt(r.get('bite_sum'))} "
+                f"{_fmt(_abl_val(r, 'no_plast'))} {_fmt(_abl_val(r, 'freeze_mid_plast'))} "
+                f"{_fmt(_abl_val(r, 'euclid_topo'))} {_fmt(_abl_val(r, 'ablate_inhib'))} "
+                f"{_fmt(_abl_val(r, 'zero_glob'))} {_fmt(_abl_val(r, 'zero_loc'))} "
+                f"{_fmt(_abl_val(r, 'zero_hidden_regions'))} {_fmt(_abl_val(r, 'zero_h_mid'))} "
+                f"{_fmt(_abl_val(r, 'shuf_intero'))} {_fmt(_abl_val(r, 'omit_satiety'))} "
+                f"{_fmt(_abl_val(r, 'omit_shadow'))} "
+                f"{_fmt(r.get('mot_rate', r.get('mot_fire_rate')), 6)} {_fmt(r.get('glob_rate', r.get('glob_fire_rate')), 6)}"
+            )
+    elif is_v52:
         lines = [
             "=== CELLTYPE V5.2 LEADERBOARD (`pond_satiety` + `ga_spatial` | sorted by J_life) ===",
             (
@@ -3405,27 +3819,40 @@ def _build_target_from_args(args: argparse.Namespace) -> ResolvedTarget:
     )
 
 
-def cmd_summary(args: argparse.Namespace) -> int:
-    try:
-        t = _build_target_from_args(args)
-    except (KeyError, ValueError) as exc:
-        print(f"[SUMMARY-ERROR] {exc}", file=sys.stderr)
-        return 1
-
-    backup_dir = _resolve_backup_dir(getattr(args, "backup_dir", None))
+def _run_target_summary(
+    t: ResolvedTarget,
+    args: argparse.Namespace,
+    *,
+    verbose: bool,
+    wall_sec: float | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Run brain hook / subdir / unified summary for ``t``, returning ``(doc, is_subdir_like)``."""
+    summarize_fn = getattr(t.brain_entry, "summarize_fn", None)
+    if summarize_fn is not None:
+        doc = _call_with_supported_kwargs(
+            summarize_fn,
+            target=t,
+            runs_dir=t.runs_dir,
+            out_dir=t.runs_dir,
+            preset_id=t.preset_id,
+            brain_id=t.brain_id,
+            world_id=t.world_id,
+            op_id=t.op_id,
+            arms=t.arms,
+            seeds=t.seeds,
+            gpu_profile=str(getattr(args, "gpu_profile", "auto") or "auto"),
+            verbose=verbose,
+            wall_sec=wall_sec,
+        )
+        return dict(doc), True
     if _is_v52_target(t):
-        doc = build_v52_summary(t.runs_dir, verbose=not getattr(args, "json", False))
-        _backup_artifacts_to_dir(t.runs_dir, backup_dir)
-        if getattr(args, "json", False):
-            print(json.dumps(_json_sanitize(doc), indent=2, ensure_ascii=False))
-        return 0
+        return build_v52_summary(t.runs_dir, verbose=verbose), True
     if _is_v51_target(t):
-        doc = build_v51_summary(t.runs_dir, verbose=not getattr(args, "json", False))
-        _backup_artifacts_to_dir(t.runs_dir, backup_dir)
-        if getattr(args, "json", False):
-            print(json.dumps(_json_sanitize(doc), indent=2, ensure_ascii=False))
-        return 0
-
+        return build_v51_summary(t.runs_dir, verbose=verbose), True
+    if t.preset_id == "v61" or t.brain_id == "celltype_v61" or t.world_id == "pond_v61":
+        return build_v61_summary(t.runs_dir, verbose=verbose), True
+    if t.preset_id == "v6" or t.brain_id == "celltype_v6" or t.world_id == "pond_v6":
+        return build_v6_summary(t.runs_dir, verbose=verbose), True
     doc = build_unified_summary(
         preset_id=t.preset_id,
         runs_dir=t.runs_dir,
@@ -3449,11 +3876,25 @@ def cmd_summary(args: argparse.Namespace) -> int:
         brain_id=t.brain_id,
         world_id=t.world_id,
         op_id=t.op_id,
+        wall_sec=(0.0 if wall_sec is None else float(wall_sec)),
     )
+    return doc, False
+
+
+def cmd_summary(args: argparse.Namespace) -> int:
+    try:
+        t = _build_target_from_args(args)
+    except (KeyError, ValueError) as exc:
+        print(f"[SUMMARY-ERROR] {exc}", file=sys.stderr)
+        return 1
+
+    backup_dir = _resolve_backup_dir(getattr(args, "backup_dir", None))
+    is_json = bool(getattr(args, "json", False))
+    doc, is_subdir_summary = _run_target_summary(t, args, verbose=not is_json)
     _backup_artifacts_to_dir(t.runs_dir, backup_dir)
-    if getattr(args, "json", False):
+    if is_json:
         print(json.dumps(_json_sanitize(doc), indent=2, ensure_ascii=False))
-    else:
+    elif not is_subdir_summary:
         for line in _format_leaderboard_lines(doc, preset_id=t.preset_id):
             print(line)
     return 0
@@ -3465,6 +3906,9 @@ def _build_worker_subcmd(
     arm: str,
     seed: int,
     args: argparse.Namespace,
+    *,
+    gpus_arg: str = "0",
+    workers_arg: int = 1,
 ) -> list[str]:
     cmd: list[str] = [sys.executable, "-uB", "-m", "experiments.evo", stage]
     if target.preset_id:
@@ -3498,8 +3942,8 @@ def _build_worker_subcmd(
             "--top-k-extra", str(int(target.top_k_extra)),
             "--top-k-per-body", str(int(target.top_k_per_body)),
             "--gpu-profile", str(getattr(args, "gpu_profile", "auto") or "auto"),
-            "--gpus", "0",
-            "--workers", "1",
+            "--gpus", str(gpus_arg),
+            "--workers", str(int(workers_arg)),
         ]
     )
     if target.scale_mids:
@@ -3523,15 +3967,16 @@ def _dispatch_subprocess_stage(
     gpu_slots: Sequence[int],
     workers: int | None,
     args: argparse.Namespace,
+    *,
+    multi_gpu_single_arm: bool = False,
 ) -> list[dict[str, Any]]:
     repo_root = str(_resolve_repo_root(allow_extract=False))
     log_dir = Path(target.runs_dir) / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    def _run_sub(arm: str, seed: int, slot: int) -> dict[str, Any]:
-        cmd = _build_worker_subcmd(stage, target, arm, seed, args)
+    def _exec_sub(cmd: list[str], visible_gpus: str, arm: str, seed: int) -> Path:
         env = os.environ.copy()
-        env["CUDA_VISIBLE_DEVICES"] = str(int(slot))
+        env["CUDA_VISIBLE_DEVICES"] = visible_gpus
         env["PYTHONUNBUFFERED"] = "1"
         existing_pp = env.get("PYTHONPATH", "")
         if repo_root not in existing_pp.split(os.pathsep):
@@ -3551,9 +3996,31 @@ def _dispatch_subprocess_stage(
             except OSError:
                 tail = ""
             raise RuntimeError(
-                f"{stage} subprocess failed for arm={arm} seed={seed} on gpu={slot} "
+                f"{stage} subprocess failed for arm={arm} seed={seed} on gpu={visible_gpus} "
                 f"(rc={proc.returncode}); log={log_p}\n{tail}"
             )
+        return log_p
+
+    if multi_gpu_single_arm and len(stage_jobs) == 1 and len(gpu_slots) > 1:
+        arm, seed = stage_jobs[0]
+        visible_gpus = ",".join(str(int(s)) for s in gpu_slots)
+        local_gpus = ",".join(str(i) for i in range(len(gpu_slots)))
+        cmd = _build_worker_subcmd(stage, target, arm, seed, args, gpus_arg=local_gpus, workers_arg=1)
+        log_p = _exec_sub(cmd, visible_gpus, arm, seed)
+        return [
+            {
+                "arm": arm,
+                "seed": int(seed),
+                "gpu": int(gpu_slots[0]),
+                "gpus": [int(s) for s in gpu_slots],
+                "status": "subproc_done",
+                "log": str(log_p),
+            }
+        ]
+
+    def _run_sub(arm: str, seed: int, slot: int) -> dict[str, Any]:
+        cmd = _build_worker_subcmd(stage, target, arm, seed, args)
+        log_p = _exec_sub(cmd, str(int(slot)), arm, seed)
         return {"arm": arm, "seed": int(seed), "gpu": int(slot), "status": "subproc_done", "log": str(log_p)}
 
     return _dispatch_gpu_tasks(stage_jobs, _run_sub, gpu_slots, workers=workers)
@@ -3574,11 +4041,38 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
     use_subproc = len(gpu_slots) > 1 and n_workers > 1
     backup_dir = _resolve_backup_dir(getattr(args, "backup_dir", None))
     jobs = [(arm, seed) for arm in t.arms for seed in t.seeds]
+    supports_multi_gpu = bool(t.brain_entry.extra.get("supports_multi_gpu_sharding"))
 
     def _run_stage(stage_name: str, stage_jobs: Sequence[tuple[str, int]], inproc_fn: Any) -> list[dict[str, Any]]:
-        if use_subproc and len(stage_jobs) > 1:
-            return _dispatch_subprocess_stage(stage_name, t, stage_jobs, gpu_slots, workers, args)
-        return _dispatch_gpu_tasks(stage_jobs, inproc_fn, gpu_slots, workers=workers)
+        multi_gpu_single = len(stage_jobs) == 1 and len(gpu_slots) > 1 and supports_multi_gpu
+        if use_subproc and (len(stage_jobs) > 1 or multi_gpu_single):
+            return _dispatch_subprocess_stage(
+                stage_name,
+                t,
+                stage_jobs,
+                gpu_slots,
+                workers,
+                args,
+                multi_gpu_single_arm=multi_gpu_single,
+            )
+        stage_eval_devices = [f"cuda:{int(s)}" for s in gpu_slots] if multi_gpu_single else None
+        prev_has_devs = hasattr(args, "eval_devices")
+        prev_devs = getattr(args, "eval_devices", None)
+        if stage_eval_devices is not None:
+            args.eval_devices = stage_eval_devices
+        try:
+            return _dispatch_gpu_tasks(
+                stage_jobs,
+                lambda a, s, g: inproc_fn(a, s, g, stage_eval_devices),
+                gpu_slots,
+                workers=workers,
+            )
+        finally:
+            if stage_eval_devices is not None:
+                if prev_has_devs:
+                    args.eval_devices = prev_devs
+                elif hasattr(args, "eval_devices"):
+                    delattr(args, "eval_devices")
 
     try:
         if sub == "run" and not bool(getattr(args, "skip_preflight", False)):
@@ -3591,43 +4085,15 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
             )
 
         if sub in ("run", "train"):
-            _run_stage("train", jobs, lambda a, s, g: _run_train_task(t, a, s, g, args))
+            _run_stage("train", jobs, lambda a, s, g, devs=None: _run_train_task(t, a, s, g, args, eval_devices=devs))
             _backup_artifacts_to_dir(t.runs_dir, backup_dir)
 
         if sub == "eval" or (sub == "run" and not bool(getattr(args, "skip_eval", False))):
-            _run_stage("eval", jobs, lambda a, s, g: _run_eval_task(t, a, s, g, args))
+            _run_stage("eval", jobs, lambda a, s, g, devs=None: _run_eval_task(t, a, s, g, args, eval_devices=devs))
 
+        doc: dict[str, Any] = {}
         if sub in ("eval", "run", "summary"):
-            if _is_v52_target(t):
-                doc = build_v52_summary(t.runs_dir, verbose=(sub == "summary"))
-            elif _is_v51_target(t):
-                doc = build_v51_summary(t.runs_dir, verbose=(sub == "summary"))
-            else:
-                doc = build_unified_summary(
-                    preset_id=t.preset_id,
-                    runs_dir=t.runs_dir,
-                    arms=t.arms,
-                    seeds=t.seeds,
-                    gpu_profile=str(getattr(args, "gpu_profile", "auto") or "auto"),
-                    evo_gens=t.evo_gens,
-                    n_pop=t.n_pop,
-                    n_dev=t.n_dev,
-                    n_mid=t.n_mid,
-                    total_ticks=t.total_ticks,
-                    era_len=t.era_len,
-                    long_ticks=t.long_ticks,
-                    lesion_frac=t.lesion_frac,
-                    scale_mids=t.scale_mids,
-                    top_k_extra=t.top_k_extra,
-                    top_k_per_body=t.top_k_per_body,
-                    milestone_gens=t.milestone_gens,
-                    summary_filename=t.summary_filename,
-                    summary_schema=t.summary_schema,
-                    brain_id=t.brain_id,
-                    world_id=t.world_id,
-                    op_id=t.op_id,
-                    wall_sec=time.perf_counter() - t0,
-                )
+            doc, _ = _run_target_summary(t, args, verbose=(sub == "summary"), wall_sec=time.perf_counter() - t0)
             _backup_artifacts_to_dir(t.runs_dir, backup_dir)
 
         if sub == "extra" or (sub == "run" and not bool(getattr(args, "skip_extra", False))):
@@ -3641,37 +4107,8 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
                 )
                 if winners:
                     extra_jobs = [(str(w["arm"]), int(w["best_seed"])) for w in winners]
-            _run_stage("extra", extra_jobs, lambda a, s, g: _run_extra_task(t, a, s, g, args))
-            if _is_v52_target(t):
-                doc = build_v52_summary(t.runs_dir, verbose=False)
-            elif _is_v51_target(t):
-                doc = build_v51_summary(t.runs_dir, verbose=False)
-            else:
-                doc = build_unified_summary(
-                    preset_id=t.preset_id,
-                    runs_dir=t.runs_dir,
-                    arms=t.arms,
-                    seeds=t.seeds,
-                    gpu_profile=str(getattr(args, "gpu_profile", "auto") or "auto"),
-                    evo_gens=t.evo_gens,
-                    n_pop=t.n_pop,
-                    n_dev=t.n_dev,
-                    n_mid=t.n_mid,
-                    total_ticks=t.total_ticks,
-                    era_len=t.era_len,
-                    long_ticks=t.long_ticks,
-                    lesion_frac=t.lesion_frac,
-                    scale_mids=t.scale_mids,
-                    top_k_extra=t.top_k_extra,
-                    top_k_per_body=t.top_k_per_body,
-                    milestone_gens=t.milestone_gens,
-                    summary_filename=t.summary_filename,
-                    summary_schema=t.summary_schema,
-                    brain_id=t.brain_id,
-                    world_id=t.world_id,
-                    op_id=t.op_id,
-                    wall_sec=time.perf_counter() - t0,
-                )
+            _run_stage("extra", extra_jobs, lambda a, s, g, devs=None: _run_extra_task(t, a, s, g, args, eval_devices=devs))
+            doc, _ = _run_target_summary(t, args, verbose=False, wall_sec=time.perf_counter() - t0)
             _backup_artifacts_to_dir(t.runs_dir, backup_dir)
 
         if sub in ("run", "eval") and not _uses_subdir_eval_layout(t):
@@ -3708,7 +4145,7 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 def _add_combo_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--preset", type=str, default=None, help="Preset id: v0, v1, v2, v3, v4, v5, v51, v52")
+    p.add_argument("--preset", type=str, default=None, help="Preset id: v0, v1, v2, v3, v4, v5, v51, v52, v6, v61")
     p.add_argument("--brain", type=str, default=None, help="Registered brain id (overrides preset)")
     p.add_argument("--world", type=str, default=None, help="Registered world id (overrides preset)")
     p.add_argument("--op", type=str, default=None, help="Registered op id (overrides preset)")
@@ -3891,6 +4328,8 @@ __all__ = [
     "build_unified_summary",
     "build_v51_summary",
     "build_v52_summary",
+    "build_v6_summary",
+    "build_v61_summary",
     "cmd_dashboard",
     "cmd_inspect",
     "cmd_list",

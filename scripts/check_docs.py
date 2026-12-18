@@ -74,6 +74,8 @@ REQUIRED = (
     "docs/experiments/06-celltype-graph/celltype-graph-v5.md",
     "docs/experiments/06-celltype-graph/celltype-graph-v51.md",
     "docs/experiments/06-celltype-graph/celltype-graph-v52.md",
+    "docs/experiments/06-celltype-graph/celltype-graph-v6.md",
+    "docs/experiments/06-celltype-graph/celltype-graph-v61.md",
     "experiments/README.md",
     "experiments/evo/README.md",
     "experiments/evo/tests/README.md",

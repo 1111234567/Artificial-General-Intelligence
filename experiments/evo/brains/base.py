@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 import torch
 
@@ -26,6 +26,10 @@ class BrainEntry:
     canonicalize_fn: Callable[[torch.Tensor], torch.Tensor] | None = None
     train_arm: Callable[..., tuple[torch.Tensor, dict[str, Any]]] | None = None
     make_zero_degenerate_genome: Callable[..., torch.Tensor] | None = None
+    preflight_fn: Callable[..., dict[str, Any]] | None = None
+    run_extra_exams: Callable[..., dict[str, Any]] | None = None
+    summarize_fn: Callable[..., dict[str, Any]] | None = None
+    pack_files: tuple[str, ...] = ()
     arm_specs: Mapping[str, Any] = field(default_factory=dict)
     default_arm: str = ""
     extra: Mapping[str, Any] = field(default_factory=dict)
@@ -177,20 +181,43 @@ def make_cached_pulse_op_eval(
 def run_brain_blackbox_op(
     *,
     op_id: str,
-    init_low: torch.Tensor,
-    init_high: torch.Tensor,
+    init_low: torch.Tensor | None = None,
+    init_high: torch.Tensor | None = None,
     eval_batch_fn: Callable[[torch.Tensor, int], torch.Tensor],
     n_pop: int,
     evo_gens: int,
     train_seed: int,
+    dim: int | None = None,
     canonicalize_fn: Callable[[torch.Tensor], torch.Tensor] | None = None,
     init_center: torch.Tensor | None = None,
     state_out: Path | str | None = None,
     resume_from: Path | str | None = None,
+    eval_devices: Sequence[torch.device | str] | None = None,
     **op_kwargs: Any,
 ) -> tuple[torch.Tensor, dict[str, Any]]:
     """Delegate brain optimization to `experiments.evo.ops.run_op` cleanly."""
     from experiments.evo.ops import run_op  # noqa: PLC0415
+
+    forwarded_kwargs = dict(op_kwargs)
+    if eval_devices is not None:
+        forwarded_kwargs.setdefault("eval_devices", tuple(eval_devices))
+
+    if init_low is None or init_high is None:
+        if dim is None:
+            raise ValueError("run_brain_blackbox_op requires (init_low, init_high) or dim")
+        eff_dim = int(dim)
+        if init_center is not None:
+            eff_dev = init_center.device
+        elif "device" in forwarded_kwargs and forwarded_kwargs["device"] is not None:
+            eff_dev = torch.device(forwarded_kwargs["device"])
+        elif eval_devices:
+            eff_dev = torch.device(eval_devices[0])
+        else:
+            eff_dev = torch.device("cpu")
+        if init_low is None:
+            init_low = torch.full((eff_dim,), -1.0, dtype=torch.float32, device=eff_dev)
+        if init_high is None:
+            init_high = torch.full((eff_dim,), 1.0, dtype=torch.float32, device=eff_dev)
 
     res = run_op(
         str(op_id),
@@ -204,7 +231,7 @@ def run_brain_blackbox_op(
         init_center=init_center,
         state_out=Path(state_out) if state_out is not None else None,
         resume_from=Path(resume_from) if resume_from is not None else None,
-        **op_kwargs,
+        **forwarded_kwargs,
     )
     tlog_out = dict(res.tlog)
     tlog_out.setdefault("op_id", res.op_id)

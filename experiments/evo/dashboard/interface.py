@@ -64,6 +64,8 @@ def _get_model_module(key: str) -> Any:
         "m5": "experiments.evo.brains.celltype_v5",
         "m51": "experiments.evo.brains.celltype_v5",
         "m52": "experiments.evo.brains.celltype_v5",
+        "m6": "experiments.evo.brains.celltype_v6",
+        "m61": "experiments.evo.brains.celltype_v61",
         "g0": "experiments.evo.runner",
         "g1": "experiments.evo.runner",
         "g2": "experiments.evo.runner",
@@ -72,6 +74,8 @@ def _get_model_module(key: str) -> Any:
         "g5": "experiments.evo.runner",
         "g51": "experiments.evo.runner",
         "g52": "experiments.evo.runner",
+        "g6": "experiments.evo.runner",
+        "g61": "experiments.evo.runner",
     }
     mod = _lazy_import(mapping[key])
     _MODEL_MODULES[key] = mod
@@ -266,6 +270,8 @@ _ABLATION_LABELS: dict[str, str] = {
     "shuf_intero": "ShufIn (洗内受)",
     "omit_body": "OmitBd (零机身内感)",
     "zero_glob": "ZeroG (零全局)",
+    "zero_loc": "ZeroLoc (零局域)",
+    "zero_hidden_regions": "ZeroHid (去隐核团)",
     "zero_semi": "ZeroS (零核团)",
     "no_rewire": "NoRew (禁重连)",
     "no_plast": "NoPl (关可塑)",
@@ -273,6 +279,7 @@ _ABLATION_LABELS: dict[str, str] = {
     "omit_sens": "OmitS (零感官)",
     "omit_ctx": "OmitC (零语境/饥渴)",
     "omit_satiety": "OmitSat (零饱食内感)",
+    "omit_shadow": "OmitShd (去阴影)",
     "omit_cue1": "OmitQ1 (零线索1)",
     "no_fog": "NoFog (无浓雾)",
     "zero_h_fog": "ZeroH (入雾清h)",
@@ -291,6 +298,8 @@ BRAIN_ABLATION_KEYS: tuple[str, ...] = (
     "freeze_mid_plast",
     "no_rewire",
     "zero_glob",
+    "zero_loc",
+    "zero_hidden_regions",
     "zero_semi",
     "ablate_inhib",
     "ablate_mul",
@@ -304,6 +313,7 @@ WORLD_ABLATION_KEYS: tuple[str, ...] = (
     "omit_sens",
     "omit_ctx",
     "omit_satiety",
+    "omit_shadow",
     "omit_cue1",
     "omit_intero",
     "omit_body",
@@ -411,6 +421,38 @@ _DEFAULT_BRAIN_CATALOG: dict[str, dict[str, Any]] = {
         "plast_rule": "Dual 105D 4-GLU (f_e, f_W, i_e, i_W) + u_rew + G=4 FiLM",
         "description": "G=4 高斯核团 + 右壁 2×4 (4 肌肉 + g0/g1 全局广播) + 纯非负 w∈[0,1] + 双型 4-GLU + u_rew；V5.1/V5.2 100% 冻结复用。",
     },
+    "celltype_v6": {
+        "brain_id": "celltype_v6",
+        "display_name": "Celltype V6 · 4-Region 异质脉冲脑",
+        "family": "celltype_graph",
+        "version_tag": "v6",
+        "genome_dim": 1633,
+        "world_kind": "pond",
+        "n_sens_ports": 17,
+        "n_out_ports": 2,
+        "expects_external_r_env": False,
+        "supported_worlds": ["pond_v6"],
+        "supports_bodies": ["fish"],
+        "supports_canonicalize": False,
+        "plast_rule": "4-region E/I celltype plasticity (8x 9D 4-GLU + 1-Gate GRU)",
+        "description": "V6 4-Region celltype graph brain with local+global neuromodulation and 1633D dimensionless bounds.",
+    },
+    "celltype_v61": {
+        "brain_id": "celltype_v61",
+        "display_name": "Celltype V6.1 · 菱形无跳接 4-Region 纯 LIF 脑",
+        "family": "celltype_graph",
+        "version_tag": "v61",
+        "genome_dim": 1633,
+        "world_kind": "pond",
+        "n_sens_ports": 17,
+        "n_out_ports": 2,
+        "expects_external_r_env": False,
+        "supported_worlds": ["pond_v61"],
+        "supports_bodies": ["fish"],
+        "supports_canonicalize": False,
+        "plast_rule": "Diamond 4-region E/I plasticity (8x 9D 4-GLU + zeroable max(0,tanh) 1-Gate GRU, K_cand=64, g_theta=-0.7)",
+        "description": "V6.1 diamond 4-region pure LIF + zeroable 1-Gate GRU brain with K_cand=64 local wiring and 1633D dimensionless bounds.",
+    },
 }
 
 _DEFAULT_WORLD_CATALOG: dict[str, dict[str, Any]] = {
@@ -478,6 +520,32 @@ _DEFAULT_WORLD_CATALOG: dict[str, dict[str, Any]] = {
         "has_cuda_snippet": True,
         "port_contract": "0..3 嗅A | 4..7 嗅B | 8..11 墙距 | 12..15 连续反转+饱食 [u_flip, s_pos, s_neg, -u_flip] | 16..19 摄食生理信号 [r_plus, r_minus] → 4 肌肉",
         "description": "1D 有符号饱食 s∈[-1,+1]（稳态带宽 |s|<=0.45，过饱/饥饿扣分）+ 对称余弦连续反转 + 20 平衡世界。",
+    },
+    "pond_v6": {
+        "world_id": "pond_v6",
+        "display_name": "PondWorld-V6 · 遮蔽阴影池塘",
+        "world_kind": "pond",
+        "n_sens_ports": 17,
+        "n_out_ports": 2,
+        "provides_external_r_env": False,
+        "supported_bodies": ["fish"],
+        "horizon_ticks": 3600,
+        "has_cuda_snippet": True,
+        "port_contract": "V6 17-port raw sensory -> 2 fish fin motor ports",
+        "description": "V6 pond environment with dual-nutrient satiety/shadow occlusion and honest bloat dynamics.",
+    },
+    "pond_v61": {
+        "world_id": "pond_v61",
+        "display_name": "PondWorld-V6.1 · 均匀出生守恒腐臭池塘",
+        "world_kind": "pond",
+        "n_sens_ports": 17,
+        "n_out_ports": 2,
+        "provides_external_r_env": False,
+        "supported_bodies": ["fish"],
+        "horizon_ticks": 3600,
+        "has_cuda_snippet": True,
+        "port_contract": "V6.1 17-port raw sensory -> 2 fish fin motor ports",
+        "description": "V6.1 pond environment with uniform [-0.74,0.74]^2 spawn, 0.5*(k4+k5) conserved rotten odor, and 10-controller ladder.",
     },
 }
 
@@ -547,6 +615,28 @@ _DEFAULT_OP_CATALOG: dict[str, dict[str, Any]] = {
         "selection": "反义扰动对 + 中心化秩效用加权",
         "variation": "对角高斯采样 (center ± σ·ε) + Adam 梯度更新",
         "description": "无种群交叉的纯自然梯度演化策略对照算子。",
+    },
+    "ga_spatial_v6": {
+        "op_id": "ga_spatial_v6",
+        "display_name": "ga_spatial_v6 · 无量纲空间遗传算子",
+        "category": "spatial_natural_ga",
+        "supports_canonicalize": False,
+        "supports_resume": True,
+        "default_n_pop": 384,
+        "selection": "6x64 2D spatial torus competition + Weibull age-replacement",
+        "variation": "Dimensionless [-1, 1]^dim homologous crossover + power-law heavy-tail mutation",
+        "description": "V6 dimensionless [-1, 1]^dim spatial evolutionary outer loop supporting multi-GPU batch sharding.",
+    },
+    "ga_spatial_v61": {
+        "op_id": "ga_spatial_v61",
+        "display_name": "ga_spatial_v61 · CRN 多数票无量纲空间遗传算子",
+        "category": "spatial_natural_ga",
+        "supports_canonicalize": False,
+        "supports_resume": True,
+        "default_n_pop": 384,
+        "selection": "6x64 2D spatial torus + no-exempt Weibull senescence + CRN >=3/4 world majority replacement",
+        "variation": "Dimensionless [-1, 1]^dim homologous crossover + scale-invariant p_mut=0.5*D^(-u) binomial Student-t mutation",
+        "description": "V6.1 dimensionless [-1, 1]^dim spatial evolutionary outer loop with CRN majority voting and zero champion exemption.",
     },
 }
 
@@ -625,7 +715,7 @@ def _spearman_rho(vals: Sequence[float]) -> float:
 
 def _short_arm_label(arm: str) -> str:
     s = arm
-    for prefix in ("v52_", "v51_", "v5_", "v4_", "v3_", "v2_", "v1_"):
+    for prefix in ("v61_", "v52_", "v51_", "v5_", "v4_", "v3_", "v2_", "v1_"):
         if s.startswith(prefix):
             s = s[len(prefix) :]
             break
@@ -1433,6 +1523,256 @@ def _build_v52_adapter() -> CelltypeVersionAdapter:
     )
 
 
+def _try_get_v6_module() -> Any | None:
+    try:
+        return _get_model_module("m6")
+    except Exception:
+        return None
+
+
+def _build_v6_adapter() -> CelltypeVersionAdapter:
+    m6 = _try_get_v6_module()
+    default_gens = int(getattr(m6, "V6_DEFAULT_EVO_GENS", 5120))
+    v6_arms_list = tuple(getattr(m6, "ALL_V6_ARMS", ("v6_fish_lif_4reg",)))
+    default_dim = int(getattr(m6, "V6_DIM", 1633)) if m6 is not None else 1633
+    spec = CelltypeVersionSpec(
+        version_id="v6",
+        display_name="V6 · 4-Region 异质脉冲脑 × PondWorld-V6 × ga_spatial_v6 (1 臂)",
+        subtitle="4-Region Exc/Inhib + PondWorld-V6 阴影遮蔽 + 384 ga_spatial_v6 × 5120 代",
+        world_family="PondWorld-V6 (T=3600, 遮蔽/饱食稳态)",
+        primary_metric_key="J_life",
+        primary_metric_label="J_life",
+        score_format="score",
+        random_baseline=0.0,
+        evo_score_baseline=0.0,
+        default_evo_gens=default_gens,
+        default_runs_relpath="data/celltype-graph/v6_runs",
+        doc_relpath="docs/experiments/06-celltype-graph/celltype-graph-v6.md",
+        cell_types=("Exc", "Inhib"),
+        has_microticks=False,
+        has_fplast=True,
+        has_adult_convergence=True,
+        has_trajectories=True,
+        summary_filenames=("v6_summary.json", "celltype_v6_summary.json"),
+        dim_summary=f"{default_dim}D",
+        hardware_summary="384 ga_spatial_v6 × 5120 代 (5×eval milestones: 640, 1280, 2560, 3840, 5120)",
+        world_kind="pond",
+        stage_labels=("S0", "S1", "MinEp"),
+        aux_metric_label="InBand / URot",
+        ablation_heat_scale=0.08,
+        default_brain_id="celltype_v6",
+        default_world_id="pond_v6",
+        default_op_id="ga_spatial_v6",
+        eval_milestones=(640, 1280, 2560, 3840, 5120),
+    )
+    arms: dict[str, CelltypeArmSpec] = {}
+    for arm_id in v6_arms_list:
+        tags = tuple(sorted({"v6", "fish", "lif", "4reg", "static", "ga_spatial_v6"}))
+        arms[arm_id] = CelltypeArmSpec(
+            arm_id=arm_id,
+            version_id="v6",
+            short_label=_short_arm_label(arm_id),
+            genome_dim=default_dim,
+            body_mode="fish",
+            act_mode="lif",
+            trace_mode="state",
+            plast_mode="4reg",
+            readout_mode="region_mot",
+            port_mode="fixed",
+            allowed_types=(0, 1),
+            filter_tags=tags,
+            wire_mode="static",
+            brain_id="celltype_v6",
+            world_id="pond_v6",
+            op_id="ga_spatial_v6",
+        )
+
+    def _dev_v6(arm_spec: CelltypeArmSpec, raw_genomes: torch.Tensor, **kw: Any) -> dict[str, Any]:
+        _ = arm_spec
+        mod = _get_model_module("m6")
+        dev_fn = getattr(mod, "develop_v6_batch", None)
+        if dev_fn is None:
+            dev_fn = mod.BRAIN_ENTRY.develop_batch
+        raw_bseeds = kw.get("birth_seeds")
+        return dev_fn(
+            raw_genomes,
+            birth_seeds=(42 if raw_bseeds is None else raw_bseeds),
+            n_mid=int(kw.get("n_mid", 768)),
+            euclid_topo=bool(kw.get("euclid_topo", False)),
+            device=kw.get("device"),
+        )
+
+    def _zero_v6(_a: CelltypeArmSpec, bg: Any) -> torch.Tensor:
+        mod = _get_model_module("m6")
+        dev = bg.device if torch.is_tensor(bg) else "cpu"
+        fn = getattr(mod, "make_v6_zero_degenerate_genome", None)
+        if callable(fn):
+            return fn(device=dev)
+        be_fn = getattr(getattr(mod, "BRAIN_ENTRY", None), "make_zero_degenerate_genome", None)
+        return be_fn(device=dev) if callable(be_fn) else torch.zeros((default_dim,), dtype=torch.float32, device=dev)
+
+    return CelltypeVersionAdapter(
+        spec=spec,
+        arms=arms,
+        arm_order=v6_arms_list,
+        _init_genome_fn=lambda a: (
+            _get_model_module("m6").init_v6_genome(arm=a.arm_id)
+            if hasattr(_get_model_module("m6"), "init_v6_genome")
+            else _get_model_module("m6").BRAIN_ENTRY.init_genome(arm=a.arm_id)
+        ),
+        _zero_degen_fn=_zero_v6,
+        _decode_fn=lambda _a, g: (
+            _get_model_module("m6").decode_v6_genome(g)
+            if hasattr(_get_model_module("m6"), "decode_v6_genome")
+            else _get_model_module("m6").BRAIN_ENTRY.decode_genome(g)
+        ),
+        _develop_fn=_dev_v6,
+        _g4_main=lambda argv=None: _dispatch_runner_cli("v6", "g6", argv),
+        _summary_eval_key="J_life",
+        _result_eval_key="baseline",
+        _result_ablation_key="ablations",
+        _ablation_score_key="abl_j_life",
+    )
+
+
+_V6_ADAPTER_CACHE: CelltypeVersionAdapter | None = None
+_V6_ADAPTER_LOADED_M6: bool = False
+
+
+def _get_v6_adapter() -> CelltypeVersionAdapter:
+    global _V6_ADAPTER_CACHE, _V6_ADAPTER_LOADED_M6
+    has_m6 = _try_get_v6_module() is not None
+    if _V6_ADAPTER_CACHE is None or (has_m6 and not _V6_ADAPTER_LOADED_M6):
+        _V6_ADAPTER_CACHE = _build_v6_adapter()
+        _V6_ADAPTER_LOADED_M6 = has_m6
+    return _V6_ADAPTER_CACHE
+
+
+def _try_get_v61_module() -> Any | None:
+    try:
+        return _get_model_module("m61")
+    except Exception:
+        return None
+
+
+def _build_v61_adapter() -> CelltypeVersionAdapter:
+    m61 = _try_get_v61_module()
+    default_gens = int(getattr(m61, "V61_DEFAULT_EVO_GENS", 5120))
+    v61_arms_list = tuple(getattr(m61, "ALL_V61_ARMS", ("v61_fish_lif_4reg",)))
+    default_dim = int(getattr(m61, "V61_DIM", 1633)) if m61 is not None else 1633
+    spec = CelltypeVersionSpec(
+        version_id="v61",
+        display_name="V6.1 · 菱形无跳接 4-Region 纯 LIF 脑 × PondWorld-V6.1 × ga_spatial_v61 (1 臂)",
+        subtitle="Diamond 4-Region + K_cand=64 + 可归零 1-Gate GRU + PondWorld-V6.1 + 384 ga_spatial_v61 × 5120 代",
+        world_family="PondWorld-V6.1 (T=3600, 均匀出生/守恒腐臭/遮蔽饱食)",
+        primary_metric_key="J_life",
+        primary_metric_label="J_life",
+        score_format="score",
+        random_baseline=0.0,
+        evo_score_baseline=0.0,
+        default_evo_gens=default_gens,
+        default_runs_relpath="data/celltype-graph/v61_runs",
+        doc_relpath="docs/experiments/06-celltype-graph/celltype-graph-v61.md",
+        cell_types=("Exc", "Inhib"),
+        has_microticks=False,
+        has_fplast=True,
+        has_adult_convergence=True,
+        has_trajectories=True,
+        summary_filenames=("v61_summary.json", "celltype_v61_summary.json"),
+        dim_summary=f"{default_dim}D",
+        hardware_summary="384 ga_spatial_v61 × 5120 代 (5×eval milestones: 640, 1280, 2560, 3840, 5120)",
+        world_kind="pond",
+        stage_labels=("S0", "S1", "MinEp"),
+        aux_metric_label="InBand / URot",
+        ablation_heat_scale=0.08,
+        default_brain_id="celltype_v61",
+        default_world_id="pond_v61",
+        default_op_id="ga_spatial_v61",
+        eval_milestones=(640, 1280, 2560, 3840, 5120),
+    )
+    arms: dict[str, CelltypeArmSpec] = {}
+    for arm_id in v61_arms_list:
+        tags = tuple(sorted({"v61", "fish", "lif", "4reg", "static", "ga_spatial_v61"}))
+        arms[arm_id] = CelltypeArmSpec(
+            arm_id=arm_id,
+            version_id="v61",
+            short_label=_short_arm_label(arm_id),
+            genome_dim=default_dim,
+            body_mode="fish",
+            act_mode="lif",
+            trace_mode="state",
+            plast_mode="4reg",
+            readout_mode="region_mot",
+            port_mode="fixed",
+            allowed_types=(0, 1),
+            filter_tags=tags,
+            wire_mode="static",
+            brain_id="celltype_v61",
+            world_id="pond_v61",
+            op_id="ga_spatial_v61",
+        )
+
+    def _dev_v61(arm_spec: CelltypeArmSpec, raw_genomes: torch.Tensor, **kw: Any) -> dict[str, Any]:
+        _ = arm_spec
+        mod = _get_model_module("m61")
+        dev_fn = getattr(mod, "develop_v61_batch", None)
+        if dev_fn is None:
+            dev_fn = mod.BRAIN_ENTRY.develop_batch
+        raw_bseeds = kw.get("birth_seeds")
+        return dev_fn(
+            raw_genomes,
+            birth_seeds=(42 if raw_bseeds is None else raw_bseeds),
+            n_mid=int(kw.get("n_mid", 768)),
+            euclid_topo=bool(kw.get("euclid_topo", False)),
+            device=kw.get("device"),
+        )
+
+    def _zero_v61(_a: CelltypeArmSpec, bg: Any) -> torch.Tensor:
+        mod = _get_model_module("m61")
+        dev = bg.device if torch.is_tensor(bg) else "cpu"
+        fn = getattr(mod, "make_v61_zero_degenerate_genome", None)
+        if callable(fn):
+            return fn(device=dev)
+        be_fn = getattr(getattr(mod, "BRAIN_ENTRY", None), "make_zero_degenerate_genome", None)
+        return be_fn(device=dev) if callable(be_fn) else torch.zeros((default_dim,), dtype=torch.float32, device=dev)
+
+    return CelltypeVersionAdapter(
+        spec=spec,
+        arms=arms,
+        arm_order=v61_arms_list,
+        _init_genome_fn=lambda a: (
+            _get_model_module("m61").init_v61_genome(arm=a.arm_id)
+            if hasattr(_get_model_module("m61"), "init_v61_genome")
+            else _get_model_module("m61").BRAIN_ENTRY.init_genome(arm=a.arm_id)
+        ),
+        _zero_degen_fn=_zero_v61,
+        _decode_fn=lambda _a, g: (
+            _get_model_module("m61").decode_v61_genome(g)
+            if hasattr(_get_model_module("m61"), "decode_v61_genome")
+            else _get_model_module("m61").BRAIN_ENTRY.decode_genome(g)
+        ),
+        _develop_fn=_dev_v61,
+        _g4_main=lambda argv=None: _dispatch_runner_cli("v61", "g61", argv),
+        _summary_eval_key="J_life",
+        _result_eval_key="baseline",
+        _result_ablation_key="ablations",
+        _ablation_score_key="abl_j_life",
+    )
+
+
+_V61_ADAPTER_CACHE: CelltypeVersionAdapter | None = None
+_V61_ADAPTER_LOADED_M61: bool = False
+
+
+def _get_v61_adapter() -> CelltypeVersionAdapter:
+    global _V61_ADAPTER_CACHE, _V61_ADAPTER_LOADED_M61
+    has_m61 = _try_get_v61_module() is not None
+    if _V61_ADAPTER_CACHE is None or (has_m61 and not _V61_ADAPTER_LOADED_M61):
+        _V61_ADAPTER_CACHE = _build_v61_adapter()
+        _V61_ADAPTER_LOADED_M61 = has_m61
+    return _V61_ADAPTER_CACHE
+
+
 CELLTYPE_REGISTRY: dict[str, CelltypeVersionAdapter] = {}
 
 
@@ -1460,11 +1800,15 @@ def list_versions() -> tuple[str, ...]:
 
 
 def get_version_adapter(version_id: str) -> CelltypeVersionAdapter:
-    """Lookup adapter for a registered version ID (`v0`, `v1`, `v2`, `v3`, `v4`, `v5`, `v51`, `v52`)."""
+    """Lookup adapter for a registered version ID (`v0`, `v1`, `v2`, `v3`, `v4`, `v5`, `v51`, `v52`, or optional `v6`/`v61`)."""
     v = str(version_id).strip().lower()
-    if v not in CELLTYPE_REGISTRY:
-        raise KeyError(f"Unknown celltype_graph version {version_id!r}; expected one of {list_versions()}")
-    return CELLTYPE_REGISTRY[v]
+    if v in CELLTYPE_REGISTRY:
+        return CELLTYPE_REGISTRY[v]
+    if v == "v6":
+        return _get_v6_adapter()
+    if v in ("v61", "v6.1", "v6_1"):
+        return _get_v61_adapter()
+    raise KeyError(f"Unknown celltype_graph version {version_id!r}; expected one of {list_versions()}")
 
 
 def resolve_version_for_arm(arm_id: str) -> str:
@@ -1473,6 +1817,12 @@ def resolve_version_for_arm(arm_id: str) -> str:
     for vid, adapter in CELLTYPE_REGISTRY.items():
         if key in adapter.arms:
             return vid
+    v6_adp = _get_v6_adapter()
+    if key in v6_adp.arms:
+        return "v6"
+    v61_adp = _get_v61_adapter()
+    if key in v61_adp.arms:
+        return "v61"
     raise KeyError(f"Unknown celltype_graph arm {arm_id!r} across versions {list_versions()}")
 
 
@@ -2647,11 +2997,13 @@ def _build_arm_record_common(
 
     if spec.world_kind == "pond":
         is_satiety = (
-            spec.version_id == "v52"
-            or str(rj.get("world_id", arm_spec.world_id or spec.default_world_id)) == "pond_satiety"
+            spec.version_id in ("v52", "v6", "v61")
+            or str(rj.get("world_id", arm_spec.world_id or spec.default_world_id)) in ("pond_satiety", "pond_v6", "pond_v61")
             or "in_band_frac" in ev_block
             or "satiety_selectivity" in ev_block
             or "mean_s" in ev_block
+            or "u_rot_sum" in ev_block
+            or "bite_sum" in ev_block
         )
         is_homeostat = (not is_satiety) and (
             is_v51_layout
@@ -2728,6 +3080,27 @@ def _build_arm_record_common(
                 "max_abs_p": round(_ev_stat(ev_block, "max_abs_p"), 5),
                 "mot_sat_frac": round(_ev_stat(ev_block, "mot_sat_frac"), 5),
             }
+            for v6_k, aliases in (
+                ("u_rot_sum", ("u_rot_sum",)),
+                ("bite_sum", ("bite_sum",)),
+                ("mot_rate", ("mot_rate", "mot_fire_rate")),
+                ("glob_rate", ("glob_rate", "glob_fire_rate")),
+                ("mot_fire_rate", ("mot_fire_rate", "mot_rate")),
+                ("glob_fire_rate", ("glob_fire_rate", "glob_rate")),
+                ("s1_in_band_frac", ("s1_in_band_frac",)),
+                ("s2_in_band_frac", ("s2_in_band_frac",)),
+                ("bloat_honest_frac", ("bloat_honest_frac",)),
+                ("world_sens_diff_mean_abs", ("world_sens_diff_mean_abs", "mean_abs_m_diff")),
+                ("world_sens_diff_tick_frac", ("world_sens_diff_tick_frac", "diff_tick_frac")),
+            ):
+                if spec.version_id in ("v6", "v61") or any(ak in ev_block or ak in rj for ak in aliases):
+                    for ak in aliases:
+                        v6_raw = ev_block.get(ak, rj.get(ak))
+                        if v6_raw is not None:
+                            v6_val = _ev_stat(ev_block, ak, "mean", _finite(rj.get(ak, float("nan")), float("nan")))
+                            if math.isfinite(v6_val):
+                                submetrics[v6_k] = round(v6_val, 5)
+                                break
             if rj.get("j_life_std") is not None:
                 trial_std = _opt_float(rj, "j_life_std", 5)
                 if trial_std is not None:
@@ -2932,12 +3305,31 @@ def _build_arm_record_common(
     ls = ls_top or ld_inner or ld_top or (lb_row.get("live_diag") if isinstance(lb_row.get("live_diag"), dict) else {}) or {}
 
     nf = rj.get("node_frac") or ld_top.get("node_frac") or [0.0, 0.0]
-    if spec.version_id == "v0":
-        inh_pct = round(_finite(nf[3] if len(nf) >= 5 else 0.0) * 100.0, 2)
-        exc_pct = round(_finite(nf[0] if len(nf) >= 1 else 0.0) * 100.0, 2)
+    nf_is_dict_without_frac = False
+    if isinstance(nf, (list, tuple)):
+        if spec.version_id == "v0":
+            inh_pct = round(_finite(nf[3] if len(nf) >= 5 else 0.0) * 100.0, 2)
+            exc_pct = round(_finite(nf[0] if len(nf) >= 1 else 0.0) * 100.0, 2)
+        else:
+            inh_pct = round(_finite(nf[1] if len(nf) >= 2 else 0.0) * 100.0, 2)
+            exc_pct = round(_finite(nf[0] if len(nf) >= 1 else 0.0) * 100.0, 2)
+    elif isinstance(nf, dict):
+        if "inhib_frac" in nf or "exc_frac" in nf:
+            inh_pct = round(_finite(nf.get("inhib_frac", 0.0)) * 100.0, 2)
+            exc_pct = round(_finite(nf.get("exc_frac", 0.0)) * 100.0, 2)
+        else:
+            nf_is_dict_without_frac = True
+            inh_raw = nf.get("inhib_fire_rates", nf.get("inhib_rates", rj.get("inhib_rates", rj.get("inhib_fire_rates"))))
+            if isinstance(inh_raw, (list, tuple)) and inh_raw:
+                inh_pct = round((sum(_finite(x) for x in inh_raw) / len(inh_raw)) * 100.0, 2)
+            elif inh_raw is not None:
+                inh_pct = round(_finite(inh_raw) * 100.0, 2)
+            else:
+                inh_pct = 0.0
+            exc_pct = 0.0
     else:
-        inh_pct = round(_finite(nf[1] if len(nf) >= 2 else 0.0) * 100.0, 2)
-        exc_pct = round(_finite(nf[0] if len(nf) >= 1 else 0.0) * 100.0, 2)
+        inh_pct = 0.0
+        exc_pct = 0.0
 
     s2m_val = _opt_int(rj, "s2m_total_active")
     if s2m_val is None:
@@ -2975,6 +3367,18 @@ def _build_arm_record_common(
         "final_active_pos": _pick_opt_float((ls, rj, ev_block), "final_active_pos", 4),
         "final_silent_zero": _pick_opt_float((ls, rj, ev_block), "final_silent_zero", 4),
     }
+    for ir_k, aliases in (("inhib_rates", ("inhib_rates", "inhib_fire_rates")), ("inhib_rates_int", ("inhib_rates_int",))):
+        ir_raw = None
+        for ak in aliases:
+            ir_raw = ls.get(ak)
+            if ir_raw is None:
+                ir_raw = rj.get(ak, ld_top.get(ak, ev_block.get(ak)))
+            if ir_raw is not None:
+                break
+        if isinstance(ir_raw, (list, tuple)):
+            live[ir_k] = [round(_finite(x), 4) for x in ir_raw]
+        elif ir_raw is not None:
+            live[ir_k] = round(_finite(ir_raw), 4)
 
     tlog = rj.get("train_log") if isinstance(rj.get("train_log"), dict) else {}
     gen_log = tlog.get("gen_log", [])
@@ -2991,8 +3395,8 @@ def _build_arm_record_common(
         arm_spec=arm_spec,
         spec=spec,
         primary_score=primary_score,
-        final_inhib_frac=(inh_pct / 100.0),
-        final_exc_frac=(exc_pct / 100.0),
+        final_inhib_frac=(None if nf_is_dict_without_frac else (inh_pct / 100.0)),
+        final_exc_frac=(None if nf_is_dict_without_frac else (exc_pct / 100.0)),
     )
 
     adult_segs, adult_meta = _normalize_adult_segments(rj.get("adult_convergence", []))
@@ -3274,7 +3678,7 @@ def _collect_v51_run_payloads(rdir: Path) -> list[tuple[str, int, dict[str, Any]
                 continue
             if not isinstance(tl, dict):
                 continue
-            arm = str(tl.get("v52_arm") or tl.get("v51_arm") or tl.get("arm") or tf.stem.split("_s")[0])
+            arm = str(tl.get("v61_arm") or tl.get("v6_arm") or tl.get("v52_arm") or tl.get("v51_arm") or tl.get("arm") or tf.stem.split("_s")[0])
             seed = int(tl.get("train_seed", 0))
             tlogs_by_key[(arm, seed)] = tl
 
@@ -3305,6 +3709,61 @@ def _collect_v51_run_payloads(rdir: Path) -> list[tuple[str, int, dict[str, Any]
         if (arm, seed) in milestones_by_key and "milestone_evals" not in rj:
             rj["milestone_evals"] = milestones_by_key[(arm, seed)]
         results.append((arm, seed, rj))
+    if not results:
+        for sum_cand in (
+            rdir / "v61_summary.json",
+            rdir / "summary" / "v61_summary.json",
+            rdir / "v6_summary.json",
+            rdir / "summary" / "v6_summary.json",
+        ):
+            if not sum_cand.is_file():
+                continue
+            try:
+                sdoc = json.loads(sum_cand.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(sdoc, dict):
+                continue
+            per_arm = sdoc.get("per_arm")
+            if isinstance(per_arm, dict) and per_arm:
+                for arm_k, arm_blk in per_arm.items():
+                    runs_blk = arm_blk.get("runs") if isinstance(arm_blk, dict) else None
+                    if isinstance(runs_blk, dict) and runs_blk:
+                        for seed_k, run_doc in sorted(runs_blk.items()):
+                            if isinstance(run_doc, dict):
+                                rj = dict(run_doc)
+                                rj.setdefault("arm", str(arm_k))
+                                rj.setdefault("seed", int(run_doc.get("seed", seed_k)))
+                                if sdoc.get("world_id") and "world_id" not in rj:
+                                    rj["world_id"] = sdoc["world_id"]
+                                if sdoc.get("op_id") and "op_id" not in rj:
+                                    rj["op_id"] = sdoc["op_id"]
+                                results.append((str(arm_k), int(rj["seed"]), rj))
+                if results:
+                    break
+            lb = sdoc.get("leaderboard")
+            if isinstance(lb, list):
+                for row in lb:
+                    if isinstance(row, dict) and row.get("arm"):
+                        arm_k = str(row["arm"])
+                        seed_i = int(row.get("best_seed", row.get("seed", 0)))
+                        results.append(
+                            (
+                                arm_k,
+                                seed_i,
+                                {
+                                    "arm": arm_k,
+                                    "seed": seed_i,
+                                    "j_life": row.get("J_life", row.get("j_life")),
+                                    "baseline": dict(row),
+                                    "ablations": dict(row.get("ablations_summary") or {}),
+                                    "live_diagnostics": dict(row.get("live_diagnostics") or {}),
+                                    "milestone_evals": dict(row.get("milestone_evals") or {}),
+                                },
+                            )
+                        )
+                if results:
+                    break
     return results
 
 
@@ -3326,7 +3785,7 @@ def _find_preflight_file(rdir: Path) -> Path | None:
 
 def _uses_subdir_eval_layout(spec: CelltypeVersionSpec, rdir: Path) -> bool:
     """Return True when `rdir` uses the `eval/` + `train_logs/` subdirectory layout."""
-    return (spec.version_id in ("v51", "v52")) or (
+    return (spec.version_id in ("v51", "v52", "v6", "v61")) or (
         (rdir / "eval").is_dir() and not any(rdir.glob("*_results.json"))
     )
 
@@ -3348,6 +3807,10 @@ def _resolve_default_runs_dir(root: Path, vid: str, spec: CelltypeVersionSpec) -
     """Resolve default runs directory for `vid`, preferring `v52_10k_runs` for V5.2."""
     if vid == "v52":
         return _resolve_v52_runs_dir(root, spec.default_runs_relpath)
+    if vid == "v6":
+        return root / "data" / "celltype-graph" / "v6_runs"
+    if vid == "v61":
+        return root / "data" / "celltype-graph" / "v61_runs"
     return root / spec.default_runs_relpath
 
 
@@ -3758,10 +4221,14 @@ def load_spec_catalogs(repo_root: Path | None = None) -> dict[str, Any]:
 
     try:
         ops_mod = _lazy_import("experiments.evo.ops")
-        if hasattr(ops_mod, "list_ops"):
-            for op in ops_mod.list_ops():
-                sp = getattr(op, "spec", op)
+        if hasattr(ops_mod, "list_op_specs"):
+            for sp in ops_mod.list_op_specs():
                 oid = getattr(sp, "op_id", None)
+                if oid:
+                    ops[oid] = {**ops.get(oid, {}), **_json_sanitize(sp)}
+        elif hasattr(ops_mod, "OP_REGISTRY"):
+            for oid, entry in ops_mod.OP_REGISTRY.items():
+                sp = getattr(entry, "spec", entry)
                 if oid:
                     ops[oid] = {**ops.get(oid, {}), **_json_sanitize(sp)}
     except Exception:
@@ -3850,6 +4317,50 @@ def load_spec_catalogs(repo_root: Path | None = None) -> dict[str, Any]:
         except Exception:
             pass
 
+    v6_rdir = root / "data" / "celltype-graph" / "v6_runs"
+    v6_pf_path = _find_preflight_file(v6_rdir)
+    v6_trained = _has_disk_results(v6_rdir, "v6")
+    if v6_pf_path is not None and not v6_trained:
+        try:
+            pf6 = json.loads(v6_pf_path.read_text(encoding="utf-8"))
+            v6_adp = _get_v6_adapter()
+            pending_versions["v6"] = {
+                "version_id": "v6",
+                "display_name": v6_adp.spec.display_name,
+                "status": "stage0_passed_untrained" if pf6.get("passed") else "stage0_pending",
+                "arms": list(v6_adp.arm_order),
+                "pond_baselines": pf6.get("pond_baselines"),
+                "gen0_lif_survival": pf6.get("gen0_lif_survival"),
+                "grid_shape": pf6.get("spatial_grid") or pf6.get("grid_shape"),
+                "benchmark": pf6.get("benchmark"),
+                "wall_sec": pf6.get("wall_sec"),
+            }
+        except Exception:
+            pass
+
+    v61_rdir = root / "data" / "celltype-graph" / "v61_runs"
+    v61_pf_path = _find_preflight_file(v61_rdir)
+    v61_trained = _has_disk_results(v61_rdir, "v61")
+    if v61_pf_path is not None and not v61_trained:
+        try:
+            pf61 = json.loads(v61_pf_path.read_text(encoding="utf-8"))
+            v61_adp = _get_v61_adapter()
+            pending_versions["v61"] = {
+                "version_id": "v61",
+                "display_name": v61_adp.spec.display_name,
+                "status": "stage0_passed_untrained" if pf61.get("passed") else "stage0_pending",
+                "arms": list(v61_adp.arm_order),
+                "pond_baselines": pf61.get("pond_baselines"),
+                "gen0_lif_survival": pf61.get("gen0_lif_survival"),
+                "world_sens_diff": pf61.get("world_sens_diff"),
+                "diamond_topology": pf61.get("diamond_topology"),
+                "grid_shape": pf61.get("spatial_grid") or pf61.get("grid_shape"),
+                "benchmark": pf61.get("benchmark"),
+                "wall_sec": pf61.get("wall_sec"),
+            }
+        except Exception:
+            pass
+
     return {
         "brains": brains,
         "worlds": worlds,
@@ -3863,12 +4374,22 @@ def _has_disk_results(candidate: Path, vid: str) -> bool:
         return False
     if any(candidate.glob("*_results.json")):
         return True
-    if vid in ("v51", "v52"):
+    if vid in ("v51", "v52", "v6", "v61"):
         ev_dir = candidate / "eval"
         tl_dir = candidate / "train_logs"
         if ev_dir.is_dir() and any(ev_dir.glob("*.json")):
             return True
         if tl_dir.is_dir() and any(tl_dir.glob("*.json")):
+            return True
+        if vid == "v6" and (
+            (candidate / "v6_summary.json").is_file()
+            or (candidate / "summary" / "v6_summary.json").is_file()
+        ):
+            return True
+        if vid == "v61" and (
+            (candidate / "v61_summary.json").is_file()
+            or (candidate / "summary" / "v61_summary.json").is_file()
+        ):
             return True
     return False
 
@@ -3917,6 +4438,26 @@ def load_all_versions(
             if isinstance(f_ver, dict) and f_ver.get("arms"):
                 loaded[vid] = _normalize_frozen_version(vid, f_ver)
                 order.append(vid)
+
+    # Optional V6 / V6.1 disk scans (`data/celltype-graph/v{6,61}_runs` or explicit `extra_runs`)
+    for opt_vid, get_opt_adp in (("v6", _get_v6_adapter), ("v61", _get_v61_adapter)):
+        if (versions is None or opt_vid in overrides) and opt_vid not in loaded:
+            opt_adp = get_opt_adp()
+            opt_override = overrides.get(opt_vid)
+            if opt_override is not None:
+                cand_p = Path(opt_override)
+                opt_cand = cand_p if (cand_p.is_absolute() or cand_p.exists()) else (root / cand_p)
+            else:
+                opt_cand = _resolve_default_runs_dir(root, opt_vid, opt_adp.spec)
+            if _has_disk_results(opt_cand, opt_vid):
+                loaded[opt_vid] = load_version_dataset(
+                    opt_vid,
+                    runs_dir=opt_cand,
+                    repo_root=root,
+                    include_trajectories=include_trajectories,
+                    traj_stride_downsample=traj_stride_downsample,
+                )
+                order.append(opt_vid)
 
     # Scan custom `data/evo/*` run directories when requested and not restricted to explicit subset
     if include_evo_runs and versions is None:

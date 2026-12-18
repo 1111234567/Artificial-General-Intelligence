@@ -13,6 +13,8 @@ for _mod_name, _is_multi in (
     ("pond_v5", False),
     ("pond_homeostat", False),
     ("pond_satiety", False),
+    ("pond_v6", False),
+    ("pond_v61", False),
     ("pulse_worlds", True),
 ):
     _full_mod = f"experiments.evo.worlds.{_mod_name}"

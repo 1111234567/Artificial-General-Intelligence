@@ -29,11 +29,15 @@ V4_DEFAULT_EVO_GENS: int = 2560
 V5_DEFAULT_EVO_GENS: int = 2560
 V51_DEFAULT_EVO_GENS: int = 5120
 V52_DEFAULT_EVO_GENS: int = 5120
+V6_DEFAULT_EVO_GENS: int = 5120
+V61_DEFAULT_EVO_GENS: int = 5120
 
 V4_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 1920, 2560)
 V5_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 1920, 2560)
 V51_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
 V52_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
+V6_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
+V61_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
 
 # --- V0 / V10B (12 arms) ---
 V10B_GROUP_A_ARMS: tuple[str, ...] = (
@@ -351,6 +355,30 @@ V51_ABLATION_KEYS: tuple[str, ...] = (
     "zero_h_mid",
 )
 
+# --- V6 (1 arm: v6_fish_lif_4reg on pond_v6 + ga_spatial_v6) ---
+V6_ALL_ARMS: tuple[str, ...] = ("v6_fish_lif_4reg",)
+
+V6_ARM_ALIASES: dict[str, tuple[str, ...]] = {
+    "all": V6_ALL_ARMS,
+    "1": V6_ALL_ARMS,
+    "fish": V6_ALL_ARMS,
+    "lif": V6_ALL_ARMS,
+}
+
+V6_ABLATION_KEYS: tuple[str, ...] = (
+    "no_plast",
+    "freeze_mid_plast",
+    "euclid_topo",
+    "ablate_inhib",
+    "zero_glob",
+    "zero_loc",
+    "zero_hidden_regions",
+    "zero_h_mid",
+    "shuf_intero",
+    "omit_satiety",
+    "omit_shadow",
+)
+
 # --- V5.2 (2 arms: fish + rewire x {postanh, lif} on pond_satiety + ga_spatial) ---
 V52_ALL_2_ARMS: tuple[str, ...] = (
     "v52_fish_postanh_rewire",
@@ -381,6 +409,54 @@ V52_ABLATION_KEYS: tuple[str, ...] = (
     "omit_sens",
     "euclid_topo",
     "zero_h_mid",
+)
+
+# --- V6 (1 arm: v6_fish_lif_4reg on pond_v6 + ga_spatial_v6) ---
+V6_ALL_ARMS: tuple[str, ...] = ("v6_fish_lif_4reg",)
+
+V6_ARM_ALIASES: dict[str, tuple[str, ...]] = {
+    "all": V6_ALL_ARMS,
+    "1": V6_ALL_ARMS,
+    "fish": V6_ALL_ARMS,
+    "lif": V6_ALL_ARMS,
+}
+
+V6_ABLATION_KEYS: tuple[str, ...] = (
+    "no_plast",
+    "freeze_mid_plast",
+    "euclid_topo",
+    "ablate_inhib",
+    "zero_glob",
+    "zero_loc",
+    "zero_hidden_regions",
+    "zero_h_mid",
+    "shuf_intero",
+    "omit_satiety",
+    "omit_shadow",
+)
+
+# --- V6.1 (1 arm: v61_fish_lif_4reg on pond_v61 + ga_spatial_v61) ---
+V61_ALL_ARMS: tuple[str, ...] = ("v61_fish_lif_4reg",)
+
+V61_ARM_ALIASES: dict[str, tuple[str, ...]] = {
+    "all": V61_ALL_ARMS,
+    "1": V61_ALL_ARMS,
+    "fish": V61_ALL_ARMS,
+    "lif": V61_ALL_ARMS,
+}
+
+V61_ABLATION_KEYS: tuple[str, ...] = (
+    "no_plast",
+    "freeze_mid_plast",
+    "euclid_topo",
+    "ablate_inhib",
+    "zero_glob",
+    "zero_loc",
+    "zero_hidden_regions",
+    "zero_h_mid",
+    "shuf_intero",
+    "omit_satiety",
+    "omit_shadow",
 )
 
 
@@ -424,6 +500,9 @@ class PresetSpec:
     lesion_frac: float = 0.25
     default_seeds: tuple[int, ...] = (0,)
     extra_top_seeds: int = 1
+    default_body: str = ""
+    default_act_mode: str = ""
+    eval_layout: str = "flat"
     description: str = ""
 
     def list_arms(self) -> list[str]:
@@ -680,6 +759,7 @@ PRESETS_REGISTRY: dict[str, PresetSpec] = {
         abl_reps=2,
         extra_reps=2,
         long_ticks=14400,
+        eval_layout="subdir",
         description="2-arm V5.1 homeostatic pond (energy/reserve depletion) evolved with spatial torus GA.",
     ),
     "v52": PresetSpec(
@@ -716,7 +796,89 @@ PRESETS_REGISTRY: dict[str, PresetSpec] = {
         abl_reps=2,
         extra_reps=2,
         long_ticks=14400,
+        eval_layout="subdir",
         description="2-arm V5.2 satiety pond (1D signed satiety homeostasis + continuous flip + age-replacement) evolved with spatial GA.",
+    ),
+    "v6": PresetSpec(
+        preset_id="v6",
+        display_name="V6 (4-Region Celltype Brain + PondWorld-V6 + Spatial GA V6)",
+        brain_id="celltype_v6",
+        world_id="pond_v6",
+        op_id="ga_spatial_v6",
+        arms=V6_ALL_ARMS,
+        arm_aliases=V6_ARM_ALIASES,
+        default_arms=V6_ALL_ARMS,
+        evo_gens=V6_DEFAULT_EVO_GENS,
+        n_pop=384,
+        n_dev=4,
+        n_mid=768,
+        total_ticks=3600,
+        era_len=3600,
+        milestone_gens=V6_DEFAULT_MILESTONES,
+        eval_milestones=V6_DEFAULT_MILESTONES,
+        top_k_extra=1,
+        top_k_per_body=1,
+        summary_filename="v6_summary.json",
+        summary_schema="celltype_v6_summary_v1",
+        pack_tar_name="celltype_v6_bundle.tar.gz",
+        pack_include_files=(
+            "experiments/evo/brains/celltype_v6.py",
+            "experiments/evo/brains/celltype_v6_kernel.py",
+            "experiments/evo/worlds/pond_v6.py",
+            "experiments/evo/ops/ga_spatial_v6.py",
+        ),
+        default_runs_subdir="v6_runs",
+        ablation_keys=V6_ABLATION_KEYS,
+        eval_reps=4,
+        abl_reps=2,
+        extra_reps=2,
+        long_ticks=14400,
+        default_body="fish",
+        default_act_mode="lif",
+        eval_layout="subdir",
+        description="V6 4-region celltype graph brain (Exc+Inhib+S1/S2/Mot/Hidden) on PondWorld-V6 with dimensionless spatial GA.",
+    ),
+    "v61": PresetSpec(
+        preset_id="v61",
+        display_name="V6.1 (Diamond 4-Region Celltype Brain + PondWorld-V6.1 + Spatial GA V6.1)",
+        brain_id="celltype_v61",
+        world_id="pond_v61",
+        op_id="ga_spatial_v61",
+        arms=V61_ALL_ARMS,
+        arm_aliases=V61_ARM_ALIASES,
+        default_arms=V61_ALL_ARMS,
+        evo_gens=V61_DEFAULT_EVO_GENS,
+        n_pop=384,
+        n_dev=4,
+        n_mid=768,
+        total_ticks=3600,
+        era_len=3600,
+        milestone_gens=V61_DEFAULT_MILESTONES,
+        eval_milestones=V61_DEFAULT_MILESTONES,
+        top_k_extra=1,
+        top_k_per_body=1,
+        summary_filename="v61_summary.json",
+        summary_schema="celltype_v61_summary_v1",
+        pack_tar_name="celltype_v61_bundle.tar.gz",
+        pack_include_files=(
+            "experiments/evo/brains/celltype_v61.py",
+            "experiments/evo/brains/celltype_v61_kernel.py",
+            "experiments/evo/worlds/pond_v61.py",
+            "experiments/evo/ops/ga_spatial_v61.py",
+        ),
+        default_runs_subdir="v61_runs",
+        ablation_keys=V61_ABLATION_KEYS,
+        eval_reps=4,
+        abl_reps=2,
+        extra_reps=2,
+        long_ticks=14400,
+        default_body="fish",
+        default_act_mode="lif",
+        eval_layout="subdir",
+        description=(
+            "V6.1 diamond 4-region pure LIF + zeroable 1-Gate GRU brain (g_theta=-0.7, K_cand=64) "
+            "on PondWorld-V6.1 with CRN majority spatial GA."
+        ),
     ),
 }
 
@@ -726,6 +888,10 @@ _PRESET_ALIASES: dict[str, str] = {
     "v5_1": "v51",
     "v5.2": "v52",
     "v5_2": "v52",
+    "v6.0": "v6",
+    "v6_0": "v6",
+    "v6.1": "v61",
+    "v6_1": "v61",
 }
 
 
@@ -811,6 +977,14 @@ def parse_arm_body(preset_id: str, arm_name: str) -> str:
         if arm == "v52_fish_postanh_rewire" or arm == "v52_fish_lif_rewire" or "_fish_" in arm or arm.startswith("v52_fish_"):
             return "fish"
         raise ValueError(f"Cannot parse body for V5.2 arm {arm_name!r} (only 'fish' supported on pond_satiety)")
+    if preset.preset_id == "v6":
+        if "_jelly_" in arm or arm.startswith("v6_jelly_") or "_discrete_" in arm:
+            raise ValueError(f"Cannot parse body for V6 arm {arm_name!r} (only 'fish' supported on pond_v6)")
+        return "fish"
+    if preset.preset_id == "v61":
+        if "_jelly_" in arm or arm.startswith("v61_jelly_") or "_discrete_" in arm:
+            raise ValueError(f"Cannot parse body for V6.1 arm {arm_name!r} (only 'fish' supported on pond_v61)")
+        return "fish"
     if "_jelly_" in arm or arm.startswith(f"{preset.preset_id}_jelly_"):
         return "jelly"
     if "_fish_" in arm or arm.startswith(f"{preset.preset_id}_fish_"):
@@ -885,6 +1059,14 @@ def parse_v52_arms_spec(arms_arg: str) -> list[str]:
     return parse_arms_spec("v52", arms_arg)
 
 
+def parse_v6_arms_spec(arms_arg: str) -> list[str]:
+    return parse_arms_spec("v6", arms_arg)
+
+
+def parse_v61_arms_spec(arms_arg: str) -> list[str]:
+    return parse_arms_spec("v61", arms_arg)
+
+
 def parse_v3_arm_body(arm: str) -> str:
     return parse_arm_body("v3", arm)
 
@@ -903,6 +1085,14 @@ def parse_v51_arm_body(arm: str) -> str:
 
 def parse_v52_arm_body(arm: str) -> str:
     return parse_arm_body("v52", arm)
+
+
+def parse_v6_arm_body(arm: str) -> str:
+    return parse_arm_body("v6", arm)
+
+
+def parse_v61_arm_body(arm: str) -> str:
+    return parse_arm_body("v61", arm)
 
 
 def _unpack_v1_arm(v1_mod: Any, arm: str) -> dict[str, Any]:
@@ -1062,6 +1252,16 @@ __all__ = [
     "V5_POSTANH_ARMS",
     "V5_REWIRE_ARMS",
     "V5_STATIC_ARMS",
+    "V6_ABLATION_KEYS",
+    "V6_ALL_ARMS",
+    "V6_ARM_ALIASES",
+    "V6_DEFAULT_EVO_GENS",
+    "V6_DEFAULT_MILESTONES",
+    "V61_ABLATION_KEYS",
+    "V61_ALL_ARMS",
+    "V61_ARM_ALIASES",
+    "V61_DEFAULT_EVO_GENS",
+    "V61_DEFAULT_MILESTONES",
     "_resolve_repo_root",
     "_unpack_v1_arm",
     "_unpack_v2_arm",
@@ -1085,5 +1285,9 @@ __all__ = [
     "parse_v52_arms_spec",
     "parse_v5_arm_body",
     "parse_v5_arms_spec",
+    "parse_v6_arm_body",
+    "parse_v6_arms_spec",
+    "parse_v61_arm_body",
+    "parse_v61_arms_spec",
     "unpack_preset_arm",
 ]

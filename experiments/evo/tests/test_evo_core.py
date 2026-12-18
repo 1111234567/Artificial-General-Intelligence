@@ -47,7 +47,7 @@ from experiments.evo.worlds import (
 
 
 # ---------------------------------------------------------------------------
-# 1. Three-Layer Registry Completeness (11 Brains, 13 Worlds, 6 Ops)
+# 1. Three-Layer Registry Completeness (13 Brains, 15 Worlds, 8 Ops)
 # ---------------------------------------------------------------------------
 
 
@@ -59,6 +59,8 @@ def test_three_layer_registries_completeness() -> None:
         "celltype_v3",
         "celltype_v4",
         "celltype_v5",
+        "celltype_v6",
+        "celltype_v61",
         "mac_ns_v10a",
         "mac_ns_v8",
         "laminar_fluid_18d",
@@ -66,18 +68,24 @@ def test_three_layer_registries_completeness() -> None:
         "minimal_compact",
     )
     brain_ids = list_brain_ids()
-    assert len(brain_ids) == 11
+    assert len(brain_ids) == 13
     assert set(brain_ids) == set(expected_brains)
-    assert len(BRAIN_REGISTRY) == 11
-    assert len(list_brains()) == 11
-    assert len(list_brain_specs()) == 11
+    assert len(BRAIN_REGISTRY) == 13
+    assert len(list_brains()) == 13
+    assert len(list_brain_specs()) == 13
     assert all(isinstance(sp, BrainSpec) for sp in list_brain_specs())
 
     # Alias and filter checks
     assert get_brain("v0").brain_id == "celltype_v0"
     assert get_brain("v51").brain_id == "celltype_v5"
     assert get_brain("celltype_v51_model").brain_id == "celltype_v5"
-    assert len(list_brains(world_kind="pond")) == 3
+    assert get_brain("v6").brain_id == "celltype_v6"
+    assert get_brain("celltype_v6_model").brain_id == "celltype_v6"
+    assert get_brain("v61").brain_id == "celltype_v61"
+    assert get_brain("v6.1").brain_id == "celltype_v61"
+    assert get_brain("v6_1").brain_id == "celltype_v61"
+    assert get_brain("celltype_v61_model").brain_id == "celltype_v61"
+    assert len(list_brains(world_kind="pond")) == 5
     assert len(list_brains(world_kind="pulse")) == 8
     with pytest.raises(KeyError):
         get_brain("nonexistent_brain_xyz")
@@ -87,6 +95,8 @@ def test_three_layer_registries_completeness() -> None:
         "pond_v5",
         "pond_homeostat",
         "pond_satiety",
+        "pond_v6",
+        "pond_v61",
         "ep3_a4",
         "mirror_a",
         "mirror_b",
@@ -98,23 +108,32 @@ def test_three_layer_registries_completeness() -> None:
         "compositional_causal",
     )
     all_worlds = list_worlds()
-    assert len(all_worlds) == 13
-    assert len(WORLD_REGISTRY) == 13
+    assert len(all_worlds) == 15
+    assert len(WORLD_REGISTRY) == 15
     assert {w.world_id for w in all_worlds} == set(expected_worlds)
     assert all(isinstance(w.spec, WorldSpec) for w in all_worlds)
-    assert len(list_worlds(world_kind="pond")) == 4
+    assert len(list_worlds(world_kind="pond")) == 6
     assert len(list_worlds(world_kind="pulse")) == 9
     for wid in expected_worlds:
         assert get_world(wid).world_id == wid
     with pytest.raises(KeyError):
         get_world("nonexistent_world_xyz")
 
-    expected_ops = ("ga_natural", "ga_spatial", "meta4i_v3", "textbook_ga", "shade_speciated", "es_nes")
+    expected_ops = (
+        "ga_natural",
+        "ga_spatial",
+        "ga_spatial_v6",
+        "ga_spatial_v61",
+        "meta4i_v3",
+        "textbook_ga",
+        "shade_speciated",
+        "es_nes",
+    )
     op_ids = list_ops()
-    assert len(op_ids) == 6
+    assert len(op_ids) == 8
     assert set(op_ids) == set(expected_ops)
-    assert len(OP_REGISTRY) == 6
-    assert len(list_op_specs()) == 6
+    assert len(OP_REGISTRY) == 8
+    assert len(list_op_specs()) == 8
     assert all(isinstance(sp, OpSpec) for sp in list_op_specs())
     assert get_op("shade").op_id == "shade_speciated"
     assert get_op("nes").op_id == "es_nes"
@@ -126,6 +145,10 @@ def test_three_layer_registries_completeness() -> None:
     assert rc.brain_id == "celltype_v5" and rc.world_id == "pond_homeostat" and rc.op_id == "ga_natural"
     rc_v52 = RunConfig(brain_id="celltype_v5", world_id="pond_satiety", op_id="ga_spatial")
     assert rc_v52.brain_id == "celltype_v5" and rc_v52.world_id == "pond_satiety" and rc_v52.op_id == "ga_spatial"
+    rc_v6 = RunConfig(brain_id="celltype_v6", world_id="pond_v6", op_id="ga_spatial_v6")
+    assert rc_v6.brain_id == "celltype_v6" and rc_v6.world_id == "pond_v6" and rc_v6.op_id == "ga_spatial_v6"
+    rc_v61 = RunConfig(brain_id="celltype_v61", world_id="pond_v61", op_id="ga_spatial_v61")
+    assert rc_v61.brain_id == "celltype_v61" and rc_v61.world_id == "pond_v61" and rc_v61.op_id == "ga_spatial_v61"
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +164,10 @@ def test_validate_compatibility_positive_and_negative_matrix() -> None:
         ("celltype_v5", "pond_homeostat", None),
         ("celltype_v5", "pond_satiety", "fish"),
         ("celltype_v5", "pond_satiety", None),
+        ("celltype_v6", "pond_v6", "fish"),
+        ("celltype_v6", "pond_v6", None),
+        ("celltype_v61", "pond_v61", "fish"),
+        ("celltype_v61", "pond_v61", None),
         ("celltype_v3", "pond_v3", "fish"),
         ("celltype_v3", "pond_v3", "jelly"),
         ("celltype_v4", "pond_v3", "fish"),
@@ -188,6 +215,22 @@ def test_validate_compatibility_positive_and_negative_matrix() -> None:
         validate_compatibility(get_brain("celltype_v3").spec, get_world("pond_v5").spec)
     with pytest.raises(ValueError):
         validate_compatibility(get_brain("laminar_fluid_18d").spec, get_world("subspace_drift").spec)
+    with pytest.raises(ValueError) as exc_v6_jelly:
+        validate_compatibility(get_brain("celltype_v6").spec, get_world("pond_v6").spec, body="jelly")
+    assert "jelly" in str(exc_v6_jelly.value)
+    with pytest.raises(ValueError) as exc_v61_jelly:
+        validate_compatibility(get_brain("celltype_v61").spec, get_world("pond_v61").spec, body="jelly")
+    assert "jelly" in str(exc_v61_jelly.value)
+    with pytest.raises(ValueError):
+        validate_compatibility(get_brain("celltype_v6").spec, get_world("pond_satiety").spec)
+    with pytest.raises(ValueError):
+        validate_compatibility(get_brain("celltype_v61").spec, get_world("pond_satiety").spec)
+    with pytest.raises(ValueError):
+        validate_compatibility(get_brain("celltype_v61").spec, get_world("ep3_a4").spec)
+    with pytest.raises(ValueError):
+        validate_compatibility(get_brain("celltype_v5").spec, get_world("pond_v6").spec, body="fish")
+    with pytest.raises(ValueError):
+        validate_compatibility(get_brain("celltype_v5").spec, get_world("pond_v61").spec, body="fish")
 
 
 # ---------------------------------------------------------------------------
@@ -221,7 +264,7 @@ def test_all_5_ops_converge_via_run_op_on_synthetic_sphere(tmp_path: Path) -> No
 
     init_sc = float(_sphere_neg_sq(torch.zeros((1, dim), dtype=torch.float32), 0).item())
     legacy_5_ops = ("ga_natural", "meta4i_v3", "textbook_ga", "shade_speciated", "es_nes")
-    assert set(list_ops()) == set(legacy_5_ops) | {"ga_spatial"}
+    assert set(list_ops()) == set(legacy_5_ops) | {"ga_spatial", "ga_spatial_v6", "ga_spatial_v61"}
 
     # Preserve strict n_gens=25 threshold (> -0.60) for the original 5 operators
     for oid in legacy_5_ops:
@@ -283,6 +326,65 @@ def test_all_5_ops_converge_via_run_op_on_synthetic_sphere(tmp_path: Path) -> No
     assert ckpt_sp.is_file()
     json.dumps(res_sp.tlog)
     json.dumps(res_sp.op_meta)
+
+    # ga_spatial_v6 uses dimensionless [-1, 1]^dim domain (no init_low/init_high, canonicalize_fn ignored)
+    hooks_v6: list[int] = []
+    ckpt_v6 = tmp_path / "ga_spatial_v6_ckpt.pt"
+    res_v6 = run_op(
+        "ga_spatial_v6",
+        dim=dim,
+        eval_batch_fn=_sphere_neg_sq,
+        n_pop=24,
+        n_gens=25,
+        train_seed=7,
+        state_out=ckpt_v6,
+        checkpoint_gens=(10, 25),
+        checkpoint_hook=lambda g, _x, _m, _h=hooks_v6: _h.append(int(g)),
+    )
+    assert isinstance(res_v6, OpResult)
+    assert res_v6.op_id == "ga_spatial_v6"
+    assert res_v6.best_genome.shape == (dim,) and res_v6.best_genome.device.type == "cpu"
+    assert res_v6.best_genome.dtype == torch.float32
+    assert bool(torch.isfinite(res_v6.best_genome).all().item())
+    assert res_v6.final_pop.shape == (24, dim)
+    assert bool(torch.isfinite(res_v6.final_pop).all().item())
+    assert res_v6.final_scores.shape == (24,)
+    assert res_v6.best_score > init_sc
+    assert res_v6.best_score > -0.60, f"ga_spatial_v6 failed to converge at n_gens=25: best_score={res_v6.best_score}"
+    assert sorted(hooks_v6) == [10, 25]
+    assert ckpt_v6.is_file()
+    json.dumps(res_v6.tlog)
+    json.dumps(res_v6.op_meta)
+
+    # ga_spatial_v61 uses dimensionless [-1, 1]^dim domain, no-exempt Weibull, CRN majority, binomial p_mut
+    hooks_v61: list[int] = []
+    ckpt_v61 = tmp_path / "ga_spatial_v61_ckpt.pt"
+    res_v61 = run_op(
+        "ga_spatial_v61",
+        dim=dim,
+        eval_batch_fn=_sphere_neg_sq,
+        n_pop=24,
+        n_gens=25,
+        train_seed=7,
+        state_out=ckpt_v61,
+        checkpoint_gens=(10, 25),
+        checkpoint_hook=lambda g, _x, _m, _h=hooks_v61: _h.append(int(g)),
+    )
+    assert isinstance(res_v61, OpResult)
+    assert res_v61.op_id == "ga_spatial_v61"
+    assert res_v61.best_genome.shape == (dim,) and res_v61.best_genome.device.type == "cpu"
+    assert res_v61.best_genome.dtype == torch.float32
+    assert bool(torch.isfinite(res_v61.best_genome).all().item())
+    assert res_v61.final_pop.shape == (24, dim)
+    assert bool(torch.isfinite(res_v61.final_pop).all().item())
+    assert res_v61.final_scores.shape == (24,)
+    assert res_v61.best_score > init_sc
+    assert res_v61.best_score > -0.60, f"ga_spatial_v61 failed to converge at n_gens=25: best_score={res_v61.best_score}"
+    assert res_v61.op_meta["local_champ_exempt"] is False
+    assert sorted(hooks_v61) == [10, 25]
+    assert ckpt_v61.is_file()
+    json.dumps(res_v61.tlog)
+    json.dumps(res_v61.op_meta)
 
 
 def test_ga_natural_wave0_golden_and_exact_run_op_resume(tmp_path: Path) -> None:
@@ -1078,4 +1180,88 @@ def test_all_5_ops_resume_false_ignores_stale_state_and_edge_resumes(tmp_path: P
     assert res_m4_edge.final_pop.shape == (16, dim)
     assert res_m4_edge.final_scores.shape == (16,)
     assert any(g == 3 and st == "stream_dev_3" and len(bs) == 8 for st, bs, g in seen_m4_calls)
+
+
+def test_v61_preset_pond_v61_ga_spatial_v61_and_celltype_v61_core_smoke() -> None:
+    from experiments.evo import presets
+    from experiments.evo.worlds import pond_v61
+
+    p61 = presets.get_preset("v61")
+    assert p61.preset_id == "v61"
+    assert p61.brain_id == "celltype_v61"
+    assert p61.world_id == "pond_v61"
+    assert p61.op_id == "ga_spatial_v61"
+    assert p61.arms == ("v61_fish_lif_4reg",)
+    assert p61.evo_gens == 5120
+    assert p61.milestone_gens == (640, 1280, 2560, 3840, 5120)
+    assert presets.parse_v61_arms_spec("all") == ["v61_fish_lif_4reg"]
+    assert presets.parse_v61_arm_body("v61_fish_lif_4reg") == "fish"
+
+    w61 = get_world("pond_v61")
+    assert w61.spec.n_sens_ports == 17
+    assert w61.spec.n_out_ports == 2
+    assert w61.spec.supported_bodies == ("fish",)
+    with pytest.raises(ValueError):
+        w61.get_cuda_world_snippet(body_mode="jelly", act_mode="lif", no_abl=False)
+
+    snip = w61.get_cuda_world_snippet(body_mode="fish", act_mode="lif", no_abl=False)
+    _assert_cuda_world_snippet_contract(
+        snip,
+        expected_world_id="pond_v61",
+        expected_pose_dim=6,
+        expected_traj_pack_dim=30,
+        expected_n_acc=24,
+        required_flags=(
+            "no_plast",
+            "freeze_mid_plast",
+            "omit_sens",
+            "omit_satiety",
+            "zero_h_mid",
+            "ablate_inhib",
+            "shuf_intero",
+            "zero_glob",
+            "zero_loc",
+            "zero_hidden_regions",
+            "omit_shadow",
+            "zero_inter_bus",
+        ),
+    )
+
+    pb = pond_v61.build_v61_pond_batch([5201, 5202], total_ticks=16, device="cpu")
+    b_sz = pb.batch_size
+    pose_t = torch.zeros((b_sz, 6), dtype=torch.float32)
+    blobs_t = torch.zeros((b_sz, 18), dtype=torch.float32)
+    i32_t = torch.zeros((b_sz, 4), dtype=torch.int32)
+    acc_t = torch.zeros((b_sz, 24), dtype=torch.float32)
+    packed = snip["pack_cuda_args"](pb, pose_t, blobs_t, i32_t, acc_t)
+    assert len(packed) == 9
+    with pytest.raises(AssertionError):
+        snip["pack_cuda_args"](pb, torch.zeros((b_sz, 8), dtype=torch.float32), blobs_t, i32_t, acc_t)
+
+    b61 = get_brain("celltype_v61")
+    assert b61.spec.genome_dim == 1633
+    assert b61.spec.n_sens_ports == 17
+    assert b61.spec.n_out_ports == 2
+    assert b61.spec.supported_worlds == ("pond_v61",)
+    g61 = b61.init_genome(arm="v61_fish_lif_4reg", seed=5)
+    lo61, hi61 = b61.make_bounds(arm="v61_fish_lif_4reg")
+    assert g61.shape == (1633,) and lo61.shape == (1633,) and hi61.shape == (1633,)
+    dec61 = b61.decode_genome(g61)
+    assert "port_dyn" in dec61 and len(dec61["regions"]) == 4
+    dev61 = b61.develop_batch(g61.unsqueeze(0), birth_seeds=[42], n_mid=384, device="cpu", use_cuda_dev=False)
+    assert dev61["n_tis"] == 388
+
+    # CRN [M, 4] contract smoke through run_op("ga_spatial_v61")
+    tgt61 = torch.linspace(-0.4, 0.4, 8)
+    w_offs = torch.tensor([-0.03, -0.01, 0.01, 0.03], dtype=torch.float32)
+
+    def _crn_eval(cand_x: torch.Tensor, _st: Any, _bs: list[int], _g: int, *, return_per_world: bool = False) -> torch.Tensor:
+        base_s = -((cand_x - tgt61[None, :]) ** 2).sum(dim=-1)
+        pw = base_s[:, None] + w_offs[None, :]
+        return pw if return_per_world else pw.mean(dim=1)
+
+    res_crn = run_op("ga_spatial_v61", dim=8, eval_batch_fn=_crn_eval, n_pop=12, n_dev=4, n_gens=6, train_seed=13)
+    assert res_crn.op_meta["used_per_world_crn"] is True
+    assert res_crn.op_meta["crn_world_cnt"] == 4
+
 
