@@ -1,9 +1,9 @@
 # 实验 `celltype-graph-v6`（`V6-Clean`）：`R = 4` 对称分层脑区、`1,633D` 全维统一 `LHS` 纯 `LIF`、`17` 口原味感官 × 双鳍三合一池塘与无量纲黑盒空间外环
 
 > **实验代号**：`celltype-graph-v6`（专题 `06-celltype-graph` V6 定稿方案 **`V6-Clean`**；`R = 4` 显式脑区 `Input / Hidden-A / Hidden-B / Output` × `B_link = 8` `z` 向对称分层白质投射 × 每区 `192` 区神经元（`166` 自由内部 + `24` `proj` + `2` `loc`）+ `R3` `2` `motor` + `2` `glob` 共 **`772`** 活跃组织节点；永久删除 `u_rew`、纯 `2` 行 `LIF`、全输出原样脉冲、`8` 套独立 `f_wire (66D) + 9D 4-GLU + 1-Gate GRU (100D)`；全维 **`1,633D`** 采用统一 `LHS[-1, 1]^1633` 配仅 `3` 项物理零点锚定；配合 **`17`** 口原味感官 × 双鳍 `[m_L, m_R] ∈ {0, 1}^2` 三合一池塘 **`PondWorld-V6-Clean`（`pond_v6`, `T = 3,600`）** 与纯黑盒尺度不变外环 **`ga_spatial_v6`**；单臂 `v6_fish_lif_4reg`，`evo_gens = 5,120` 并支持无损续跑至 `10,240`）
-> **架构定位**：所属三层正交平台 [`experiments/evo/`](../../../experiments/evo/README.md)（`brains/` × `worlds/` × `ops/`；规划预设 `--preset v6`，即正交三元组 `--brain celltype_v6 --world pond_v6 --op ga_spatial_v6`）。
-> **当前状态**：**`V6-Clean` 正式模块化代码（`pond_v6` / `ga_spatial_v6` / `celltype_v6` / `celltype_v6_kernel` / `presets` / `runner` / `dashboard` 与 `test_brain_v6`）已完成编写并纳入三层正交平台，本机 RTX 4060 Ti Stage 0 预检（`146.71×` CUDA/PyTorch 加速比、`N_mid ∈ {384, 768, 1152}` 全 `14` 核 `0 B` spill、`WDDM 0.3185 s < 1.0 s`、`dual_perm == 0.0`）与跨包全仓回归（`115 passed, 0 failed, 0 skipped`）均实测通过（见 §3.2、§4.5、§7），现已具备上云 `4 × RTX 4090 / 4090D` 全量实训条件**（前序已完训归档的 V5.2 `10,240` 代实证档案见 [V5.2 正式文档](celltype-graph-v52.md) 与 [第 `18` 套冻结证据包](../../evidence/celltype-graph-v52-10k/README.md)）。
-> **前序与基础依赖引用**：[V5.2 完训剖析与 10k 上限](celltype-graph-v52.md) · [V5 方案甲 412D](celltype-graph-v5.md) · [V4 2D GRU](celltype-graph-v4.md) · [V1 Dale 真分家](celltype-graph-v1.md) · [设计主文档 `design.md`](../../design.md) · [全仓术语总表 `graph-parameter-terms.md`](../../graph-parameter-terms.md) · [pond_base.py](../../../experiments/evo/worlds/pond_base.py) · [pond_satiety.py](../../../experiments/evo/worlds/pond_satiety.py) · [ga_spatial.py](../../../experiments/evo/ops/ga_spatial.py) · [celltype_v5.py](../../../experiments/evo/brains/celltype_v5.py) · [runner.py](../../../experiments/evo/runner.py)
+> **架构定位**：所属三层正交平台 [`experiments/evo/`](../../../experiments/evo/README.md)（`brains/` × `worlds/` × `ops/`；正式预设 `--preset v6`，即正交三元组 `--brain celltype_v6 --world pond_v6 --op ga_spatial_v6`）。
+> **当前状态**：**AutoDL `5,120` 代全量实测已完成收官并完整归档于 `data/celltype-graph/v6_runs/`（`25` 份文件，含 `summary/v6_summary.{json,md}`），详尽“盲眼发条”与 `R0 → R3` 跳接旁路失败诊断及 V6.1 菱形无跳接对策见 [`celltype-graph-v61.md` §1](celltype-graph-v61.md#1-研究动机v6-5120-代盲眼发条诊断与-v52--v6-根因对照)**。单控制臂 `v6_fish_lif_4reg`（`seed = 0`，`pop = 384 (6 × 64)`，`T = 3,600`，AutoDL `RTX 4080 SUPER` 耗时 `9,645.28 s` / `1.88 s/gen`）取得 `final_val_dev_score = -0.60563`、留出盲测 `J_life = -0.66832`（`s0 = -0.80015 / s1 = -0.53649`，`in_band = 47.29%`，`always_1_frac = 77.73%`）；消融显示内部动力链高度依赖（`no_plast +1.88534` / `zero_glob +1.44342` / `zero_loc +1.30948` / `euclid_topo +1.26124` / `freeze_mid_plast +1.25271`）而感官/隐藏脑区/抑制消融（`ablate_inhib / zero_hidden_regions / shuf_intero / omit_satiety / omit_shadow`）均精确为 `0.00000`（见 §7.2）。
+> **前序与后续关联引用**：[**V6.1 诊断与菱形无跳接改版**](celltype-graph-v61.md) · [V5.2 完训剖析与 10k 上限](celltype-graph-v52.md) · [V5 方案甲 412D](celltype-graph-v5.md) · [V4 2D GRU](celltype-graph-v4.md) · [V1 Dale 真分家](celltype-graph-v1.md) · [设计主文档 `design.md`](../../design.md) · [全仓术语总表 `graph-parameter-terms.md`](../../graph-parameter-terms.md) · [pond_base.py](../../../experiments/evo/worlds/pond_base.py) · [pond_satiety.py](../../../experiments/evo/worlds/pond_satiety.py) · [ga_spatial.py](../../../experiments/evo/ops/ga_spatial.py) · [celltype_v5.py](../../../experiments/evo/brains/celltype_v5.py) · [runner.py](../../../experiments/evo/runner.py)
 
 > [!IMPORTANT]
 > **`V6-Clean` 七项锁定核心裁决（清零全部 V0–V5.2 历史残留，已完成正式代码落地、Stage 0 门禁与全仓回归）**：
@@ -269,7 +269,7 @@ $$
 
 ### 4.1 双鳍刚体物理、单层软墙与 `6` 斑块零重叠生态
 
-`PondWorld-V6-Clean`（规划模块 `pond_v6.py`）主世步数 **`T = 3,600`**，采用对称**双鳍离散脉冲执行器** $[m_L, m_R] = [h_{t, 768}, h_{t, 769}] \in \{0, 1\}^2$：
+`PondWorld-V6-Clean`（正式模块 `pond_v6.py`）主世步数 **`T = 3,600`**，采用对称**双鳍离散脉冲执行器** $[m_L, m_R] = [h_{t, 768}, h_{t, 769}] \in \{0, 1\}^2$：
 
 1. **刚体推进与单层软墙**：设 `F_MAX = 0.0080`、`TAU_MAX = 0.055`、`GAMMA_PAR = 0.12`、`GAMMA_PERP = 0.48`、`GAMMA_OM = 0.25`、`r_head = 0.15`；软墙边界 `w_margin = 0.85`、`k_wall = 0.25`（删除硬反弹，仅在步末坐标钳位至 $[-1.0, 1.0]$）：
 
@@ -394,7 +394,7 @@ $$
 
 - **空间种群与 CRN 成对评估**：种群规模 **`pop = 384`**（排布为 **`6 × 64`** 拉伸环面，`3 × 3` Moore 邻域，含自身 `9` 格）；每代将父代与子代共 `2 × pop = 768` 个体置于同一组 **`n_dev = 4`**（`2` 正 + `2` 负出生极性）动态开发世界与同代出生种子上执行公共随机数（CRN）配对评估。
 - **单代多卡数据并行（Zero-Sync）**：在 `K` 张 GPU（如 `4 × RTX 4090 / 4090D`）上，将每代 `768` 个个体均等切分为 `K` 批（如每卡 `192` 个体），各卡独立持有一份世界批数据并按各自个体全局索引派生确定性发育随机数，**全程跨卡零通信（Zero-Sync）**，仅在 rollout 结束后由主机汇总 `768` 维标量适应度向量 `fit_par / fit_chd`；单卡与多卡按 `--fmad=false` 纯 FP32 逐比特完全等价。
-- **算力估算（基于 V5.2 单代基准的量纲推算，非实测值）**：V5.2 单卡（`RTX 4090D`）以 `7,200` 拍评价 `2N = 384` 个体耗时 `~2.91–2.98 s/gen`（见 [V5.2 §7.1 / §8.1](celltype-graph-v52.md#71-stage-0-硬件预检与-autodl-运行总账)）。V6-Clean 主世减半至 `T = 3,600`、种群加倍至 `768`（总节点-拍次约 `1×` V5.2），在 `4 × RTX 4090 / 4090D` 上每卡仅跑 `192` 个体（单卡仅 `1` 个满波或半波并发，单代总耗时推算约 `~1.5–1.7 s/gen`），跑满 **`5,120` 代 `@T = 3,600`** 预计耗时约 **`2.1–2.4 h`**（待正式代码与 Stage 0 实测标定）。
+- **算力估算（立项前量纲推算，实际云端耗时见 §7.2）**：V5.2 单卡（`RTX 4090D`）以 `7,200` 拍评价 `2N = 384` 个体耗时 `~2.91–2.98 s/gen`（见 [V5.2 §7.1 / §8.1](celltype-graph-v52.md#71-stage-0-硬件预检与-autodl-运行总账)）。V6-Clean 主世减半至 `T = 3,600`、种群加倍至 `768`（总节点-拍次约 `1×` V5.2），立项时按 `4 × RTX 4090 / 4090D` 推算约 `~1.5–1.7 s/gen`（`5,120` 代约 `2.1–2.4 h`）；后实际于 AutoDL `RTX 4080 SUPER` 跑完 `5,120` 代实测 `1.88 s/gen`（`9,645.28 s`）。
 
 ### 5.2 纯黑盒仿射不变择偶、无外推交叉与离散幂律变异
 
@@ -501,4 +501,18 @@ $$
   - **加速比与 WDDM 安全切块**：`B = 16, N_mid = 768, T = 120` 实测 `torch = 0.7084 s` vs `cuda = 0.0048 s`，加速比 **`146.71×`**；WDDM 最坏单次发射（`B = 768, N_mid = 768, chunk = 781`）耗时 **`0.3185 s < 1.0 s`**。
   - **数值等价与严格等变**：`dev_nb_max_diff == 0`、`dev_w0_max_diff = 1.19e-7`、`scale_max_diff = 5.36e-7`、`max_ablation_diff = 4.77e-7`、`chunk_state_diff == 0.0`、`dual_perm_max_diff == 0.0`（PyTorch 与 CUDA 均严格为 `0.0`）、多卡并发 `multi_gpu_diff == 0.0` 与 `cand_multi_gpu_max_diff == 0.0`。
   - **物理与门控体检**：`9` 控制器梯度严格单调（`still = -1.91998` 至 `oracle_full = +0.74520`, `bloat_honest_frac == 1.0`, `EVAL/DEV/VAL_DEV` 重采 `== 0`）；`omit_sens_max_rate == 0.0`；`zero_inter_bus` 下 `R1..R3` 发放 `== 0.0`；`gen = 0`（`N = 192, T = 300`）`W300` 归零率 `0.0%`（`shortcut_total == 0`）。
-- **跨包全仓回归（`-m pytest -p no:cacheprovider experiments/evo/tests scripts/tests`）**：**`115 passed, 0 failed, 0 skipped`**（含 `test_brain_v6.py` `5/5`、`test_evo_core.py` `13/13`、`test_evo_dashboard.py` `10/10`、`test_v52.py` `7/7`、`test_brain_v0..v5` `74/74`、`test_scheduler.py` `6/6`）。
+- **跨包全仓回归（`-m pytest -p no:cacheprovider experiments/evo/tests scripts/tests`）**：**`115 passed, 0 failed, 0 skipped`**（含 `test_brain_v6.py` `5/5`、`test_evo_core.py` `13/13`、`test_evo_dashboard.py` `10/10`、`test_v52.py` `7/7`、`test_brain_v0..v5` `74/74`、`test_scheduler.py` `6/6`；V6.1 并入后扩展为 `121 passed`）。
+
+### 7.2 AutoDL `5,120` 代云端实测收口与归档导引
+
+> **收口状态**：`v6_fish_lif_4reg`（`seed = 0`，`pop = 384 (6 × 64)`，`n_mid = 768`，`T = 3,600`，`evo_gens = 5,120`）已在 AutoDL 云端（`NVIDIA GeForce RTX 4080 SUPER`）完成全量训练、里程碑评测、`11` 项 Holm 消融与 `3` 项扩展加试，全部 **`25`** 份运行产物已归档至本机 `data/celltype-graph/v6_runs/`（主汇总：`data/celltype-graph/v6_runs/summary/v6_summary.json`、`v6_summary.md`；终选检查点与评测：`checkpoints/v6_fish_lif_4reg_s0.pt`、`eval/v6_fish_lif_4reg_s0_final.json`、`extra/v6_fish_lif_4reg_s0_extra.json`）。
+
+| 阶段 / 指标 | `v6_summary.json` 实测数据 |
+|---|---|
+| **训练过程** | `train_sec = 9,645.28 s`（`1.88 s/gen`），`init_best_dyn_dev = -1.91998` → `final_val_dev_score = -0.60563`，末代 `pop_mean = -0.33352`、`mean_age = 1.776`、`beat_cnt = 132.0`、`med_mut_k = 2.0` |
+| **里程碑盲测 `J_life`** | `@640 = -1.87774` → `@1280 = -1.28537` → `@2560 = -1.34277` → `@3840 = -0.61661` → **`@5120 = -0.66832`** |
+| **终选盲测行为（`5,120` 代）** | `s0_score = -0.80015` / `s1_score = -0.53649`、`in_band_frac = 47.29%`（`43.99% / 50.59%`）、`wall_frac = 0.0`、`u_rot_sum = 115.14`、`bite_sum = 46.50`、`patches_depleted = 10.14`、`mot_rate = 0.1075`、`glob_rate = 0.6079`、`always_1_frac = 77.73%`、`firing_density = 77.62%` |
+| **`11` 项 Holm 消融 ($\Delta J$)** | `no_plast +1.88534`（`p_holm=2.1e-5`）、`zero_glob +1.44342`（`2.1e-5`）、`zero_loc +1.30948`（`2.1e-5`）、`euclid_topo +1.26124`（`2.1e-5`）、`freeze_mid_plast +1.25271`（`2.1e-5`）、`zero_h_mid +0.20156`（`0.0597`）；`ablate_inhib / zero_hidden_regions / shuf_intero / omit_satiety / omit_shadow` **全部精确为 `0.00000`**（`p_holm = 1.0`） |
+| **`3` 项扩展加试** | `brain_scaling`（`N=384 / 768 / 1152`）：`-0.72695 / -0.66866 / -0.67520`；`extended_life`（`T=7200 / 14400`）：`-1.11077 / -1.37692`；`lesion_25`：`-1.92102`（全部退回静止常数） |
+
+- **失败根因与后续去向**：尽管 `J_life` 形式上跨过 `-1.92` 平台，全部五项感官/结构/抑制消融为零实锤其退化为依托 `R0 → R3` 跳接旁路与 `always_1` 饱和运行的开环盲转圈发条，未通过 §6.3 科学晋级门禁；详尽的七条机械学失败取证与据此立项的菱形无跳接改版见 [**`celltype-graph-v61.md` §1**](celltype-graph-v61.md#1-研究动机v6-5120-代盲眼发条诊断与-v52--v6-根因对照)。

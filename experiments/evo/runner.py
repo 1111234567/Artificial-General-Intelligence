@@ -39,10 +39,6 @@ from experiments.evo.io_utils import (
     _atomic_write_json,
     _atomic_write_text,
     _call_with_supported_kwargs,
-    _env_bool,
-    _env_float,
-    _env_int,
-    _env_str,
     _json_sanitize,
     _resolve_repo_root,
     assert_no_secrets_in_files,
@@ -564,34 +560,6 @@ def _render_autodl_sh(
     )
 
 
-def _render_v51_autodl_sh(
-    *,
-    tar_name: str = "celltype_v51_bundle.tar.gz",
-    arms: Sequence[str],
-    seeds: Sequence[int],
-    evo_gens: int,
-    eval_milestones: Sequence[int],
-    n_pop: int,
-    n_dev: int,
-    n_mid: int,
-    total_ticks: int,
-    gpu_profile: str,
-) -> str:
-    return _render_autodl_sh(
-        preset_id="v51",
-        tar_name=tar_name,
-        arms=arms,
-        seeds=seeds,
-        evo_gens=evo_gens,
-        eval_milestones=eval_milestones,
-        n_pop=n_pop,
-        n_dev=n_dev,
-        n_mid=n_mid,
-        total_ticks=total_ticks,
-        gpu_profile=gpu_profile,
-    )
-
-
 def _render_generic_launch_guide(
     *,
     preset_id: str | None,
@@ -756,7 +724,14 @@ def pack_bundle(
 
                 r_g, c_g = resolve_v61_spatial_grid(eff_n_pop)
             except (ModuleNotFoundError, ImportError):
-                r_g, c_g = (6, max(1, int(eff_n_pop) // 6)) if int(eff_n_pop) % 6 == 0 else (1, int(eff_n_pop))
+                if int(eff_n_pop) == 384:
+                    r_g, c_g = 6, 64
+                elif int(eff_n_pop) % 8 == 0:
+                    r_g, c_g = 8, max(1, int(eff_n_pop) // 8)
+                elif int(eff_n_pop) % 6 == 0:
+                    r_g, c_g = 6, max(1, int(eff_n_pop) // 6)
+                else:
+                    r_g, c_g = 1, int(eff_n_pop)
             bundle_pid = preset.preset_id if preset else "v61"
             bundle_schema = "celltype_v61_pack_manifest_v1"
             sh_filename = "run_v61_autodl.sh"
@@ -3097,7 +3072,11 @@ def _build_subdir_summary(
         per_arm_docs.setdefault(arm, []).append((seed, primary_doc))
         n_eval_runs += 1
 
-    inferred_grid_shape: list[int] = [6, 64] if is_v6_any else ([4, 48] if is_v52 else [8, 24])
+    inferred_grid_shape: list[int] = (
+        [8, 64]
+        if is_v61
+        else ([6, 64] if is_v6 else ([4, 48] if is_v52 else [8, 24]))
+    )
     for cand_doc in (*train_runs, *(d for s_list in per_arm_docs.values() for _, d in s_list)):
         gs = cand_doc.get("grid_shape")
         if isinstance(gs, (list, tuple)) and len(gs) >= 2:
@@ -3173,10 +3152,11 @@ def _build_subdir_summary(
                 )
                 if sc.get(dk) is not None
             }
+            default_evo_gens_fallback = 20480 if is_v61 else 5120
             default_eval_gen = (
                 t_doc.get("evo_gens")
                 if isinstance(t_doc, dict) and t_doc.get("evo_gens") is not None
-                else doc.get("evo_gens", 5120)
+                else doc.get("evo_gens", default_evo_gens_fallback)
             )
             eff_eval_gen = int(doc["eval_gen"]) if doc.get("eval_gen") is not None else int(default_eval_gen)
             seed_runs_compact[str(int(seed))] = {
@@ -3210,7 +3190,9 @@ def _build_subdir_summary(
             "n_seeds": len(s_docs),
             "seeds": [int(s) for s, _ in s_docs],
             "eval_gen": int(
-                best_doc["eval_gen"] if best_doc.get("eval_gen") is not None else best_compact.get("eval_gen", 5120)
+                best_doc["eval_gen"]
+                if best_doc.get("eval_gen") is not None
+                else best_compact.get("eval_gen", 20480 if is_v61 else 5120)
             ),
             "J_life": eff_j,
             "j_life": eff_j,

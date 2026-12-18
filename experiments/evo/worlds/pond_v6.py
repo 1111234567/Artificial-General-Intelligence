@@ -40,7 +40,6 @@ _SPLITMIX_INV_2P24: float = pb._SPLITMIX_INV_2P24
 
 _f32 = pb._f32
 _u32_to_i32 = pb._u32_to_i32
-_validate_bijection = pb._validate_bijection
 balanced_polarities = pb.balanced_polarities
 splitmix32_hash_u32 = pb.splitmix32_hash_u32
 splitmix32_step_u32 = pb.splitmix32_step_u32

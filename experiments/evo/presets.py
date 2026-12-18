@@ -1,10 +1,10 @@
 """Declarative preset registry and legacy arm specification parsers for ``experiments.evo``.
 
 This module centralizes all reproducible benchmark presets (``v0``, ``v1``, ``v2``,
-``v3``, ``v4``, ``v5``, ``v51``) onto orthogonal ``(brain_id, world_id, op_id)``
-bindings, while preserving legacy arm lists, alias specs, and body parsers so the
-migrated V0–V5.1 test suites and the unified CLI operate against a single source
-of truth.
+``v3``, ``v4``, ``v5``, ``v51``, ``v52``, ``v6``, ``v61``) onto orthogonal
+``(brain_id, world_id, op_id)`` bindings, while preserving legacy arm lists, alias
+specs, and body parsers so the V0–V6.1 test suites and unified CLI operate against a
+single source of truth.
 """
 
 from __future__ import annotations
@@ -30,14 +30,14 @@ V5_DEFAULT_EVO_GENS: int = 2560
 V51_DEFAULT_EVO_GENS: int = 5120
 V52_DEFAULT_EVO_GENS: int = 5120
 V6_DEFAULT_EVO_GENS: int = 5120
-V61_DEFAULT_EVO_GENS: int = 5120
+V61_DEFAULT_EVO_GENS: int = 20480
 
 V4_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 1920, 2560)
 V5_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 1920, 2560)
 V51_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
 V52_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
 V6_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
-V61_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
+V61_DEFAULT_MILESTONES: tuple[int, ...] = (640, 1280, 2560, 5120, 10240, 15360, 20480)
 
 # --- V0 / V10B (12 arms) ---
 V10B_GROUP_A_ARMS: tuple[str, ...] = (
@@ -848,7 +848,7 @@ PRESETS_REGISTRY: dict[str, PresetSpec] = {
         arm_aliases=V61_ARM_ALIASES,
         default_arms=V61_ALL_ARMS,
         evo_gens=V61_DEFAULT_EVO_GENS,
-        n_pop=384,
+        n_pop=512,
         n_dev=4,
         n_mid=768,
         total_ticks=3600,

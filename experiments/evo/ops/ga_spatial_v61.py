@@ -42,10 +42,10 @@ from experiments.evo.spec import OpResult, OpSpec
 
 
 V61_GA_VERSION: str = "ga_spatial_v61"
-V61_DEFAULT_N_POP: int = 384
-V61_DEFAULT_GRID_SHAPE: tuple[int, int] = (6, 64)
+V61_DEFAULT_N_POP: int = 512
+V61_DEFAULT_GRID_SHAPE: tuple[int, int] = (8, 64)
 V61_DEFAULT_N_DEV: int = 4
-V61_DEFAULT_EVO_GENS: int = 5120
+V61_DEFAULT_EVO_GENS: int = 20480
 V61_DEFAULT_TOTAL_TICKS: int = 3600
 V61_DEFAULT_TAU_LIFE: float = 15.0
 V61_DEFAULT_MATE_BETA: float = 2.5
@@ -63,13 +63,13 @@ V61_DEFAULT_VAL_DEV_SEEDS: tuple[int, ...] = tuple(10_000 + i for i in range(V61
 
 GA_SPATIAL_V61_SPEC = OpSpec(
     op_id=V61_GA_VERSION,
-    display_name="GA-Spatial-V6.1 (6x64 Torus + No-Exempt Weibull + CRN Majority + Binomial p_mut)",
+    display_name="GA-Spatial-V6.1 (8x64 Torus + No-Exempt Weibull + CRN Majority + Binomial p_mut)",
     category="spatial_ga",
     supports_canonicalize=False,
     supports_resume=True,
     default_n_pop=V61_DEFAULT_N_POP,
     description=(
-        "Pure black-box dimensionless 6x64 stretched-torus spatial GA with current-gen CRN fit_par "
+        "Pure black-box dimensionless 8x64 stretched-torus spatial GA with current-gen CRN fit_par "
         "local Moore mating, scale-invariant p_cx = 0.5*D^(-u) segment crossover, unified binomial "
         "mutation K_i = max(1, Binomial(D, 0.5*D^(-u))) with Student-t(2.5) steps (sigma=0.05), "
         "CRN strict world-majority replacement (mean(fc) > mean(fp) and >= (W//2)+1 wins), "
@@ -84,7 +84,7 @@ def json_sanitize_v61(obj: Any) -> Any:
 
 
 def resolve_v61_spatial_grid(n_pop: int) -> tuple[int, int]:
-    """Return `(H, W)` (`H <= W`, `H * W == n_pop`) closest to `1:12`, returning `(6, 64)` for `384`."""
+    """Return `(H, W)` (`H <= W`, `H * W == n_pop`) closest to `1:12`, returning `(8, 64)` for `512`."""
     if isinstance(n_pop, bool):
         raise ValueError(f"n_pop must be a positive integer, got {n_pop!r}")
     n = int(n_pop)
@@ -92,6 +92,8 @@ def resolve_v61_spatial_grid(n_pop: int) -> tuple[int, int]:
         raise ValueError(f"n_pop must be positive, got {n_pop}")
     if n == V61_DEFAULT_N_POP:
         return V61_DEFAULT_GRID_SHAPE
+    if n == 384:
+        return (6, 64)
     if n == 192:
         return (4, 48)
     best, best_key = (1, n), (2, float("inf"), float("inf"), 0)
@@ -1217,7 +1219,7 @@ def run_ga_spatial_v61(
     resume_meta: dict[str, Any] | None = None,
     init_center: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, dict[str, Any]]:
-    """Run `ga_spatial_v61`: dimensionless pure black-box 6x64 spatial torus GA returning `(selected, tlog)`."""
+    """Run `ga_spatial_v61`: dimensionless pure black-box 8x64 spatial torus GA returning `(selected, tlog)`."""
     eff_resume = resume_from if resume_from is not None else (state_out if bool(resume) else None)
     selected, _, _, _, tlog = _run_ga_spatial_v61_core(
         arm_tag=arm_tag,

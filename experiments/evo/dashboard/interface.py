@@ -1,5 +1,5 @@
 """Universal version registry, dual-source data loader, orthogonal normalizer, and convergence auditor
-for the modular `experiments.evo.dashboard` suite (`V0`, `V1`, `V2`, `V3`, `V4`, `V5`, `V5.1`, and `data/evo/*`).
+for the modular `experiments.evo.dashboard` suite (`V0`, `V1`, `V2`, `V3`, `V4`, `V5`, `V5.1`, `V5.2`, `V6`, `V6.1`, and `data/evo/*`).
 
 Design goals:
 - Full parity with the canonical 82-arm `V0–V5` baseline suite across all versions:
@@ -633,8 +633,8 @@ _DEFAULT_OP_CATALOG: dict[str, dict[str, Any]] = {
         "category": "spatial_natural_ga",
         "supports_canonicalize": False,
         "supports_resume": True,
-        "default_n_pop": 384,
-        "selection": "6x64 2D spatial torus + no-exempt Weibull senescence + CRN >=3/4 world majority replacement",
+        "default_n_pop": 512,
+        "selection": "8x64 2D spatial torus + no-exempt Weibull senescence + CRN >=3/4 world majority replacement",
         "variation": "Dimensionless [-1, 1]^dim homologous crossover + scale-invariant p_mut=0.5*D^(-u) binomial Student-t mutation",
         "description": "V6.1 dimensionless [-1, 1]^dim spatial evolutionary outer loop with CRN majority voting and zero champion exemption.",
     },
@@ -1657,13 +1657,13 @@ def _try_get_v61_module() -> Any | None:
 
 def _build_v61_adapter() -> CelltypeVersionAdapter:
     m61 = _try_get_v61_module()
-    default_gens = int(getattr(m61, "V61_DEFAULT_EVO_GENS", 5120))
+    default_gens = int(getattr(m61, "V61_DEFAULT_EVO_GENS", 20480))
     v61_arms_list = tuple(getattr(m61, "ALL_V61_ARMS", ("v61_fish_lif_4reg",)))
     default_dim = int(getattr(m61, "V61_DIM", 1633)) if m61 is not None else 1633
     spec = CelltypeVersionSpec(
         version_id="v61",
         display_name="V6.1 · 菱形无跳接 4-Region 纯 LIF 脑 × PondWorld-V6.1 × ga_spatial_v61 (1 臂)",
-        subtitle="Diamond 4-Region + K_cand=64 + 可归零 1-Gate GRU + PondWorld-V6.1 + 384 ga_spatial_v61 × 5120 代",
+        subtitle="Diamond 4-Region + K_cand=64 + 可归零 1-Gate GRU + PondWorld-V6.1 + 512 (8x64) ga_spatial_v61 × 20480 代",
         world_family="PondWorld-V6.1 (T=3600, 均匀出生/守恒腐臭/遮蔽饱食)",
         primary_metric_key="J_life",
         primary_metric_label="J_life",
@@ -1680,7 +1680,7 @@ def _build_v61_adapter() -> CelltypeVersionAdapter:
         has_trajectories=True,
         summary_filenames=("v61_summary.json", "celltype_v61_summary.json"),
         dim_summary=f"{default_dim}D",
-        hardware_summary="384 ga_spatial_v61 × 5120 代 (5×eval milestones: 640, 1280, 2560, 3840, 5120)",
+        hardware_summary="512 (8x64) ga_spatial_v61 × 20480 代 (7×eval milestones: 640, 1280, 2560, 5120, 10240, 15360, 20480)",
         world_kind="pond",
         stage_labels=("S0", "S1", "MinEp"),
         aux_metric_label="InBand / URot",
@@ -1688,7 +1688,7 @@ def _build_v61_adapter() -> CelltypeVersionAdapter:
         default_brain_id="celltype_v61",
         default_world_id="pond_v61",
         default_op_id="ga_spatial_v61",
-        eval_milestones=(640, 1280, 2560, 3840, 5120),
+        eval_milestones=(640, 1280, 2560, 5120, 10240, 15360, 20480),
     )
     arms: dict[str, CelltypeArmSpec] = {}
     for arm_id in v61_arms_list:
@@ -4639,6 +4639,7 @@ __all__ = [
     "CelltypeArmSpec",
     "CelltypeVersionAdapter",
     "CELLTYPE_REGISTRY",
+    "register_celltype_version",
     "list_versions",
     "get_version_adapter",
     "resolve_version_for_arm",

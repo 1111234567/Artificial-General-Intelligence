@@ -1192,8 +1192,9 @@ def test_v61_preset_pond_v61_ga_spatial_v61_and_celltype_v61_core_smoke() -> Non
     assert p61.world_id == "pond_v61"
     assert p61.op_id == "ga_spatial_v61"
     assert p61.arms == ("v61_fish_lif_4reg",)
-    assert p61.evo_gens == 5120
-    assert p61.milestone_gens == (640, 1280, 2560, 3840, 5120)
+    assert p61.n_pop == 512
+    assert p61.evo_gens == 20480
+    assert p61.milestone_gens == (640, 1280, 2560, 5120, 10240, 15360, 20480)
     assert presets.parse_v61_arms_spec("all") == ["v61_fish_lif_4reg"]
     assert presets.parse_v61_arm_body("v61_fish_lif_4reg") == "fish"
 

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections import deque
 from pathlib import Path
-import inspect
-import json
 import math
 import pytest
 import torch
@@ -14,7 +12,7 @@ from experiments.evo.brains import get_brain
 from experiments.evo.brains import celltype_v6 as m6
 from experiments.evo.brains import celltype_v6_kernel as k6
 from experiments.evo.dashboard import interface as dash
-from experiments.evo.ops import get_op, run_op
+from experiments.evo.ops import run_op
 from experiments.evo.ops import ga_spatial_v6 as op6
 from experiments.evo import runner
 from experiments.evo.worlds import pond_v6 as w6

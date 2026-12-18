@@ -17,8 +17,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace as dc_replace
 from pathlib import Path
-from typing import Any, Callable, Sequence
-import math
+from typing import Any, Sequence
 import time
 
 import numpy as np
@@ -50,15 +49,11 @@ from experiments.evo.brains.celltype_v6_kernel import (
     develop_v6_batch,
     enforce_pure_fp32,
     get_v6_gpu_profile_info,
-    move_v6_dev_bufs,
     permute_v6_dev_bufs,
-    probe_all_v6_kernels,
     run_v6_rollout_cuda,
     run_v6_rollout_multi_gpu,
     run_v6_rollout_torch,
-    slice_v6_dev_bufs,
     suggest_v6_chunk_trials,
-    suggest_v6_max_eval_b,
     validate_v6_n_mid,
     verify_v6_cuda_parity,
 )

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import deque
 from pathlib import Path
-import json
 import math
 import tarfile
 import pytest
@@ -14,7 +13,7 @@ from experiments.evo.brains import get_brain
 from experiments.evo.brains import celltype_v61 as m61
 from experiments.evo.brains import celltype_v61_kernel as k61
 from experiments.evo.dashboard import interface as dash
-from experiments.evo.ops import get_op, run_op
+from experiments.evo.ops import run_op
 from experiments.evo.ops import ga_spatial_v61 as op61
 from experiments.evo import runner
 from experiments.evo.worlds import pond_v61 as w61
@@ -752,10 +751,11 @@ def test_v61_lif_zeroable_gru_cuda_zero_spill_parity_ablations_dual_perm_and_mul
 
 
 def test_v61_ga_spatial_and_runner_presets_dashboard_e2e_smoke(tmp_path: Path) -> None:
+    assert op61.resolve_v61_spatial_grid(512) == (8, 64)
     assert op61.resolve_v61_spatial_grid(384) == (6, 64)
     assert op61.resolve_v61_spatial_grid(192) == (4, 48)
     assert op61.GA_SPATIAL_V61_SPEC.supports_canonicalize is False
-    assert op61.GA_SPATIAL_V61_SPEC.default_n_pop == 384
+    assert op61.GA_SPATIAL_V61_SPEC.default_n_pop == 512
 
     # 1. Binomial mutation p_mut = 0.5*D^(-u) with 0% clones (k0_frac == 0.0) at D=1633
     dim_hi = 1633
@@ -960,7 +960,7 @@ def test_v61_ga_spatial_and_runner_presets_dashboard_e2e_smoke(tmp_path: Path) -
     assert pack_res["passed"] is True
     tar_path = Path(pack_res["tar_path"])
     assert tar_path.is_file()
-    assert pack_res["grid_shape"] == [6, 64]
+    assert pack_res["grid_shape"] == [8, 64]
     extract_dir = tmp_path / "pack_extract"
     with tarfile.open(tar_path, "r:gz") as tf:
         tf.extractall(extract_dir)

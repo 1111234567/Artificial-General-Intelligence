@@ -61,15 +61,11 @@ from experiments.evo.brains.celltype_v61_kernel import (
     develop_v61_batch,
     enforce_pure_fp32,
     get_v61_gpu_profile_info,
-    move_v61_dev_bufs,
     permute_v61_dev_bufs,
-    probe_all_v61_kernels,
     run_v61_rollout_cuda,
     run_v61_rollout_multi_gpu,
     run_v61_rollout_torch,
-    slice_v61_dev_bufs,
     suggest_v61_chunk_trials,
-    suggest_v61_max_eval_b,
     validate_v61_n_mid,
     verify_v61_cuda_parity,
 )
@@ -107,8 +103,8 @@ _V61_ARM_ALIASES: dict[str, str] = {
     "default": "v61_fish_lif_4reg",
 }
 
-V61_DEFAULT_EVO_GENS: int = 5120
-V61_MILESTONE_GENS: tuple[int, ...] = (640, 1280, 2560, 3840, 5120)
+V61_DEFAULT_EVO_GENS: int = 20480
+V61_MILESTONE_GENS: tuple[int, ...] = (640, 1280, 2560, 5120, 10240, 15360, 20480)
 
 V61_DEV_WORLD_SEEDS: tuple[int, ...] = tuple(
     int(x) for x in getattr(pond_v61, "V61_DEV_WORLD_SEEDS", getattr(pond_v61, "DEV_WORLD_SEEDS", range(1001, 1005)))
@@ -1236,7 +1232,7 @@ def train_v61_arm(
     op_id: str = "ga_spatial_v61",
     train_seed: int = 0,
     evo_gens: int = V61_DEFAULT_EVO_GENS,
-    n_pop: int = 384,
+    n_pop: int = 512,
     n_dev: int = 4,
     n_mid: int = DEFAULT_N_MID,
     total_ticks: int = V61_T_TOTAL,
@@ -2083,7 +2079,7 @@ def preflight_verify_v61(
     world_entry: Any = None,
     op_id: str = "ga_spatial_v61",
     arm: str = DEFAULT_V61_ARM,
-    n_pop: int = 384,
+    n_pop: int = 512,
     n_mid: int = DEFAULT_N_MID,
     n_ticks: int = 96,
     gpu_profile: str = "auto",

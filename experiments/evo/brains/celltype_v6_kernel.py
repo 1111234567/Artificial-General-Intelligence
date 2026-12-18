@@ -39,7 +39,7 @@ from experiments.evo.nvrtc_utils import (
     get_nvrtc_cache_dir,
     launch_cuda_kernel,
 )
-from experiments.evo.worlds import get_world, pond_v6
+from experiments.evo.worlds import pond_v6
 
 
 # ---------------------------------------------------------------------------
